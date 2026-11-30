@@ -98,6 +98,12 @@ export const IconImage = () => (
   </svg>
 )
 
+export const IconPlot = () => (
+  <svg {...base} aria-hidden="true">
+    <path d="M5 4v15h15M8 8c2 0 2.7 7 5 7s3-6 6-9" />
+  </svg>
+)
+
 export const IconLink = () => (
   <svg {...base}>
     <path d="M10 14.2a4.4 4.4 0 0 0 6.4.2l2.7-2.7a4.4 4.4 0 0 0-6.2-6.2l-1.2 1.2" />

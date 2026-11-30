@@ -184,6 +184,13 @@ export default function FeedbackModal({ open, onClose, wordCount, sessionMs, tot
           />
 
           <div className="zh-feedback__alt">
+            <a className="zh-feedback__mailto" href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose"
+              target="_blank" rel="noopener noreferrer">报告问题或建议功能</a>
+            {' · '}
+            <a className="zh-feedback__mailto" href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/discussions"
+              target="_blank" rel="noopener noreferrer">加入讨论</a>
+          </div>
+          <div className="zh-feedback__alt">
             装过邮件客户端的话，也可以直接
             <a className="zh-feedback__mailto" href={mailto} onClick={onClose}>
               用系统邮件发送

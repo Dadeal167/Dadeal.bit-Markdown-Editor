@@ -4,6 +4,7 @@
  * 会真实往你知乎草稿箱写一篇草稿（标题以「Dadealbit 集成测试」开头，可删）。
  * 前提：pnpm dev 在跑（编辑器用 5173），助手由本脚本自己拉起。
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -100,7 +101,7 @@ try {
   check('编辑器里插入了 1 张图片', imgInDoc.imgs >= 1 && imgInDoc.dataUrl, JSON.stringify(imgInDoc))
 
   /* 打开「存到知乎草稿箱」面板 */
-  await page.locator('.zh-btn[title^="知乎"]').click()
+  await openZhihuDraft(page)
   await page.waitForSelector('.zh-modal--zhihu', { timeout: 5000 })
   check('面板能打开', true)
 

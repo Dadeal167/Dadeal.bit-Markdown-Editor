@@ -1,5 +1,6 @@
 import { mergeAttributes } from '@tiptap/core'
 import { Image } from '@tiptap/extension-image'
+import { decodePlotTitle } from '../plots/plotState'
 import { decodeObjectCaption, figureMarker, objectId } from './objectMarkup'
 
 /**
@@ -27,6 +28,7 @@ import { decodeObjectCaption, figureMarker, objectId } from './objectMarkup'
 const ALIGN_CENTER = '=c'
 const ALIGN_RIGHT = '=r'
 const LOCAL_ASSET = /^\[dadealbit-asset:([^\]\s]+)\](?: )?/
+const PLOT = /^\[dadealbit-plot:([^\]\s]+)\](?: )?/
 
 function readImageTitle(value: string | null) {
   let title = value ?? ''
@@ -40,8 +42,12 @@ function readImageTitle(value: string | null) {
   }
   const figure = __BUILD_MODE__ === 'effect' ? figureMarker.exec(title) : null
   const id = objectId(figure?.[1], 'fig')
-  if (!figure || !id) return { source, title, id: '', caption: undefined }
-  return { source, title: title.slice(figure[0].length), id, caption: decodeObjectCaption(figure[2]) }
+  if (figure && id) title = title.slice(figure[0].length)
+  const plot = PLOT.exec(title)
+  return {
+    source, title: plot ? title.slice(plot[0].length) : title, plot: plot?.[1], id,
+    caption: figure && id ? decodeObjectCaption(figure[2]) : undefined,
+  }
 }
 
 export type ImageAlign = 'left' | 'center' | 'right'
@@ -132,6 +138,11 @@ export const SafeImage = Image.extend({
         default: '',
         rendered: false,
         parseHTML: (el: HTMLElement) => readImageTitle(imageElement(el).getAttribute('title')).source,
+      },
+      plotState: {
+        default: '',
+        rendered: false,
+        parseHTML: (el: HTMLElement) => decodePlotTitle(readImageTitle(imageElement(el).getAttribute('title')).plot),
       },
       ...(__BUILD_MODE__ === 'effect' ? { objectId: {
         default: '',
@@ -233,8 +244,10 @@ export const SafeImage = Image.extend({
           const marker = source ? `[dadealbit-asset:${encodeURIComponent(source)}]` : ''
           const id = objectId(node.attrs.objectId, 'fig')
           const figure = id ? `[dadealbit-figure:${id}:${encodeURIComponent(caption)}]` : ''
+          const plotState = String(node.attrs.plotState ?? '')
+          const plot = plotState ? `[dadealbit-plot:${encodeURIComponent(plotState)}]` : ''
           const alignment = id ? encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title) : properties
-          const outTitle = [marker, figure, alignment].filter(Boolean).join(' ')
+          const outTitle = [marker, figure, plot, alignment].filter(Boolean).join(' ')
           const escapedTitle = outTitle.replace(/["\\]/g, '\\$&')
           state.write(
             `![${state.esc(alt)}](${src.replace(/[()]/g, '\\$&')}${escapedTitle ? ` "${escapedTitle}"` : ''})`,

@@ -10,6 +10,7 @@
  *   3. 面板打开时能读到它、并去探测助手
  * 另外要保证：hash 里没东西时，一切照旧（不能把用户原有配置弄丢）。
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -51,7 +52,7 @@ check('地址里再也搜不到令牌', !stored.href.includes(TOKEN), stored.hre
 check('给了个"已经连上"的提示', /助手/.test(await page.evaluate(() => document.querySelector('.zh-fixbar__text')?.textContent ?? '')))
 
 /* 面板打开时应该读到它（并去探测那个地址） */
-await page.locator('.zh-btn[title="知乎"]').click()
+await openZhihuDraft(page)
 await page.waitForTimeout(1200)
 const panel = await page.evaluate(() => ({
   addr: document.querySelector('.zh-zhihu__field input')?.value ?? '',
@@ -91,7 +92,7 @@ check('全程无页面错误', errs.length === 0, errs.slice(0, 2).join(' | '))
    地址栏就变成一个字都打不进去（右上角那句提示还在，很难看出是代码问题）。 */
 await page.goto(app, { waitUntil: 'load', timeout: 60000 })
 await page.waitForSelector('.ProseMirror', { timeout: 30000 })
-await page.locator('.zh-btn[title="知乎"]').click()
+await openZhihuDraft(page)
 await page.waitForSelector('.zh-modal--zhihu', { timeout: 5000 })
 await page.waitForTimeout(600)
 const addrBox = page.locator('.zh-zhihu__field input').first()

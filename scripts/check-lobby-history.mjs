@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -31,7 +32,7 @@ try {
     db.close()
   }, [...await readFile('scripts/fixtures/wallpaper.png')])
   const open = async () => {
-    if (!await page.getByRole('switch', { name: '动态壁纸', exact: true }).isVisible()) await page.getByTitle('特效', { exact: true }).click()
+    if (!await page.getByRole('switch', { name: '动态壁纸', exact: true }).isVisible()) await openEditorEffects(page)
   }
   const pick = async (file) => {
     const pending = page.waitForEvent('filechooser')

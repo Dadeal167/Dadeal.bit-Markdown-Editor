@@ -1,5 +1,6 @@
 # 依赖与构建产物
 node_modules
+.env*.local
 dist
 *.tsbuildinfo
 
@@ -30,3 +31,4 @@ scripts/check-my-build.mjs
 # （2026-09-26 真发生：`git add -A` 把它一起提交了。它不属于这个项目）
 /*.md
 !README.md
+!CHANGELOG.md

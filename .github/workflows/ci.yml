@@ -1,0 +1,114 @@
+name: 编辑器检查与发布
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 安装锁定依赖
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm install --global pnpm@11.25.0
+          pnpm install --frozen-lockfile
+      - name: 校验版本标签
+        id: version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw '标签须与 package.json 一致，格式为 vX.Y.Z。'
+          }
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+      - name: 构建并运行核心检查
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm build
+          pnpm check:offline
+          pnpm check:formula-import
+          pnpm check:indexeddb
+          pnpm build:online
+        env:
+          DADEALBIT_ONLINE_SPINE: '0'
+      - name: 打包 Windows 助手和单文件 HTML
+        if: steps.version.outputs.tag != ''
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm make:bundle
+          $packages = @(Get-ChildItem .probe/release -File -Filter 'Dadealbit-Zhihu-Assistant-*.zip')
+          if ($packages.Count -ne 1) { throw '未找到唯一的助手压缩包。' }
+          New-Item -ItemType Directory -Path ci-release | Out-Null
+          Copy-Item -LiteralPath 'Dadealbit Markdown 编辑器.html' -Destination "ci-release/Dadealbit-Markdown-Editor-$env:RELEASE_TAG.html"
+          Copy-Item -LiteralPath $packages[0].FullName -Destination "ci-release/Dadealbit-Zhihu-Assistant-$env:RELEASE_TAG.zip"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.version.outputs.tag != ''
+        with:
+          name: editor-release
+          path: ci-release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.repository == 'Dadeal167/Dadeal.bit-Markdown-Editor' && needs.check.outputs.tag != ''
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: editor-release
+          path: ci-release
+      - name: 发布 GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          html="Dadealbit-Markdown-Editor-$RELEASE_TAG.html"
+          zip="Dadealbit-Zhihu-Assistant-$RELEASE_TAG.zip"
+          if metadata=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets); then
+            jq -e --arg html "$html" --arg zip "$zip" '
+              ((.isDraft or .isPrerelease) | not) and
+              ([.assets[].name] | (index($html) != null and index($zip) != null))
+            ' <<< "$metadata" >/dev/null || {
+              echo '::error::已有同名 Release，状态或附件与自动发布不符。请检查现有 Release 后重试。'
+              exit 1
+            }
+            echo "Release $RELEASE_TAG 已包含两份附件。"
+          else
+            gh release create "$RELEASE_TAG" "ci-release/$html" "ci-release/$zip" \
+              --repo "$GITHUB_REPOSITORY" --verify-tag --title "Dadealbit $RELEASE_TAG" --generate-notes
+          fi
+      - name: 通知官网更新在线版
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::notice::已发布下载版。官网的定时更新会检查新版本，也可在官网仓库手动触发更新。'
+            exit 0
+          fi
+          gh workflow run update-editor.yml --repo Dadeal167/Dadealbit-Website --ref main -f dry_run=false

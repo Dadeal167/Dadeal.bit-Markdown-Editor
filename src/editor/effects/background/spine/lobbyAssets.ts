@@ -1,8 +1,8 @@
 import { AtlasAttachmentLoader, SkeletonBinary, SkeletonJson, TextureAtlas } from '@esotericsoftware/spine-webgl'
 import { findLobbyInteraction } from './lobbyInteraction'
 import { BUILT_IN_WALLPAPER_ID, BUILT_IN_WALLPAPER_NAME } from '../lobbySettings'
+import { bundledLobbyAssets as builtIn } from './bundledLobbyAssets'
 
-const builtIn = import.meta.glob<string>('../../lobby-assets/*.{atlas,skel,png}', { eager: true, query: '?url&inline', import: 'default' })
 const prefix = '../../lobby-assets/CH0294_home'
 export const hasBuiltInLobby = Boolean(builtIn[`${prefix}.skel`])
 

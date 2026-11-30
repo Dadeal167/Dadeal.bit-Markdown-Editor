@@ -318,6 +318,17 @@ body {
 [data-toolbar-mode='bar'] [data-effect-ui] .zh-statusbar__save { display: none; }
 
 .zh-toolbar-dock--bar [data-toolbar-show-on] { display: none; }
+.zh-effect-anchor { width: 0; min-width: 0; height: 40px; }
+
+@media (max-width: 760px) {
+  .zh-toolbar-dock--bar .zh-toolbar__inner {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding-inline: 8px;
+  }
+  .zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { min-height: 44px; }
+}
 [data-effect-ui] .zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { min-width: 56px; }
 @media (min-width: 1240px) {
   .zh-toolbar-dock--bar [data-toolbar-show-on='desktop'] { display: block; }
@@ -814,6 +825,9 @@ body {
 .zh-docmenu__open:hover {
   background: var(--zh-hover);
 }
+
+.zh-docmenu__template { width: 100%; min-height: 44px; padding-block: 8px; }
+.zh-start-template { margin-block: 0 6px; min-height: 36px; }
 
 .zh-docmenu__title {
   max-width: 220px;

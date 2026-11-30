@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -34,7 +35,7 @@ async function ready(application) {
   const page = await application.firstWindow()
   page.setDefaultTimeout(45000)
   page.on('pageerror', (error) => console.error('PAGE ERROR', error.message))
-  await page.getByTitle('特效', { exact: true }).click()
+  await openEditorEffects(page)
   await page.getByRole('switch', { name: '动态壁纸' }).check()
   return page
 }

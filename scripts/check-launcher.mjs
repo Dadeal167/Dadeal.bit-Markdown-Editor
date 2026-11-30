@@ -12,6 +12,7 @@
  * 用法：node scripts/check-launcher.mjs [自用文件夹]
  *   默认查桌面上的「自用」。注意：测试会启动并随后关掉助手（占用一个测试端口）。
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -208,7 +209,7 @@ check(
   const url = dryUrl || `file:///${HTML.replace(/\\/g, '/')}#zhihu-token=${token}&zhihu-addr=http://127.0.0.1:${PORT}`
   await page.goto(url, { waitUntil: 'load', timeout: 60000 })
   await page.waitForSelector('.ProseMirror', { timeout: 30000 })
-  await page.locator('.zh-btn[title="知乎"]').click()
+  await openZhihuDraft(page)
   await page.waitForSelector('.zh-modal--zhihu', { timeout: 10000 })
   const connected = await page
     .waitForSelector('text=助手已连接', { timeout: 20000 })

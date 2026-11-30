@@ -1,6 +1,5 @@
 import { lobbyMediaKind } from '../media/mediaAssets'
 import type { LobbyMediaSource } from '../lobbyDatabase'
-import { TextureAtlas } from '@esotericsoftware/spine-webgl'
 import { scenePropertyDefinitions, type WallpaperSceneSource, type WallpaperWebSource } from './wallpaperScene'
 import { WALLPAPER_TIME_FILE } from './useWallpaperTime'
 
@@ -55,16 +54,19 @@ export async function readWallpaperProject(files: File[]) {
   const spines: WallpaperSpine[] = []
   const versions = new Set<string>()
   if (type === 'web') {
+    const decoder = new TextDecoder()
     for (const [path, file] of paths) {
       if (!path.endsWith('.skel')) continue
-      const header = new TextDecoder().decode(await file.slice(0, 64).arrayBuffer())
+      const bytes = await file.slice(0, 64).arrayBuffer()
+      const header = decoder.decode(bytes)
       const version = /\b(\d+\.\d+\.\d+)\b/.exec(header)?.[1]
       if (version) versions.add(version)
-      if (!new TextDecoder().decode(await file.slice(9, 16).arrayBuffer()).startsWith('4.2.')) continue
+      if (!__SPINE_ENABLED__ || !decoder.decode(bytes.slice(9, 16)).startsWith('4.2.')) continue
       const atlasFile = paths.get(path.replace(/\.skel$/, '.atlas'))
       if (!atlasFile) continue
       const base = path.slice(0, path.lastIndexOf('/') + 1)
       try {
+        const { TextureAtlas } = await import('@esotericsoftware/spine-webgl')
         const atlas = new TextureAtlas(await atlasFile.text())
         const textures = atlas.pages.map((page) => {
           const local = paths.get(base + projectPath(page.name))
@@ -95,7 +97,9 @@ export async function readWallpaperProject(files: File[]) {
   const reason = type === 'video' || type === 'image'
     ? '项目中的背景文件缺失或格式不受支持。'
     : type === 'web' && versions.size && !spines.length
-      ? `此网页项目使用 Spine ${[...versions].join('、')}，当前直接导入支持 Spine 4.2。`
+      ? !__SPINE_ENABLED__ && [...versions].some((version) => version.startsWith('4.2.'))
+        ? '此项目需要启用 Spine 播放。'
+        : `此网页项目使用 Spine ${[...versions].join('、')}，当前直接导入支持 Spine 4.2。`
       : `当前版本通过窗口共享显示${types.get(type) ?? '此类 Wallpaper Engine 项目'}。`
   return { main, preview, spines, scene, web, reason, title, type }
 }

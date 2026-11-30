@@ -61,7 +61,7 @@ await page.waitForTimeout(1200)
 const diag = await page.evaluate(() => {
   /* 诊断构造函数没挂到 window 上，所以走"点菜单导出"那条路拿不到内容 ——
      这里用同样的公开入口：先触发导出，再从全局拿不到就直接调内部函数。
-     为了可测，编辑器把 buildFormulaDiag 挂在 window.__MATH_DIAG__ 上（见 ZhihuEditor）。 */
+     为了可测，编辑器把 buildFormulaDiag 挂在 window.__MATH_DIAG__ 上（见 DadealbitEditor）。 */
   if (typeof window.__MATH_DIAG__ !== 'function') return { err: '没有 __MATH_DIAG__ 调试口' }
   return window.__MATH_DIAG__()
 })

@@ -1,5 +1,5 @@
-import ZhihuEditor from './editor/ZhihuEditor'
+import DadealbitEditor from './editor/DadealbitEditor'
 
 export default function App() {
-  return <ZhihuEditor />
+  return <DadealbitEditor />
 }

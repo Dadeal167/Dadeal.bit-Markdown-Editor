@@ -1,7 +1,13 @@
 interface Props {
+  clockSeconds: boolean
+  onBackupReminder?(): void
   wordCount: number
   markdownInput: boolean
   savedAt: number | null
+  draftPending?: boolean
+  cloudStatus?: string
+  cloudSyncedAt?: number
+  onCloudStatus?(): void
   outlineOpen: boolean
   /** 存储写满 / 不可用：改动没能保存，常驻提醒 */
   saveFailed?: boolean
@@ -53,7 +59,7 @@ export function fullDateText(d: Date): string {
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日 ${WEEKDAYS[d.getDay()]}`
 }
 
-function StatusClock() {
+function StatusClock({ seconds }: { seconds: boolean }) {
   const [clock, setClock] = useState(() => new Date())
   useEffect(() => {
     let next: number | undefined
@@ -62,7 +68,8 @@ function StatusClock() {
       if (document.hidden) return
       const timestamp = Date.now()
       setClock(new Date(timestamp))
-      next = window.setTimeout(sync, 1000 - (timestamp % 1000))
+      const interval = seconds ? 1000 : 60_000
+      next = window.setTimeout(sync, interval - (timestamp % interval))
     }
     sync()
     document.addEventListener('visibilitychange', sync)
@@ -72,21 +79,29 @@ function StatusClock() {
       document.removeEventListener('visibilitychange', sync)
       window.removeEventListener('focus', sync)
     }
-  }, [])
+  }, [seconds])
 
   return (
     <time className="zh-statusbar__clock" title={fullDateText(clock)} dateTime={clock.toISOString()}>
-      {dateText(clock)} <span className="zh-statusbar__clock-digits">{clockText(clock)}</span>
+      {dateText(clock)} <span className="zh-statusbar__clock-digits">{seconds ? clockText(clock) : clockText(clock).slice(0, 5)}</span>
     </time>
   )
 }
 
 export default function StatusBar(props: Props) {
   const { wordCount, markdownInput, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
-    onToggleMarkdownInput, onExport } = props
+    draftPending, cloudStatus, cloudSyncedAt, onCloudStatus, onToggleMarkdownInput, onExport } = props
   /* 左下角「用时」：本次打开用了多久。15 秒刷一次就够（显示到分钟），
      不用每秒重渲染 —— 对这个数字没意义。 */
   const [now, setNow] = useState(() => Date.now())
+  const [offlineReady, setOfflineReady] = useState(false)
+  const onlineEditor = Boolean(onCloudStatus)
+  useEffect(() => {
+    if (!onlineEditor || !navigator.serviceWorker) return
+    let active = true
+    void navigator.serviceWorker.ready.then(() => { if (active) setOfflineReady(true) })
+    return () => { active = false }
+  }, [onlineEditor])
   useEffect(() => {
     const t = window.setInterval(() => setNow(Date.now()), 15000)
     return () => window.clearInterval(t)
@@ -97,12 +112,14 @@ export default function StatusBar(props: Props) {
 
   return (
     <div className="zh-statusbar">
-      <div className="zh-statusbar__inner">
+      <div className={onlineEditor ? 'zh-statusbar__inner zh-statusbar__inner--online' : 'zh-statusbar__inner'}>
         <span className="zh-statusbar__count">字数：{wordCount}</span>
         <span className="zh-statusbar__count zh-statusbar__elapsed" title="当前会话时长">
           用时：{formatDuration(Math.max(0, now - sessionStartedAt()))}
         </span>
-        <StatusClock />
+        <StatusClock seconds={props.clockSeconds} />
+        {props.onBackupReminder && <button type="button" className="zh-btn-plain" onClick={props.onBackupReminder}
+          title="草稿已三天没有备份">备份提醒</button>}
 
         <button
           type="button"
@@ -124,12 +141,18 @@ export default function StatusBar(props: Props) {
         </button>
 
         {saveFailed ? (
-          <span className="zh-statusbar__draft zh-statusbar__draft--warn" title="浏览器存储不可用。请将文档导出到本地。">
+          <span className="zh-statusbar__draft zh-statusbar__local-save zh-statusbar__draft--warn" title="浏览器存储不可用。请将文档导出到本地。">
             保存失败：浏览器存储已满或不可用
           </span>
         ) : (
-          savedAt !== null && <span className="zh-statusbar__draft" title={relTime(savedAt)}>草稿已自动保存</span>
+          draftPending ? <span className="zh-statusbar__draft zh-statusbar__local-save" role="status">正在保存到本机…</span> :
+            savedAt !== null && <span className="zh-statusbar__draft zh-statusbar__local-save" title={relTime(savedAt)} role="status">{onlineEditor ? '已保存到本机' : '草稿已自动保存'}</span>
         )}
+        {cloudStatus && <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
+          title={cloudSyncedAt ? '最近同步 · ' + new Date(cloudSyncedAt).toLocaleString() : undefined}>
+          {cloudStatus}{Boolean(cloudSyncedAt) && <span className="zh-statusbar__synced-at"> · {relTime(cloudSyncedAt!)}</span>}
+        </button>}
+        {offlineReady && <span className="zh-statusbar__draft zh-statusbar__offline">可离线打开</span>}
         {__BUILD_MODE__ === 'effect' && <span className="zh-statusbar__mode"
           title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : `草稿保存在浏览器中。${saveAction}下载 Markdown 文件。`}>
           {localFileName ? '已关联原文件' : fileModeReady ? '浏览器草稿' : '正在读取文件关联'}

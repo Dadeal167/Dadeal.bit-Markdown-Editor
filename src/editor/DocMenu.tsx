@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Doc, DocVersion } from './documents'
 import { docLabel } from './documents'
 import { useAnchoredMenu } from './useAnchoredMenu'
+import { documentTemplates, type DocumentTemplate } from './documentTemplates'
+import type { useDraftBackup } from './workspace/useDraftBackup'
 
 interface Props {
   docs: Doc[]
@@ -12,6 +14,10 @@ interface Props {
   onOpenChange(open: boolean): void
   onSwitch(id: string): void
   onCreate(): void
+  onCreateFromTemplate(template: DocumentTemplate): void
+  showTemplatesFirst: boolean
+  draftBackup: ReturnType<typeof useDraftBackup>
+  onSaveBeforeBackup(): Promise<void>
   onDelete(id: string): void
   onRestoreTrashed(id: string): string
   onSaveVersion(): string
@@ -19,6 +25,7 @@ interface Props {
   onCompareVersion?(version: DocVersion): void
   onBackup(): string
   onRestore(file: File): Promise<string>
+  onCloudSync?(): void
 }
 
 function relTime(at: number): string {
@@ -40,6 +47,10 @@ export default function DocMenu({
   onOpenChange,
   onSwitch,
   onCreate,
+  onCreateFromTemplate,
+  showTemplatesFirst,
+  draftBackup,
+  onSaveBeforeBackup,
   onDelete,
   onRestoreTrashed,
   onSaveVersion,
@@ -47,6 +58,7 @@ export default function DocMenu({
   onCompareVersion,
   onBackup,
   onRestore,
+  onCloudSync,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -54,7 +66,7 @@ export default function DocMenu({
   const backupInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const [section, setSection] = useState<'docs' | 'trash' | 'history'>('docs')
+  const [section, setSection] = useState<'docs' | 'templates' | 'trash' | 'history'>('docs')
   const [selectedVersion, setSelectedVersion] = useState<DocVersion | null>(null)
 
   const backup = () => {
@@ -79,6 +91,7 @@ export default function DocMenu({
 
   useEffect(() => {
     if (!open) return
+    setSection(showTemplatesFirst ? 'templates' : 'docs')
     const close = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onOpenChange(false)
     }
@@ -91,7 +104,7 @@ export default function DocMenu({
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', esc)
     }
-  }, [open, onOpenChange])
+  }, [open, onOpenChange, showTemplatesFirst])
 
   const current = docs.find((d) => d.id === currentId)
 
@@ -128,11 +141,22 @@ export default function DocMenu({
 
           <div className="zh-docmenu__backup" role="group" aria-label="文档管理">
             <button type="button" aria-pressed={section === 'docs'} onClick={() => { setSection('docs'); setFeedback('') }}>全部文档</button>
+            <button type="button" aria-pressed={section === 'templates'} onClick={() => { setSection('templates'); setFeedback('') }}>模板</button>
             <button type="button" aria-pressed={section === 'trash'} onClick={() => { setSection('trash'); setFeedback('') }}>回收站（{trashed.length}）</button>
             <button type="button" aria-pressed={section === 'history'} onClick={() => {
               setSection('history'); setSelectedVersion(null); setFeedback('')
             }}>版本历史</button>
           </div>
+          {section === 'templates' && <div className="zh-docmenu__list">
+            {documentTemplates.map((template) => (
+              <button type="button" className="zh-docmenu__open zh-docmenu__template" key={template.title}
+                onClick={() => { onCreateFromTemplate(template); onOpenChange(false) }}>
+                <span className="zh-docmenu__title">{template.title}</span>
+                <span className="zh-docmenu__time">{template.description}</span>
+              </button>
+            ))}
+          </div>}
+          {draftBackup.reminder && <p className="zh-docmenu__foot">草稿已经三天没有备份，可以导出一份到本地。</p>}
           {section === 'docs' && <div className="zh-docmenu__list">
             {docs.map((d) => (
               <div key={d.id} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
@@ -209,12 +233,21 @@ export default function DocMenu({
             <button type="button" disabled={restoring} onClick={() => backupInput.current?.click()}>
               {restoring ? '正在恢复…' : '恢复备份'}
             </button>
+            {onCloudSync && <button type="button" onClick={() => { onOpenChange(false); onCloudSync() }}>云端文档</button>}
             <input ref={backupInput} type="file" hidden accept=".json,application/json" onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
               if (file) void restore(file)
             }} />
           </div>
+          {draftBackup.available && <div className="zh-docmenu__backup" role="group" aria-label="自动备份">
+            <button type="button" disabled={draftBackup.busy} onClick={() => void draftBackup.connect(onSaveBeforeBackup)}>
+              {!draftBackup.folder ? '设置自动备份文件夹' : draftBackup.needsPermission ? '重新授权备份文件夹' : '立即备份到文件夹'}
+            </button>
+            {draftBackup.folder && <button type="button" disabled={draftBackup.busy} onClick={() => void draftBackup.disconnect()}>
+              停止自动备份
+            </button>}
+          </div>}
           {feedback && <div className="zh-docmenu__foot" role="status">{feedback}</div>}
           <div className="zh-docmenu__foot">
             当前：{current ? docLabel(current) : '—'}　·　标题与正文自动保存

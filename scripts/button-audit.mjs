@@ -1,6 +1,7 @@
 /**
  * 工具栏全按钮体检：逐个点击并校验效果，输出每个按钮的真实结果
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -228,8 +229,8 @@ record(
 await page.keyboard.press('Escape')
 await page.waitForTimeout(250)
 
-await click('知乎')
-record('知乎按钮 → 打开草稿箱面板', (await page.locator('.zh-modal--zhihu').count()) > 0)
+await openZhihuDraft(page)
+record('保存菜单 → 打开知乎草稿箱面板', (await page.locator('.zh-modal--zhihu').count()) > 0)
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 

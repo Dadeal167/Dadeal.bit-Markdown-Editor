@@ -1,4 +1,4 @@
-export type SaveFormat = 'zhihu' | 'html' | 'pdf' | 'docx' | 'plain' | 'local' | 'copy' | 'zip' | 'publication' | 'editions'
+export type SaveFormat = 'zhihu' | 'zhihu-draft' | 'html' | 'pdf' | 'docx' | 'plain' | 'local' | 'copy' | 'zip' | 'publication' | 'editions'
 
 export interface SaveFormatItem {
   key: SaveFormat
@@ -7,6 +7,7 @@ export interface SaveFormatItem {
 }
 
 const SAVE_FORMATS: SaveFormatItem[] = [
+  { key: 'zhihu-draft', label: '存到知乎草稿箱', hint: '打开知乎助手的导出面板。' },
   { key: 'zhihu', label: '导出知乎用 Markdown（.md）', hint: '转换公式格式，并为内嵌图片生成可供知乎读取的链接。' },
   { key: 'html', label: '导出网页（.html）', hint: '导出包含内嵌图片的离线网页。' },
   { key: 'pdf', label: '另存为 PDF', hint: '在打印对话框中选择「另存为 PDF」。' },
@@ -37,7 +38,7 @@ export function saveFormatSections(hasLocalFile: boolean) {
   return __BUILD_MODE__ === 'effect' ? [
     { label: '本地文件与备份', keys: ['local', 'copy', 'plain', 'zip'] },
     { label: 'Word 与 PDF', keys: ['editions', 'publication', 'docx', 'pdf'] },
-    { label: '网页与发布', keys: ['html', 'zhihu'] },
+    { label: '网页与发布', keys: ['html', 'zhihu', 'zhihu-draft'] },
   ].map((section) => ({ label: section.label, items: section.keys.flatMap((key) => formats.filter((item) => item.key === key)) }))
     .filter((section) => section.items.length) : [{ label: '', items: formats }]
 }

@@ -93,15 +93,43 @@ function singleFilePlugin(spine: boolean, copyToProject: boolean): Plugin {
 
 export default defineConfig(({ mode }) => {
   // Spine 运行库需在符合其许可时显式启用。
-  const singleFile = mode !== 'web'
-  const spine = mode === 'spine'
   const online = mode === 'online'
+  const onlineSpine = online && process.env.DADEALBIT_ONLINE_SPINE === '1'
+  const spine = mode === 'spine' || onlineSpine
+  const singleFile = mode !== 'web' && !online
   return {
-    plugins: [react(), wallpaperSceneRuntime(), ...(singleFile ? [singleFilePlugin(spine, !online)] : [])],
-    resolve: spine ? undefined : {
+    plugins: [
+      react(),
+      wallpaperSceneRuntime(),
+      singleFile && singleFilePlugin(spine, !online),
+      online && {
+        name: 'dadealbit-online-license',
+        generateBundle() {
+          this.emitFile({
+            type: 'asset',
+            fileName: 'LICENSE',
+            source: readFileSync(resolve(import.meta.dirname, 'LICENSE')),
+          })
+          if (onlineSpine) {
+            const runtime = createRequire(import.meta.url).resolve('@esotericsoftware/spine-webgl/package.json')
+            this.emitFile({
+              type: 'asset',
+              fileName: 'SPINE-RUNTIMES-LICENSE.txt',
+              source: readFileSync(resolve(dirname(runtime), 'LICENSE'), 'utf8'),
+            })
+          }
+        },
+      },
+    ],
+    resolve: {
       alias: [
-        { find: /^\.\/spine\/lobbyAssets$/, replacement: resolve(import.meta.dirname, 'src/editor/effects/background/spine/unavailableAssets.ts') },
-        { find: /^\.\/spine\/LobbyStage$/, replacement: resolve(import.meta.dirname, 'src/editor/effects/background/spine/UnavailableStage.tsx') },
+        ...(online ? [
+          { find: /^\.\/bundledLobbyAssets$/, replacement: resolve(import.meta.dirname, 'src/editor/effects/background/spine/noBundledLobbyAssets.ts') },
+        ] : []),
+        ...(!spine ? [
+          { find: /^\.\/spine\/lobbyAssets$/, replacement: resolve(import.meta.dirname, 'src/editor/effects/background/spine/unavailableAssets.ts') },
+          { find: /^\.\/spine\/LobbyStage$/, replacement: resolve(import.meta.dirname, 'src/editor/effects/background/spine/UnavailableStage.tsx') },
+        ] : []),
       ],
     },
     define: {
@@ -117,7 +145,7 @@ export default defineConfig(({ mode }) => {
     server: { port: 5173, strictPort: true, host: '127.0.0.1' },
     build: singleFile
       ? {
-          outDir: online ? 'dist/online' : 'dist',
+          outDir: 'dist',
           // 字体等资源全部转成 data URL，产物里不留外部文件
           assetsInlineLimit: 100 * 1024 * 1024,
           cssCodeSplit: false,
@@ -130,6 +158,6 @@ export default defineConfig(({ mode }) => {
             },
           },
         }
-      : {},
+      : online ? { outDir: onlineSpine ? 'dist/online-spine' : 'dist/online', manifest: true } : {},
   }
 })

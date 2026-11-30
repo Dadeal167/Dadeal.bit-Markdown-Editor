@@ -13,7 +13,7 @@
  *   B. 失败即原样：明确渲染不出来的公式，走一遍修复后必须与输入**逐字节相等**。
  *   C. 好公式不动：本来就能渲染的公式，输出必须与输入逐字节相等。
  *
- * 判定靠编辑器自己的 KaTeX（`window.__RENDERS_OK__`，见 ZhihuEditor 暴露的调试口）。
+ * 判定靠编辑器自己的 KaTeX（`window.__RENDERS_OK__`，见 DadealbitEditor 暴露的调试口）。
  */
 import { chromium } from 'playwright-core'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'

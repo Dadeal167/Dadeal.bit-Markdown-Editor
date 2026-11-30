@@ -1,7 +1,8 @@
 {
   "name": "dadealbit-markdown-editor",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
     "audit:buttons": "node scripts/button-audit.mjs",
@@ -88,6 +89,7 @@
     "@citation-js/core": "0.9.0",
     "@citation-js/plugin-bibtex": "0.9.0",
     "@esotericsoftware/spine-webgl": "4.2.120",
+    "@supabase/supabase-js": "2.119.2",
     "@tiptap/core": "3.31.3",
     "@tiptap/extension-code-block-lowlight": "3.31.3",
     "@tiptap/extension-image": "3.31.3",

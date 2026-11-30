@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { NodeSelection } from '@tiptap/pm/state'
 import Toolbar from './Toolbar'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
 import StatusBar from './StatusBar'
@@ -9,9 +12,12 @@ import { desktopZhihuConnection } from './zhihuDesktop'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
 import { useDocumentTabs } from './useDocumentTabs'
 import MathModal from './MathModal'
+import MobileMathBar from './MobileMathBar'
 import TableModal from './TableModal'
 import TableMenu from './TableMenu'
 import ImageMenu from './ImageMenu'
+import PlotDialog from './plots/PlotDialog'
+import type { SavedPlot } from './plots/plotState'
 import LinkModal from './LinkModal'
 import VideoModal from './VideoModal'
 import HelpModal from './HelpModal'
@@ -20,7 +26,7 @@ import SearchBox from './SearchBox'
 import MarkdownSourceModal from './workspace/MarkdownSourceModal'
 import PublicationLayoutModal from './publication/PublicationLayoutModal'
 import EditionModal, { EditionBlockPicker, type EditionRequest } from './publication/EditionModal'
-import { hasEditionBlocks } from './publication/editions'
+import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { insertEditionBlock } from './tiptap/EditionBlock'
 import { readingModeKey } from './tiptap/ReadingMode'
 import WorkspacePanel, { WorkspaceRenameModal } from './workspace/WorkspacePanel'
@@ -65,6 +71,11 @@ import { exportZhihuMarkdown } from './saveFormats'
 import { setMathEditHandler } from './mathEvents'
 import { useMarkdownEditor } from './useMarkdownEditor'
 import DocMenu from './DocMenu'
+import { useDraftBackup } from './workspace/useDraftBackup'
+import CloudSyncModal from './sync/CloudSyncModal'
+import { cloudConfig } from './sync/cloudConfig'
+import { embedLocalImages } from './sync/portableImages'
+import type { CloudDocumentBinding } from './sync/cloudDocuments'
 import { mergeDocumentBackup, parseDocumentBackup, serializeDocumentBackup } from './workspace/documentBackup'
 import ShortcutModal from './ShortcutModal'
 import TypographyMenu from './TypographyMenu'
@@ -109,14 +120,24 @@ import {
 
 const SAVE_DELAY_MS = 1200
 const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
+const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
 
 interface MathSeed {
+  caret?: number
   latex: string
   display: boolean
   pos: number | null
 }
 
-export default function ZhihuEditor() {
+interface PlotSession {
+  id: string
+  document: ProseMirrorNode
+  from: number
+  to: number
+  initialState: string | null
+}
+
+export default function DadealbitEditor() {
   // 注意：必须用 useState 的惰性初始化。写成 useRef(loadStore()) 的话，
   // loadStore() 会在**每次渲染**都执行一遍——而它内部会读+写整个文档库（含 base64 图片），
   // 等于每敲一个字就 JSON 解析+写回几 MB（实测 3 次输入触发 3 次全量读写）。
@@ -131,6 +152,9 @@ export default function ZhihuEditor() {
   const [localFiles, setLocalFiles] = useState(() => new Map<string, LocalMarkdownFile>())
   const [localFilesReady, setLocalFilesReady] = useState(!LOCAL_FILE_EDITING)
   const [zhihuImportOpen, setZhihuImportOpen] = useState(false)
+  const [cloudOpen, setCloudOpen] = useState(() => Boolean(cloudConfig && new URLSearchParams(location.search).has('code')))
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<{ id: string; value: 'saving' | 'failed' | 'saved' }>()
+  const [retryCloudId, setRetryCloudId] = useState<string>()
   const [localConflict, setLocalConflict] = useState<string | null>(null)
   const [localConflictError, setLocalConflictError] = useState('')
   const [localOperation, setLocalOperation] = useState<string | null>(null)
@@ -169,11 +193,15 @@ export default function ZhihuEditor() {
 
   const [title, setTitle] = useState(bootDoc.title)
   const [savedAt, setSavedAt] = useState<number | null>(bootDoc.at || null)
+  const [clockSeconds, setClockSeconds] = useState(() => {
+    try { return localStorage.getItem('dadealbit-clock-seconds') === 'yes' } catch { return false }
+  })
   const [wordCount, setWordCount] = useState(0)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [outline, setOutline] = useState<OutlineItem[]>([])
   const [mathOpen, setMathOpen] = useState(false)
   const [mathSeed, setMathSeed] = useState<MathSeed>({ latex: '', display: false, pos: null })
+  const [plotSession, setPlotSession] = useState<PlotSession | null>(null)
   const [tableOpen, setTableOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
@@ -366,7 +394,10 @@ export default function ZhihuEditor() {
       const at = Date.now()
       const next = withCurrentContent(value, at)
       const bytes = storeBytes({ docs: next, currentId: currentIdRef.current })
-      if (!writeStore(next, currentIdRef.current)) {
+      const draftId = currentIdRef.current
+      if (!writeStore(next, draftId, (ok) => {
+        if (ok && currentIdRef.current === draftId) setSavedAt(at)
+      })) {
         // 只弹一次，之后靠状态栏的常驻提醒（否则每打几个字就弹一次，没法用）
         if (!saveFailedRef.current) {
           saveFailedRef.current = true
@@ -384,7 +415,6 @@ export default function ZhihuEditor() {
         saveFailedRef.current = false
         setSaveFailed(false)
       }
-      setSavedAt(at)
     },
     [withCurrentContent, writeStore],
   )
@@ -406,6 +436,50 @@ export default function ZhihuEditor() {
     if (fixNoteTimer.current !== null) window.clearTimeout(fixNoteTimer.current)
     fixNoteTimer.current = window.setTimeout(() => setFixNote(null), 9000)
   }, [])
+  const draftBackup = useDraftBackup(docs.some((doc) => doc.title || (doc.md && doc.md !== DEMO_MD)), savedAt, flash)
+  const toggleClockSeconds = useCallback(() => setClockSeconds((seconds) => !seconds), [])
+  useEffect(() => {
+    try { localStorage.setItem('dadealbit-clock-seconds', clockSeconds ? 'yes' : 'no') } catch { /* 本次仍可切换。 */ }
+  }, [clockSeconds])
+
+  const openPlot = useCallback((at?: number) => {
+    const editor = editorRef.current
+    if (!editor?.isEditable || editor.isDestroyed) return
+    const { doc, selection } = editor.state
+    const image = at === undefined ? null : doc.nodeAt(at)
+    const initialState = image?.type.name === 'image' ? String(image.attrs.plotState || '') : ''
+    if (at !== undefined && !initialState) return
+    setPlotSession({
+      id: currentIdRef.current,
+      document: doc,
+      from: at ?? (selection instanceof NodeSelection ? selection.to : selection.from),
+      to: at ?? selection.to,
+      initialState: initialState || null,
+    })
+  }, [])
+
+  const closePlot = useCallback(() => setPlotSession(null), [])
+
+  const applyPlot = useCallback(({ png, state }: SavedPlot) => {
+    const editor = editorRef.current
+    if (!plotSession || !editor?.isEditable || editor.isDestroyed ||
+        currentIdRef.current !== plotSession.id || editor.state.doc !== plotSession.document) {
+      return '正文已在后台更新。请关闭绘图窗口后重新打开。'
+    }
+    const { from, to, initialState } = plotSession
+    if (initialState) {
+      const image = editor.state.doc.nodeAt(from)
+      if (!image || image.type.name !== 'image' || image.attrs.plotState !== initialState) return '找不到原来的图形。'
+      editor.view.dispatch(editor.state.tr.setNodeMarkup(from, undefined, { ...image.attrs, src: png, plotState: state }))
+    } else {
+      const inserted = editor.commands.insertContentAt({ from, to }, {
+        type: 'image', attrs: { src: png, alt: '坐标图', align: 'center', plotState: state },
+      })
+      if (!inserted) return '当前位置无法插入图形。请选择正文位置后重试。'
+    }
+    closePlot()
+    flash(initialState ? '已更新正文里的图形。' : '已插入图形。双击可继续编辑。')
+  }, [closePlot, flash, plotSession])
 
   useEffect(() => {
     if (!LOCAL_FILE_EDITING) return
@@ -428,13 +502,42 @@ export default function ZhihuEditor() {
     return withCurrentContent(md, Date.now())
   }, [withCurrentContent])
 
+  const snapshotCurrentDocument = useCallback(() => {
+    const doc = snapshotDocuments().find(({ id }) => id === currentIdRef.current)
+    if (!doc || doc.trashedAt) throw new Error('请先打开要保存的文档。')
+    return doc
+  }, [snapshotDocuments])
+
+  const linkCloudDocument = useCallback(async (source: Doc, link: CloudDocumentBinding) => {
+    const snapshot = snapshotDocuments()
+    const current = snapshot.find((doc) => doc.id === source.id)
+    if (!current || current.trashedAt || current.cloudSync !== source.cloudSync) return false
+    const sameContent = current.title === source.title && current.md === source.md &&
+      current.numberEquations === source.numberEquations && current.exportContents === source.exportContents
+    const docs = snapshot.map((doc) => doc.id === source.id ? {
+      ...doc, cloudSync: { ...link, localAt: sameContent ? current.at : -1 },
+    } : doc)
+    return new Promise<boolean>((resolve) => {
+      if (!writeStore(docs, currentIdRef.current, resolve)) resolve(false)
+    })
+  }, [snapshotDocuments, writeStore])
+
   const backupDocuments = useCallback(() => {
     const docs = snapshotDocuments()
     const now = new Date()
     const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
     actions.downloadText('Dadealbit-文档备份-' + day + '.json', serializeDocumentBackup(docs), 'application/json;charset=utf-8')
+    draftBackup.markBackup()
     return '已导出 ' + docs.length + ' 篇文档，包含历史版本和回收站。'
-  }, [snapshotDocuments])
+  }, [draftBackup.markBackup, snapshotDocuments])
+
+  const saveBeforeFolderBackup = useCallback(async () => {
+    const docs = snapshotDocuments()
+    await new Promise<void>((resolve, reject) => {
+      const failed = () => reject(new Error('草稿尚未保存，无法生成文件夹备份。'))
+      if (!writeStore(docs, currentIdRef.current, (saved) => saved ? resolve() : failed())) failed()
+    })
+  }, [snapshotDocuments, writeStore])
 
   const restoreDocuments = useCallback(async (file: File) => {
     const incoming = parseDocumentBackup(await file.text())
@@ -618,6 +721,31 @@ export default function ZhihuEditor() {
     },
     [scanIssues, withCurrentContent, writeStore],
   )
+
+  const openCloudDocument = useCallback((remote: Omit<Doc, 'id'>) => {
+    const snapshot = snapshotDocuments()
+    const link = remote.cloudSync
+    const local = snapshot.find((doc) => !doc.trashedAt && doc.cloudSync && link &&
+      doc.cloudSync.userId === link.userId && doc.cloudSync.documentId === link.documentId &&
+      doc.cloudSync.revision === link.revision)
+    if (local) {
+      if (!switchDoc(local.id)) throw new Error('无法打开本机草稿。')
+      return
+    }
+    const fresh = { ...createDoc(), ...remote }
+    if (!writeStore([fresh, ...snapshot], fresh.id)) throw new Error('无法在本机保存云端草稿。')
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    titleRef.current = fresh.title
+    setTitle(fresh.title)
+    mdRef.current = fresh.md
+    setSavedAt(fresh.at)
+    setIssuesHidden(false)
+    const editor = editorRef.current
+    if (editor) {
+      actions.setMarkdown(editor, fresh.md)
+      scanIssues()
+    }
+  }, [scanIssues, snapshotDocuments, switchDoc, writeStore])
 
   const closeDocumentTab = useCallback((id: string) => {
     const index = openDocumentIds.indexOf(id)
@@ -982,7 +1110,7 @@ export default function ZhihuEditor() {
       return
     }
     const id = currentIdRef.current
-    const next = snapshotDocuments().map((doc) => doc.id === id ? { ...doc, [option]: enabled } : doc)
+    const next = snapshotDocuments().map((doc) => doc.id === id ? { ...doc, [option]: enabled, at: Date.now() } : doc)
     if (!writeStore(next, id)) flash('无法保存文档设置。')
   }
 
@@ -1103,6 +1231,30 @@ export default function ZhihuEditor() {
     if (workspaceRoot && activeWorkspacePath) return { root: workspaceRoot, folder: activeWorkspacePath.split('/').slice(0, -1) }
     if (localFile?.directory) return { root: localFile.directory, folder: [] }
   }, [activeWorkspacePath, localFile?.directory, workspaceRoot])
+  const prepareCloudDocument = useCallback(async (doc: Doc) => {
+    const live = editorRef.current
+    if (!live || live.isDestroyed || currentIdRef.current !== doc.id) throw new Error('请先打开要同步的草稿。')
+    const snapshot = await embedLocalImages(live, assetScope)
+    return { ...doc, md: actions.getMarkdown(live, snapshot) }
+  }, [assetScope])
+  const prepareShare = useCallback(async () => {
+    const doc = snapshotCurrentDocument()
+    const live = editorRef.current
+    if (!live || live.isDestroyed) throw new Error('请先打开要分享的讲义。')
+    const snapshot = editionDocument(await embedLocalImages(live, assetScope), 'student')
+    const body = actions.buildExportBody(live, 'document', docLabel(doc), snapshot)
+    const { html, failed } = await exportDiagrams(body, 'html')
+    if (failed) throw new Error('有图表无法转为讲义内容。请检查图表后重试。')
+    return { documentId: doc.id, title: docLabel(doc), html: actions.buildStandaloneHtml(docLabel(doc), html) }
+  }, [assetScope, snapshotCurrentDocument])
+  const cloudDocument = docs.find((doc) => doc.id === currentId)
+  const cloudBinding = cloudDocument?.cloudSync
+  const currentCloudSave = cloudSaveStatus?.id === currentId ? cloudSaveStatus.value : undefined
+  const cloudStatus = currentCloudSave === 'saving' ? '正在同步…'
+    : currentCloudSave === 'failed' ? '同步失败 · 重试'
+      : !cloudBinding ? '云端文档'
+        : pendingDraftIds.has(currentId) || cloudBinding.localAt !== cloudDocument?.at
+          ? '有改动待同步' : '已同步到云端'
   useEffect(() => {
     if (!workspaceRoot) return
     let active = true
@@ -1670,6 +1822,10 @@ export default function ZhihuEditor() {
   }, [])
 
   const requestSave = useCallback((format: SaveFormat) => {
+    if (format === 'zhihu-draft') {
+      setZhihuOpen(true)
+      return
+    }
     const instance = editorRef.current
     if (LOCAL_FILE_EDITING && instance && !instance.isDestroyed && (format === 'editions' ||
       ((format === 'docx' || format === 'pdf' || format === 'zhihu') && hasEditionBlocks(instance.state.doc)))) {
@@ -1919,8 +2075,10 @@ export default function ZhihuEditor() {
       openFeedback: () => setFeedbackOpen(true),
       openSearch: () => setSearchOpen(true),
       openShortcuts: () => setShortcutsOpen(true),
-      openZhihu: () => setZhihuOpen(true),
+      clockSeconds,
+      toggleClockSeconds,
       pickImage: () => api.pickImage(),
+      openPlot: PLOT_TOOLS ? () => openPlot() : undefined,
       checkDocument,
       importMarkdownDraft: LOCAL_FILE_EDITING ? () => void openMarkdownFile(false) : undefined,
       importZhihuLink: LOCAL_FILE_EDITING && location.protocol === 'file:' ? () => setZhihuImportOpen(true) : undefined,
@@ -1959,7 +2117,7 @@ export default function ZhihuEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, exportMathDiag, openDocumentFolder, openMarkdownFile, openMarkdownSource, reviewExport, workspace.choose,
+    [api, checkDocument, clockSeconds, toggleClockSeconds, exportMathDiag, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
   )
 
@@ -2003,6 +2161,10 @@ export default function ZhihuEditor() {
             onOpenChange={setDocsOpen}
             onSwitch={switchDoc}
             onCreate={createDocument}
+            onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown)}
+            showTemplatesFirst={!title && storedMarkdown === DEMO_MD && !draftBackup.reminder}
+            draftBackup={draftBackup}
+            onSaveBeforeBackup={saveBeforeFolderBackup}
             onDelete={deleteDocument}
             onRestoreTrashed={restoreTrashedDocument}
             onSaveVersion={saveVersion}
@@ -2010,6 +2172,7 @@ export default function ZhihuEditor() {
             onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
             onBackup={backupDocuments}
             onRestore={restoreDocuments}
+            onCloudSync={cloudConfig ? () => { setRetryCloudId(undefined); setCloudOpen(true) } : undefined}
           />
         }
         typographyMenu={
@@ -2148,8 +2311,7 @@ export default function ZhihuEditor() {
             className="zh-title"
             value={title}
             readOnly={reading}
-            maxLength={100}
-            placeholder="请输入标题（最多 100 个字）"
+            placeholder="请输入标题"
             onChange={(e) => {
               if (reading) return
               titleRef.current = e.target.value
@@ -2157,6 +2319,8 @@ export default function ZhihuEditor() {
               scheduleSave()
             }}
           />
+          {!reading && !title && storedMarkdown === DEMO_MD &&
+            <button type="button" className="zh-btn-plain zh-start-template" onClick={() => setDocsOpen(true)}>浏览写作模板</button>}
           {includeContents && editor && <PrintContents editor={editor} title={title} />}
           <div className="zh-editor-body" onClickCapture={(event) => {
             if (!LOCAL_FILE_EDITING || !(event.target instanceof Element)) return
@@ -2173,7 +2337,7 @@ export default function ZhihuEditor() {
 
         {/* 光标进表格时，表格上方浮出加行 / 加列 / 删除等操作 */}
         {!reading && <TableMenu editor={editor} />}
-        {!reading && <ImageMenu editor={editor} />}
+        {!reading && <ImageMenu editor={editor} onEditPlot={PLOT_TOOLS ? openPlot : undefined} />}
 
         {outlineOpen && LOCAL_FILE_EDITING && editor && <ChapterOutline editor={editor} includeContents={includeContents}
           onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={() => setOutlineOpen(false)} />}
@@ -2207,9 +2371,18 @@ export default function ZhihuEditor() {
       </div>
 
       <StatusBar
+        clockSeconds={clockSeconds}
+        onBackupReminder={draftBackup.reminder ? () => setDocsOpen(true) : undefined}
         wordCount={wordCount}
         markdownInput={markdownInput}
         savedAt={savedAt}
+        draftPending={pendingDraftIds.has(currentId)}
+        cloudStatus={cloudConfig ? cloudStatus : undefined}
+        cloudSyncedAt={cloudBinding?.syncedAt}
+        onCloudStatus={cloudConfig ? () => {
+          setRetryCloudId(currentCloudSave === 'failed' || cloudStatus === '有改动待同步' ? currentId : undefined)
+          setCloudOpen(true)
+        } : undefined}
         outlineOpen={outlineOpen}
         saveFailed={saveFailed}
         fileModeReady={localFilesReady}
@@ -2221,6 +2394,12 @@ export default function ZhihuEditor() {
         onToggleMarkdownInput={toggleMarkdownInput}
         onExport={requestSave}
       />
+      {cloudConfig && editor && !reading && !mathOpen && <MobileMathBar editor={editor} onChoose={(latex, caret) => {
+        flushSync(() => {
+          setMathSeed({ latex, caret, display: false, pos: null })
+          setMathOpen(true)
+        })
+      }} />}
 
       {zhihuImportOpen && <ZhihuImportModal onClose={() => setZhihuImportOpen(false)}
         onImport={(article) => {
@@ -2339,10 +2518,22 @@ export default function ZhihuEditor() {
         </div>
       )}
 
+      {cloudConfig && cloudOpen && <CloudSyncModal
+        onClose={() => { setCloudOpen(false); setRetryCloudId(undefined) }}
+        getCurrentDoc={snapshotCurrentDocument}
+        prepareDocument={prepareCloudDocument}
+        prepareShare={prepareShare}
+        onLinked={linkCloudDocument}
+        onOpenDoc={openCloudDocument}
+        onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
+        retryDocumentId={retryCloudId}
+      />}
+      {plotSession && <PlotDialog initialState={plotSession.initialState} onApply={applyPlot} onClose={closePlot} />}
       <MathModal
         open={mathOpen}
         macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}
         initialLatex={mathSeed.latex}
+        initialCaret={mathSeed.caret}
         initialDisplay={mathSeed.display}
         onClose={() => setMathOpen(false)}
         onConfirm={confirmMath}

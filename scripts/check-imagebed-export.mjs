@@ -9,6 +9,7 @@
  *   1. 助手在：图片被换成网址、没有提示行、没有内嵌 base64（data）
  *   2. 助手不在：退回"图片留在文件里 + 每张一行提示"，图片不能丢
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -139,7 +140,7 @@ async function exportWith(port, token, fileName, opts = {}) {
   ])
   await chooser.setFiles(srcPath)
   await page.waitForTimeout(2500)
-  await page.locator('.zh-btn[title="知乎"]').click()
+  await openZhihuDraft(page)
   await page.waitForTimeout(2000)
   const state = await page.evaluate(() => document.querySelector('.zh-zhihu__state')?.textContent ?? '')
   const exportBtn = page.locator('.zh-zhihu__export .zh-pill--primary')
@@ -258,7 +259,7 @@ async function exportWithToken({ fileName, mockOk, transientPutFails = 0, assist
   ])
   await chooser.setFiles(srcPath)
   await page.waitForTimeout(2500)
-  await page.locator('.zh-btn[title="知乎"]').click()
+  await openZhihuDraft(page)
   await page.waitForTimeout(1500)
   const hasBedUi = (await page.locator('.zh-zhihu__bed-toggle').count()) > 0
   // 点导出后等一会儿：有下载就存下来，没下载就说明被拦住了（把原因读出来，别直接抛超时）

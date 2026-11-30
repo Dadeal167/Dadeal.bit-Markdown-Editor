@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -33,7 +34,7 @@ try {
   page.on('pageerror', (error) => failures.push(error.message))
   await page.goto(pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href)
   await page.waitForFunction(() => window.__EDITOR__?.isInitialized)
-  await page.getByTitle('特效', { exact: true }).click()
+  await openEditorEffects(page)
   await page.getByRole('switch', { name: '动态壁纸', exact: true }).check()
   const spineEnabled = await page.getByRole('button', { name: '导入 Spine 文件', exact: true }).isVisible()
   for (const sample of samples) {

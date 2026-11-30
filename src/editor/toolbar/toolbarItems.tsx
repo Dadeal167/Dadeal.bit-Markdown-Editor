@@ -13,10 +13,10 @@ import {
   IconMore,
   IconOpen,
   IconOutline,
+  IconPlot,
   IconQuote,
   IconRedo,
   IconSearch,
-  IconSpark,
   IconTable,
   IconTheme,
   IconUL,
@@ -35,9 +35,10 @@ export interface ToolbarHandlers {
   openFeedback(): void
   /** 打开搜索框（工具栏「搜索」与 Ctrl+F 都走它） */
   openSearch(): void
-  /** 打开「存到知乎草稿箱」面板 */
-  openZhihu(): void
+  clockSeconds: boolean
+  toggleClockSeconds(): void
   pickImage(): void
+  openPlot?: () => void
   /** 体检当前文档：图片打不开 / 公式渲染不出来 */
   checkDocument(): void
   importMarkdownDraft?: () => void
@@ -130,6 +131,10 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     { key: 'video', label: '视频', keywords: '插入视频 bilibili YouTube', icon: <IconVideo />, onClick: handlers.openVideo },
     { key: 'hr', label: '分割线', icon: <IconHr />, onClick: () => api.insertHr() },
   ]
+  const plot: ToolbarItem[] = handlers.openPlot ? [
+    { key: 'coordinate-plot', label: '坐标绘图', keywords: '数学 函数 几何 图像', icon: <IconPlot />,
+      onClick: handlers.openPlot },
+  ] : []
   const theme: ToolbarItem[] = [
     { key: 'light', label: '浅色', onClick: () => api.setTheme('light'), active: api.theme === 'light' },
     { key: 'dark', label: '深色', onClick: () => api.setTheme('dark'), active: api.theme === 'dark' },
@@ -137,7 +142,6 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
   ]
   const outline: ToolbarItem = { key: 'outline', label: '大纲', shortcut: 'outline', icon: <IconOutline />, onClick: () => api.toggleOutline() }
   const searchDocument: ToolbarItem = { key: 'search', label: '搜索', icon: <IconSearch />, keywords: '查找 查找替换 搜索正文', onClick: handlers.openSearch }
-  const zhihu: ToolbarItem = { key: 'zhihu', label: '知乎', icon: <span className="zh-glyph">知</span>, onClick: handlers.openZhihu }
   const readingMode: ToolbarItem[] = handlers.toggleReadingMode
     ? [{ key: 'reading-mode', label: '阅读模式', icon: <span className="zh-glyph" aria-hidden="true">阅</span>,
       shortcut: 'readingMode', keywords: '只读 沉浸', onClick: handlers.toggleReadingMode }] : []
@@ -183,14 +187,6 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         { key: 'toolbar-orb-reset', label: '重置悬浮球位置', onClick: () => { resetPosition(); revealOrb() } },
       ] : []),
   ]
-  const interfaceMenu: ToolbarItem = {
-    key: 'interface', label: '界面', icon: <span className="zh-glyph">◉</span>,
-    menu: [
-      ...section('文档视图', [outline, ...readingMode, ...writingMode, fullscreen]),
-      ...section('主题', theme),
-      ...section('工具栏', toolbarModeItems),
-    ],
-  }
   const more: ToolbarItem = {
     key: 'more', label: __BUILD_MODE__ === 'effect' ? '工具' : '更多', title: '更多', icon: <IconMore />,
     searchable: __BUILD_MODE__ === 'effect',
@@ -216,7 +212,6 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         ...(handlers.openObjectTools ? [{ key: 'object-tools', label: '图表题注与引用', onClick: handlers.openObjectTools }] : []),
       ]),
       ...(__BUILD_MODE__ === 'effect' ? section('保存与发布', [
-        { ...zhihu, label: '知乎发布', keywords: '知乎 草稿' },
         ...saveFormatSections(hasLocalFile).flatMap(({ items }) => items).map((format) => ({
           key: 'save-' + format.key, label: format.label, keywords: format.hint, onClick: () => onSaveAction(format.key),
         })),
@@ -229,6 +224,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ]),
       ...section('视图与快捷键', [
         ...readingMode,
+        { key: 'clock-seconds', label: '时钟显示秒数', active: handlers.clockSeconds, onClick: handlers.toggleClockSeconds },
         ...(__BUILD_MODE__ === 'effect' ? [outline, { ...searchDocument, label: '搜索正文' }] : []),
         ...(__BUILD_MODE__ === 'effect' ? [
           ...(effectPanel && onOpenEffects ? [{ key: 'effects', label: '动态壁纸与鼠标特效', keywords: '背景 Wallpaper Engine 材质', onClick: onOpenEffects }] : []),
@@ -241,13 +237,13 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         { key: 'shortcuts', label: '自定义快捷键', shortcut: 'shortcuts', onClick: handlers.openShortcuts },
       ]),
       ...section('帮助与维护', [
-        { key: 'feedback', label: '使用反馈（发邮件给作者）', onClick: handlers.openFeedback },
+        { key: 'feedback', label: '使用反馈', keywords: '问题 功能建议 邮件 讨论', onClick: handlers.openFeedback },
         { key: 'reset-doc', label: '重置当前文档为示例内容', onClick: () => api.resetCurrentDoc() },
       ]),
     ],
   }
   const effects: ToolbarItem[] = __NO_MOUSE_EFFECT__ || !effectPanel ? []
-    : [{ key: 'effect', label: '特效', icon: <IconSpark />, render: effectPanel }]
+    : [{ key: 'effect', label: '特效', render: effectPanel }]
   const topBar = (showOn: NonNullable<ToolbarItem['showOn']>, ...items: ToolbarItem[]) =>
     mode === 'bar' ? items.map((item) => ({ ...item, showOn })) : []
   const compactGroups: ToolbarItem[][] = [
@@ -260,18 +256,18 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     ],
     [
       ...insert.slice(0, 2), ...topBar('desktop', insert[2]), ...topBar('wide', insert[3], insert[4]),
-      { key: 'insert', label: '插入', icon: <span className="zh-glyph">＋</span>, menu: insert.slice(2) },
+      { key: 'insert', label: '插入', icon: <span className="zh-glyph">＋</span>, menu: [...plot, ...insert.slice(2)] },
     ],
-    [searchDocument, ...topBar('desktop', outline), ...topBar('wide', ...readingMode), zhihu],
-    [...effects, interfaceMenu, more],
+    [searchDocument, ...topBar('desktop', outline), ...topBar('wide', ...readingMode)],
+    [more, ...effects],
   ]
   const pureGroups: ToolbarItem[][] = [
     fileActions,
     [...undoActions, blockFormats[2]],
     [headingMenu, ...inlineFormats, ...typography],
     [listMenu, blockFormats[0], insert[5], blockFormats[1]],
-    [insert[0], insert[4], insert[3], insert[1], insert[2]],
-    [outline, searchDocument, appearance, ...effects, zhihu, more],
+    [insert[0], insert[4], insert[3], insert[1], ...plot, insert[2]],
+    [outline, searchDocument, appearance, ...effects, more],
   ]
   return __BUILD_MODE__ === 'effect' ? compactGroups : pureGroups
 }

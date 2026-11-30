@@ -12,7 +12,7 @@ import { watchSystemTheme, type Theme } from './theme'
  * 跟随系统时还有第二种"主题变了"：用户没点任何东西，是**系统**切到了深色。
  * 那时 React 那边的 theme 没变、本效果不会重跑（实测症状：深色下太暗的文字还是黑的，
  * 直到用户下一次编辑才恢复），所以这里自己订阅一次系统主题变化；
- * 用 queueMicrotask 是为了等 ZhihuEditor 里那个 `applyTheme('system')` 先跑完
+ * 用 queueMicrotask 是为了等 DadealbitEditor 里那个 `applyTheme('system')` 先跑完
  * （它负责改 `<html data-theme>`，decoration 算的时候要读到新值）。
  */
 export function useDimColorFix(theme: Theme, paperColor: string, editor: Editor | null): void {

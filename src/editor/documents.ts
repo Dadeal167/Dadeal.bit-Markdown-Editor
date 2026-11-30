@@ -12,6 +12,7 @@
  * 键名一律不许改：改了用户已有的文档就全丢了（这条从第一版就写在这儿了）。
  */
 import { idbLoadAll, idbMigrateIfEmpty, idbSaveChanged } from './docStore'
+import type { CloudDocumentBinding } from './sync/cloudDocuments'
 
 export interface Doc {
   id: string
@@ -22,6 +23,7 @@ export interface Doc {
   versions?: DocVersion[]
   numberEquations?: boolean
   exportContents?: boolean
+  cloudSync?: CloudDocumentBinding
 }
 
 export interface DocVersion {
@@ -259,6 +261,8 @@ function sameContent(a: Doc, b: Doc | undefined): boolean {
   return !!b && a.title === b.title && a.md === b.md && a.trashedAt === b.trashedAt &&
     Boolean(a.numberEquations) === Boolean(b.numberEquations) &&
     Boolean(a.exportContents) === Boolean(b.exportContents) &&
+    a.cloudSync?.userId === b.cloudSync?.userId && a.cloudSync?.documentId === b.cloudSync?.documentId &&
+    a.cloudSync?.revision === b.cloudSync?.revision &&
     a.versions?.length === b.versions?.length &&
     (a.versions ?? []).every((version, i) => {
       const other = b.versions?.[i]
@@ -268,7 +272,7 @@ function sameContent(a: Doc, b: Doc | undefined): boolean {
 
 function recoverOtherDraft(stored: Doc | undefined, base?: Doc, next?: Doc): Doc | undefined {
   if (!stored || sameContent(stored, next) || sameContent(stored, base)) return undefined
-  return { ...stored, id: newId(), title: `${docLabel(stored)}（冲突副本）`, trashedAt: undefined, at: Date.now() }
+  return { ...stored, id: newId(), title: `${docLabel(stored)}（冲突副本）`, trashedAt: undefined, cloudSync: undefined, at: Date.now() }
 }
 
 /** 将启动等待期间的改动应用到数据库版本，备份中的旧内容不参与覆盖。 */

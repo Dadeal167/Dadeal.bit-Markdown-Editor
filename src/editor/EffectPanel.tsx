@@ -53,8 +53,8 @@ export default function EffectPanel({ documentId, open, onOpenChange, settings, 
   }
 
   return (
-    <div className="zh-tb-wrap" ref={ref}>
-      <button
+    <div className={__BUILD_MODE__ === 'effect' ? 'zh-tb-wrap zh-effect-anchor' : 'zh-tb-wrap'} ref={ref}>
+      {__BUILD_MODE__ !== 'effect' && <button
         type="button"
         className={`zh-btn${open ? ' zh-btn--active' : ''}`}
         title="特效"
@@ -64,7 +64,7 @@ export default function EffectPanel({ documentId, open, onOpenChange, settings, 
       >
         <IconSpark />
         <span className="zh-btn__label">特效</span>
-      </button>
+      </button>}
 
       <div ref={panel} className="zh-fx" hidden={!open}>
         {open && <div className="zh-fx__pages" role="group" aria-label="特效设置">

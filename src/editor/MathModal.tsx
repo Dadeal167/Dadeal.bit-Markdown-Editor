@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { friendlyMathHint } from './editorActions'
 import { renderKatex } from './tiptap/MathNode'
 import { SYMBOL_CATEGORIES } from './math/symbolData'
@@ -71,13 +71,14 @@ type Dropdown = 'color' | 'font' | 'size' | 'env' | null
 interface Props {
   open: boolean
   initialLatex: string
+  initialCaret?: number
   initialDisplay: boolean
   macros?: MathMacros
   onClose(): void
   onConfirm(latex: string, display: boolean): void
 }
 
-export default function MathModal({ open, initialLatex, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm }: Props) {
+export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm }: Props) {
   useEscapeClose(open, onClose)
 
   const [display, setDisplay] = useState(initialDisplay)
@@ -162,25 +163,37 @@ export default function MathModal({ open, initialLatex, initialDisplay, macros =
   }, [])
 
   /* ---------- 每次打开重置状态并聚焦输入框 ---------- */
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     setTex(initialLatex)
     setDisplay(initialDisplay)
     setOpenCat(null)
     setDropdown(null)
     setFullscreen(false)
-    setCaret(initialLatex.length)
+    const position = initialCaret ?? initialLatex.length
+    setCaret(position)
     setAcIndex(0)
     setAcDismissed(true)
+    if (initialCaret !== undefined) return
     const frame = requestAnimationFrame(() => {
       const ta = taRef.current
       if (!ta || ta.closest('[role="dialog"]')?.contains(document.activeElement)) return
       ta.focus()
-      ta.setSelectionRange(ta.value.length, ta.value.length)
+      ta.setSelectionRange(position, position)
     })
     return () => cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
+
+  const templateFocused = useRef(false)
+  useLayoutEffect(() => {
+    if (!open) templateFocused.current = false
+    const input = taRef.current
+    if (!open || initialCaret === undefined || tex !== initialLatex || !input || templateFocused.current) return
+    templateFocused.current = true
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(initialCaret, initialCaret)
+  }, [open, initialLatex, initialCaret, tex])
 
   const update = useCallback((next: string) => {
     setTex(next)

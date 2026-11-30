@@ -170,7 +170,7 @@ export default function ZhihuModal({ open, editor, title, onClose, onRepairImage
     setResult(null)
     setPhase('')
     recheckImages()
-    // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 ZhihuEditor 里的
+    // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 DadealbitEditor 里的
     // 「#zhihu-token=…」处理），而面板是在编辑器第一次渲染时就挂载的，不重读会拿着旧值。
     const connection = managedConnection.current ?? loadAssistantConfig()
     setAddr(connection.address)

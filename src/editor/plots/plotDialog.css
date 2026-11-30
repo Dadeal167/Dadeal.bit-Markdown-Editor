@@ -1,0 +1,29 @@
+.zh-modal.zh-plot-dialog {
+  box-sizing: border-box;
+  width: min(96vw, 1260px);
+  max-width: none;
+  height: min(94dvh, 950px);
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--zh-line);
+  background: var(--zh-paper, Canvas);
+  color: var(--zh-text);
+}
+
+.zh-plot-dialog:not([open]) { display: none; }
+.zh-plot-dialog::backdrop { background: rgb(0 0 0 / 40%); }
+.zh-plot-dialog .zh-modal__head { padding: .25rem .75rem .25rem 1rem; }
+.zh-plot-dialog .zh-modal__close { min-width: 44px; min-height: 44px; }
+
+.zh-plot-dialog iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: block;
+  border: 0;
+}
+
+.zh-plot-dialog__error { margin: .25rem 1rem .5rem; }
+
+.zh-imgmenu.zh-imgmenu--plot { max-width: calc(100vw - 24px); flex-wrap: wrap; }
+.zh-imgmenu--plot .zh-imgmenu__plot { min-height: 44px; }

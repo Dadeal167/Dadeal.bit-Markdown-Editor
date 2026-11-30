@@ -16,7 +16,7 @@ try {
       await page.keyboard.press('Control+Alt+t')
       await page.getByRole('button', { name: '展开工具栏', exact: true }).click()
     }
-    await page.getByTitle('界面', { exact: true }).click()
+    await page.getByTitle('更多', { exact: true }).click()
     await page.getByRole('button', { name: text, exact: true }).click()
   }
   await page.goto(pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href)
@@ -24,12 +24,12 @@ try {
   assert.equal(await toolbar.isVisible(), true)
   assert.equal(await page.locator('.zh-statusbar__save').isVisible(), false)
   const labels = () => toolbar.locator('.zh-btn:visible .zh-btn__label').allTextContents()
-  const compactLabels = ['文档', '打开', '保存', '编辑', '字体', '图片', '公式', '插入', '搜索', '知乎', '特效', '界面', '工具']
+  const compactLabels = ['文档', '打开', '保存', '编辑', '字体', '图片', '公式', '插入', '搜索', '工具']
   const desktopLabels = ['文档', '打开', '保存', '撤销', '重做', '编辑', '加粗', '斜体', '字体',
-    '图片', '公式', '表格', '插入', '搜索', '大纲', '知乎', '特效', '界面', '工具']
+    '图片', '公式', '表格', '插入', '搜索', '大纲', '工具']
   const wideLabels = ['文档', '打开', '保存', '撤销', '重做', '编辑', '标题', '加粗', '斜体', '字体',
     '列表', '引用', '代码块', '图片', '公式', '表格', '链接', '视频', '插入', '搜索', '大纲',
-    '阅读模式', '知乎', '特效', '界面', '工具']
+    '阅读模式', '工具']
   for (const [width, expected] of [[2520, wideLabels], [1640, wideLabels], [1240, desktopLabels], [900, compactLabels]]) {
     await page.setViewportSize({ width, height: 920 })
     assert.deepEqual(await labels(), expected)
@@ -48,6 +48,16 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 844 })
   assert.deepEqual(await labels(), compactLabels)
+  const mobileBar = await toolbar.locator('.zh-toolbar__inner').evaluate((bar) => ({
+    scrolls: bar.scrollWidth > bar.clientWidth,
+    tops: [...new Set([...bar.querySelectorAll('.zh-btn')].filter((button) => button.getClientRects().length)
+      .map((button) => Math.round(button.getBoundingClientRect().top)))],
+  }))
+  assert.ok(mobileBar.scrolls && mobileBar.tops.length === 1, '手机工具栏应只占一行，并可横向滑动')
+  await toolbar.getByTitle('更多', { exact: true }).click()
+  await toolbar.locator('[data-key="effects"]').click()
+  await page.getByRole('switch', { name: '动态壁纸', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
   await page.getByTitle('编辑', { exact: true }).click()
   await page.getByRole('button', { name: '撤销', exact: true }).waitFor()
   await page.keyboard.press('Escape')
@@ -65,13 +75,13 @@ try {
   await page.getByRole('group', { name: '文字格式', exact: true }).getByRole('button', { name: '清除格式', exact: true }).waitFor()
   await page.getByRole('group', { name: '段落格式', exact: true }).getByRole('button', { name: '三级标题', exact: true }).waitFor()
   await page.keyboard.press('Escape')
-  await page.getByTitle('界面', { exact: true }).click()
-  const view = page.getByRole('group', { name: '文档视图', exact: true })
+  await page.getByTitle('更多', { exact: true }).click()
+  const view = page.getByRole('group', { name: '视图与快捷键', exact: true })
   await view.getByRole('button', { name: '阅读模式', exact: true }).waitFor()
   await view.getByRole('button', { name: '专注模式', exact: true }).waitFor()
   await view.getByRole('button', { name: '大纲', exact: true }).click()
   await page.locator('.zh-outline').waitFor()
-  await page.getByTitle('界面', { exact: true }).click()
+  await page.getByTitle('更多', { exact: true }).click()
   await view.getByRole('button', { name: '大纲', exact: true }).click()
   await page.locator('.zh-outline').waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
@@ -104,6 +114,8 @@ try {
   await page.getByTitle('保存', { exact: true }).click()
   assert.deepEqual(await page.locator('.zh-menu--save .zh-menu__section').allTextContents(),
     ['本地文件与备份', 'Word 与 PDF', '网页与发布'])
+  await page.locator('.zh-menu--save [data-format="zhihu-draft"]').click()
+  await page.locator('.zh-modal--zhihu').waitFor()
   await page.keyboard.press('Escape')
   await page.evaluate(() => {
     window.__EDITOR__.commands.setContent('<p>选区内容与后续正文。</p>')
@@ -167,7 +179,8 @@ try {
   await page.locator('.zh-docmenu').waitFor()
   await page.locator('.zh-title').click()
   await orb.click()
-  await page.getByTitle('特效', { exact: true }).click()
+  await page.getByTitle('更多', { exact: true }).click()
+  await toolbar.locator('[data-key="effects"]').click()
   await page.getByRole('switch', { name: '动态壁纸', exact: true }).check()
   const pending = page.waitForEvent('filechooser')
   await page.getByRole('group', { name: '背景来源', exact: true }).getByRole('button', { name: '导入图片或视频', exact: true }).click()
@@ -190,8 +203,8 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-memory-lobby'), 'on')
   await orb.click()
   assert.equal(await page.locator('.zh-fx').isVisible(), false)
-  await page.getByTitle('界面', { exact: true }).click()
-  await page.getByRole('button', { name: '深色', exact: true }).click()
+  await page.getByTitle('更多', { exact: true }).click()
+  await page.getByRole('button', { name: '深色主题', exact: true }).click()
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
   await page.getByRole('button', { name: '收起编辑工具栏', exact: true }).click()
   await mkdir('.probe/toolbar-interface', { recursive: true })
@@ -235,7 +248,7 @@ try {
   assert.ok(edge.x >= 0 && edge.x + edge.width <= 390 && edge.y + edge.height <= 844, '拖动不得越出窗口')
   assert.equal(await toolbar.isVisible(), false)
   await orb.click()
-  await page.getByTitle('界面', { exact: true }).click()
+  await page.getByTitle('更多', { exact: true }).click()
   await page.getByRole('button', { name: '重置悬浮球位置', exact: true }).click()
   assert.equal(await page.locator('.zh-toolbar-orb').evaluate(node => Math.round(node.getBoundingClientRect().left)), 12)
   await page.locator('.zh-title').focus()

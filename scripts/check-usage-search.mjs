@@ -81,12 +81,16 @@ const readClock = () =>
     const el = document.querySelector('.zh-statusbar__clock')
     return el ? (el.textContent || '').trim() : null
   })
-const clock1 = await readClock()
+const defaultClock = await readClock()
 check(
-  '状态栏（左下角）有「现在时间」',
-  typeof clock1 === 'string' && /\d{2}:\d{2}:\d{2}/.test(clock1),
-  String(clock1),
+  '状态栏默认显示时分',
+  typeof defaultClock === 'string' && /\d{2}:\d{2}$/.test(defaultClock) && !/\d{2}:\d{2}:\d{2}/.test(defaultClock),
+  String(defaultClock),
 )
+await page.getByTitle('更多', { exact: true }).click()
+await page.locator('[data-key="clock-seconds"]').click()
+const clock1 = await readClock()
+check('开启后显示秒数', typeof clock1 === 'string' && /\d{2}:\d{2}:\d{2}$/.test(clock1), String(clock1))
 check(
   '状态栏里还有「今天的日期」（形如 9月23日 周三）',
   typeof clock1 === 'string' && /\d{1,2}月\d{1,2}日 周[日一二三四五六]/.test(clock1),

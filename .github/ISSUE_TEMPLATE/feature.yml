@@ -1,0 +1,22 @@
+name: 功能建议
+description: 说明希望编辑器支持的操作或改进。
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: 你现在要完成什么
+      description: 举一个真实使用场景，例如制作讲义、整理公式或把文档导出到 Word。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样操作
+      description: 说明希望在哪里找到这个功能，做完操作后会得到什么。
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: 相关示例
+      description: 可选。可以添加不含私人信息的截图或样例文档。

@@ -17,6 +17,7 @@
  *   4. 助手：带本地图片的 HTML 直接拒收，并且**不开浏览器**（秒回，不碰用户的知乎登录态）
  *   5. 分类器：知乎公式的 <img eeimg> 不算图片；https / file: / blob: 各自判定正确
  */
+import { openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { spawn, execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
@@ -71,7 +72,7 @@ const openApp = async () => {
 }
 const TEST_TOKEN = 'check-zhihu-images-dummy-token'
 const openZhihuPanel = async () => {
-  await page.locator('.zh-btn[title="知乎"]').click()
+  await openZhihuDraft(page)
   await page.waitForSelector('.zh-modal--zhihu', { timeout: 10000 })
   // 令牌填上，否则「存到草稿箱」按钮是禁用的（点不动就测不到拦截）。
   // ⚠️ 这个输入框失焦时会把值**写进 localStorage**（编辑器就靠它记住令牌），而 file:// 页面的

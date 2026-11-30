@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -16,7 +17,7 @@ try {
   page.on('console', message => { if (message.type() === 'error') console.log('CONSOLE', message.text().slice(0, 400)) })
   page.on('request', request => { if (/^https?:/.test(request.url())) requests.push(request.url()) })
   const open = async () => {
-    if (!await page.getByRole('switch', { name: '动态壁纸', exact: true }).isVisible()) await page.getByTitle('特效', { exact: true }).click()
+    if (!await page.getByRole('switch', { name: '动态壁纸', exact: true }).isVisible()) await openEditorEffects(page)
   }
   await page.goto(pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href)
   await page.waitForFunction(() => window.__EDITOR__?.isInitialized)

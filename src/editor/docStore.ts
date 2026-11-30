@@ -23,6 +23,12 @@ const DOCS = 'docs'
 const META = 'meta'
 const LOCAL_MARKDOWN = 'local-markdown:'
 const WORKSPACE = 'markdown-workspace'
+const BACKUP_FOLDER = 'draft-backup-folder'
+
+export interface DraftBackupFolder {
+  directory: LocalDirectoryHandle
+  filename: string
+}
 
 /**
  * 复用一个数据库连接。
@@ -127,6 +133,19 @@ export async function loadWorkspace(): Promise<LocalDirectoryHandle | undefined>
 
 export function storeWorkspace(directory: LocalDirectoryHandle): Promise<void> {
   return tx('readwrite', (t) => { t.objectStore(META).put({ k: WORKSPACE, v: directory }) })
+}
+
+export async function loadDraftBackupFolder(): Promise<DraftBackupFolder | undefined> {
+  const entry = await tx('readonly', (t) => wrap(t.objectStore(META).get(BACKUP_FOLDER)))
+  return entry?.v
+}
+
+export function storeDraftBackupFolder(folder?: DraftBackupFolder): Promise<void> {
+  return tx('readwrite', (t) => {
+    const meta = t.objectStore(META)
+    if (folder) meta.put({ k: BACKUP_FOLDER, v: folder })
+    else meta.delete(BACKUP_FOLDER)
+  })
 }
 
 async function readStore(t: IDBTransaction): Promise<DocStore | null> {

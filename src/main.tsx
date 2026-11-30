@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import { initDocStore } from './editor/documents'
+import { cloudConfig } from './editor/sync/cloudConfig'
 import 'katex/dist/katex.min.css'
 import './index.css'
 // 深色主题放在最后：同权重规则靠后者覆盖
@@ -13,10 +14,18 @@ import './dark.css'
  *
  * 超时时先显示 localStorage 备份，数据库就绪后再合并等待期间的改动。
  */
-const boot = initDocStore().catch(() => undefined)
-let timer: ReturnType<typeof setTimeout>
-const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000) })
-Promise.race([boot, timeout]).then(() => {
-  clearTimeout(timer)
-  createRoot(document.getElementById('root')!).render(<App />)
-})
+const root = createRoot(document.getElementById('root')!)
+const share = cloudConfig ? new URLSearchParams(location.search).get('share') : null
+if (share !== null) {
+  void import('./editor/sync/SharedDocument').then(({ default: SharedDocument }) => {
+    root.render(<SharedDocument token={share} />)
+  }).catch(() => root.render(<p role="alert">无法加载讲义。请联网后重新打开链接。</p>))
+} else {
+  const boot = initDocStore().catch(() => undefined)
+  let timer: ReturnType<typeof setTimeout>
+  const timeout = new Promise<void>((resolve) => { timer = setTimeout(resolve, 3000) })
+  Promise.race([boot, timeout]).then(() => {
+    clearTimeout(timer)
+    root.render(<App />)
+  })
+}

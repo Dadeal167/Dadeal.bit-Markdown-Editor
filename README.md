@@ -20,7 +20,7 @@
 - 文档自动保存在本机浏览器里，关掉再打开还在
 - 需要发知乎时，可以导出知乎能读的 `.md`，或由本机助手直接写进草稿箱
 
-这个仓库构建的是**完整版**：在编辑器本体之外，还包含动态壁纸、鼠标特效、本地工作区、学术写作和 Word / PDF 出版。日常对外分发的精简版由同一份源码的另一条构建命令产出（见[快速开始](#快速开始)）。
+默认构建包含动态壁纸、鼠标特效、本地工作区、学术写作和 Word / PDF 出版。单文件版可以在构建时启用 Spine 壁纸。见[快速开始](#快速开始)。
 
 ## 功能
 
@@ -48,7 +48,7 @@
 - **纸张背景色**：7 个浅色预设 + 取色器，字色按对比度自动搭配；只改那张"纸"，工具栏和菜单仍跟主题走
 - **浅色 / 深色主题**，也可以跟随系统；打印和导出 PDF 时强制回浅色
 - 图片支持**左 / 居中 / 居右对齐**、图下说明、GIF 保真；表格可加题注
-- 界面按知乎写文章页实测的配色与尺寸复刻，读起来是熟悉的感觉
+- 工具栏按编辑、插入、搜索和导出组织。手机上可以横向滑动浏览工具，主题和特效在「工具」菜单里
 
 ![符号面板](docs/screenshot-symbols.png)
 
@@ -57,7 +57,7 @@
 - **多篇文档**：在顶部标签页新建、切换和关闭草稿。需要管理文档库时，打开左侧「文档」。
 - **搜索定位**：`Ctrl+F` 或工具栏「搜索」——输入就出结果（`第几条/共几条`），命中处黄底高亮、当前那条深底，下面列出每一处命中的原文（带前后文、关键词高亮），点哪条跳哪条；回车 / Shift+回车在命中之间跳，Esc 关掉。用的是编辑器自己的文档模型，所以**公式、代码块里的字也能搜到**；高亮只是显示层，不会改文档、也不会写进导出文件
 - **替换文字**：在搜索框展开「替换文字」，可替换当前命中或全部文字命中，整次操作可撤销；公式命中可以定位到原处编辑
-- **用了多久 / 现在几点**：左下角状态栏有「用时：X 分钟」（关掉再开接着累计），旁边是一枚每秒走的时钟
+- **用了多久 / 现在几点**：状态栏显示写作用时和当前时间，默认显示到分钟。需要秒数时，可在「工具 → 时钟显示秒数」开启
 - **本地工作区**（「工具 → 本地工作区」）：打开一个目录，浏览其中的 Markdown；按**文件名、标题、正文或公式**搜索，点结果打开并定位；可看反向链接、预览重命名改动，并把编辑写回原文件
 - 打开包含 Markdown 和 `assets` 的文档文件夹时，会自动读取正文引用的本地图片（保留 GIF 动画）
 - **编辑 Markdown 源码**：想校对原始文本时切过去看/改，回来仍是排版视图
@@ -103,6 +103,8 @@
 
 ### 知乎
 
+点「保存 → 存到知乎草稿箱」可打开助手面板。`导出知乎用 Markdown` 也在同一个保存菜单。
+
 - **导入知乎正文**：从「打开」旁的菜单选择「从知乎链接导入」，再输入专栏文章或单篇回答地址。需要连接支持编辑器导入的桌面提取器或浏览器扩展。
 - **粘贴知乎内容**：保留富文本里的行内公式和换行。复制带有知乎封面标记的动图时，编辑器会恢复原始 GIF 地址。
 
@@ -122,13 +124,13 @@
 
 ### 动态壁纸
 
-「特效 → 背景」里开启。正文变成一张浮在壁纸上的面板，壁纸可以是静态图、视频、Live2D、Spine，或者 Wallpaper Engine 项目。
+在「工具 → 动态壁纸与鼠标特效 → 背景」里开启。正文变成一张浮在壁纸上的面板，壁纸可以是静态图、视频、Live2D 或 Wallpaper Engine 项目。启用 Spine 的构建也支持 Spine 壁纸。
 
 **背景来源**
 
 | 来源 | 说明 |
 |---|---|
-| 内置壁纸 | `CH0294 海边壁纸`，Spine 骨骼、图集、贴图随包 |
+| 内置壁纸（需启用 Spine） | 本地源码提供 `CH0294 海边壁纸` 素材时，构建会打包骨骼、图集和贴图 |
 | 图片 / 视频 | png / jpg / webp / gif / avif / bmp；mp4 / webm / mov / m4v / ogv，视频可配 `wallpaper-time.json` 做分时播放 |
 | Wallpaper Engine 项目 | 选含 `project.json` 的壁纸目录：`scene.pkg` 可在浏览器内离线渲染，也支持网页项目、视频、多分辨率 Spine；渲染不了时可退回项目预览图 |
 | Spine 4.2 | 自选 `.skel` + `.atlas` + 全部贴图；同一项目有多个分辨率时给按钮切换 |
@@ -141,7 +143,7 @@
 
 **使用记录与场景预设**：每条记录可写备注（1000 字）、搜索、删除（删除会清掉该条记录及浏览器缓存，本机原文件不受影响）；「写作场景预设」把当前壁纸 + 材质 + 不透明度 + 构图存成一个具名场景，可手动应用，也可**绑定到某篇文档**——打开那篇文档就自动套用。
 
-**Windows 原生模式**：双击 `启动器\Wallpaper Engine 原生模式.bat`，在「特效 → 背景」里选「选择 Wallpaper Engine 原生壁纸」，编辑器会让 Wallpaper Engine 在专用窗口里播放，再用窗口捕获把实时画面当背景（比共享窗口更稳，也不占你的桌面）。桌面模式使用独立的文档库和设置，可通过 Markdown 文件导入已有文档；关闭原生背景会释放专用播放窗口。
+**Windows 原生模式**：双击 `启动器\Wallpaper Engine 原生模式.bat`，在「工具 → 动态壁纸与鼠标特效 → 背景」里选「选择 Wallpaper Engine 原生壁纸」，编辑器会让 Wallpaper Engine 在专用窗口里播放，再用窗口捕获把实时画面当背景（比共享窗口更稳，也不占你的桌面）。桌面模式使用独立的文档库和设置，可通过 Markdown 文件导入已有文档；关闭原生背景会释放专用播放窗口。
 
 ![未花（泳装）的 Spine 动态背景（《蔚蓝档案》官方游戏素材）](docs/screenshots/wallpaper-mika-swimsuit.png)
 
@@ -170,7 +172,13 @@
 - 浅色 / 深色 / 跟随系统三档主题
 - **32 个动作可自定义快捷键**，帮助面板里的键位会跟着变
 - 全屏、专注模式、阅读模式各自独立
-- **使用反馈**：「工具 → 使用反馈（发邮件给作者）」里已经把当前文档字数 / 本次用时 / 累计用时填好了，点一下用邮件发出（也可以复制）。只带这几个数字，**不会带上你的文档内容**
+- **使用反馈**：在 GitHub [报告问题或建议功能](https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose)，也可以到 [Discussions](https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/discussions) 交流。编辑器内的「工具 → 使用反馈」提供邮件入口
+
+### 写作模板和草稿备份
+
+- 从欢迎页「浏览写作模板」或「文档 → 模板」创建题解、数学讲义或试卷。试卷的答案与解析可以通过「保存 → 一稿多版」按学生版、教师版分别导出。
+- 编辑器会尝试申请浏览器持久存储，并在三天未备份时提醒。Chrome 和 Edge 支持从「文档」选择自动备份文件夹。打开编辑器期间，有更新且距离上次写入至少 30 分钟时会更新备份。可立即备份、重新授权或停止备份。
+- 在支持安装网页应用的浏览器中，可以从浏览器菜单安装官网在线编辑器。在线版成功打开并缓存后，可在同一浏览器断网重开并继续编辑。
 - 工具栏「工具」菜单还是个可搜索的功能面板：忘了按钮在哪，直接搜功能名
 
 ## 快速开始
@@ -181,32 +189,33 @@
 2. 双击打开（Edge / Chrome 都行）——不需要装 Node、不需要联网
 3. 想存知乎草稿箱时，再下同一个 Release 里的 Windows 知乎助手包，解压后双击 `启动器\开始使用.bat`
 
-没看错，就一个文件（精简版约 2.8 MB），JS / CSS / 数学字体全部内联在里面。可以拷到 U 盘、发给同学，对方双击就能用。
+没看错，就一个文件，JS / CSS / 数学字体全部内联在里面。可以拷到 U 盘、发给同学，对方双击就能用。
 
 > 从旧版升级前，先用**原来的浏览器和 HTML** 打开编辑器，把文档导出为 Markdown。浏览器按文件路径隔离本地存储，换文件名、目录或浏览器后可以重新导入。
 
-### 从源码构建（完整版 / 改代码）
+### 从源码构建
 
 需要 Node.js 22.12 或以上版本和 pnpm。
 
 ```bash
 pnpm install --frozen-lockfile
 
-pnpm build         # 完整版 → Dadealbit Markdown 编辑器-特效版.html（约 16 MB）
-pnpm build:pure    # 精简版 → Dadealbit Markdown 编辑器.html（约 2.8 MB，对外发布的那份）
-pnpm build:both    # 两个都出
+pnpm build         # 生成离线单文件 HTML
 ```
 
-构建完直接双击根目录生成的那个 HTML。`dist/index.html` 是同一份内容。
+构建完直接双击根目录的 `Dadealbit Markdown 编辑器.html`。`dist/index.html` 是同一份内容。
+
+运行 `pnpm build:spine` 可生成启用 Spine 壁纸的单文件版。两条命令写入同样的路径。要保留两份 HTML，在切换构建方式前先复制根目录的文件。Spine 运行库遵循单独的[许可](#许可)。
 
 其他常用命令：
 
 ```bash
 pnpm dev           # 开发服务器 http://127.0.0.1:5173（改代码即时生效）
-pnpm build:web     # 常规多文件产物（给将来的 Electron/Tauri 外壳或服务器部署用）
-pnpm pack:folders  # 打出交付文件夹
-pnpm make:bundle   # 打知乎助手包（含便携 Node）
+pnpm build:web     # 常规多文件产物 → dist/
+pnpm build:online  # 在线部署产物 → dist/online/
 ```
+
+在 Windows 上先运行 `pnpm build`，再运行 `pnpm make:bundle`，即可将根目录的 HTML、知乎助手和便携 Node 打成 ZIP，输出到 `.probe/release/`。
 
 > 开发服务器是临时进程，窗口一关就打不开了；`file://` 打开的和 `http://127.0.0.1:5173` 打开的**笔记互相看不见**（浏览器按来源隔离存储），要搬内容就用「保存 .md」→ 另一边「打开」。
 
@@ -220,7 +229,7 @@ pnpm make:bundle   # 打知乎助手包（含便携 Node）
   Wallpaper Engine 原生模式.bat
 ```
 
-原生模式首次运行会在 `desktop\` 下安装 Electron（需要 Node 22.12+，第一次要下载运行时）。之后双击该 `.bat` 即可用一个独立窗口打开完整版编辑器；在「特效 → 背景」里选择 Wallpaper Engine 原生壁纸时，编辑器会让 Wallpaper Engine 在专用窗口里播放并捕获画面。
+原生模式首次运行会在 `desktop\` 下安装 Electron（需要 Node 22.12+，第一次要下载运行时）。之后双击该 `.bat` 即可用一个独立窗口打开编辑器。从「工具 → 动态壁纸与鼠标特效 → 背景」选择 Wallpaper Engine 原生壁纸时，编辑器会让 Wallpaper Engine 在专用窗口里播放并捕获画面。
 
 ## 快捷键
 
@@ -285,7 +294,7 @@ HTML 本身在 Mac、Linux 和手机浏览器都能打开，但只针对 Windows
 ## 开发
 
 ```bash
-pnpm check:all        # 一把跑完：构建 + 起 dev server + 全部套件 + 汇总表
+pnpm check:all        # 运行 pnpm build，启动开发服务器，汇总默认检查套件
 pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 ```
 
@@ -305,9 +314,11 @@ pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 | `pnpm check:effects` | 分版与阅读模式、工具栏与悬浮球、本地工作区与出版、壁纸历史与写作预设 |
 | `pnpm check:wallpaper-scene` / `check:wallpaper-web` / `check:wallpaper-library` | 场景壁纸渲染、Live2D 网页壁纸、Wallpaper Engine 项目兼容性 |
 | `pnpm check:zhihu-export` / `check:zhihu-images` / `check:assistant-inject` | 知乎导出与助手写入手法 |
-| `pnpm check:indexeddb` / `check:offline` / `check:no-secrets` | 存储 / 双击可用性 / 没夹带令牌 |
-| `pnpm check:parity-source` / `check:parity-builds` | 两条构建产物的差异守卫 |
-| `pnpm mutation:parity` / `mutation:latex-repair` / `mutation:math-markdown` | 变异测试（证明守卫真的会翻红） |
+| `pnpm check:indexeddb` | 浏览器存储 |
+| `pnpm check:offline` | 单文件构建后核对两份 HTML，并检查离线打开、编辑和导出 |
+| `pnpm mutation:latex-repair` / `mutation:math-markdown` | 公式修复与 Markdown 公式解析的变异测试 |
+
+`pnpm check:no-secrets` 还会检查 Windows 桌面上的交付文件夹，运行时需要有 `Dadealbit Markdown编辑器` 和 `自用` 两个目录。
 
 壁纸兼容性可用 `pnpm check:wallpaper-library "<创意工坊 431960 目录>"` 批量看；Windows 原生播放用 `node scripts/check-native-wallpaper.mjs "<项目目录下的 project.json>"`。
 
@@ -317,7 +328,7 @@ pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 src/
   App.tsx / main.tsx      入口
   editor/
-    ZhihuEditor.tsx       主界面编排（文档、快捷键、排版、主题、背景、弹窗、提示条）
+    DadealbitEditor.tsx   主界面编排（文档、快捷键、排版、主题、背景、弹窗、提示条）
     useMarkdownEditor.ts  TipTap 实例与扩展配置
     editorActions.ts      排版命令、表格、插入、导入导出、图片内嵌修复
     toolbar/              工具栏功能目录、分组与搜索
@@ -336,7 +347,7 @@ src/
 desktop/                  Windows 桌面窗口与 Wallpaper Engine 命令接口
 scripts/                  构建、打包、自动化验证、知乎助手
   zhihu-assistant.mjs     本机助手（存草稿箱 / 传图床）
-  make-packages.mjs       打交付文件夹
+  make-assistant-bundle.mjs  生成 Windows 知乎助手 ZIP
   make-launcher.mjs       生成启动器与便携 Node
 docs/                     截图、开发文档
   screenshots/            README 用图
@@ -356,11 +367,6 @@ examples/                 示例配置（壁纸分时）
 
 ## 许可
 
-本项目使用 [`LICENSE`](LICENSE) 中所列的 **Dadealbit 使用许可**（中英对照）：
-
-- 免费使用、复制、修改、合并、发布、分发、再许可，个人 / 学习 / 商业用途都可以
-- 必须保留许可声明与版权声明
-- **不得用于任何违法活动**，也不得用它帮助他人实施违法活动
-- 按「现状」提供，不附带任何担保
+本项目的新版本采用 **PolyForm Noncommercial 1.0.0**。在许可范围内可免费使用、修改和分发。商用请联系作者（dadealbit@gmail.com）取得授权。此前发布的版本沿用各自随附的许可。[查看英文条款和中文摘要](LICENSE)
 
 第三方组件遵循各自的许可：WebWallGL、Mediabunny 的许可文本随单文件产物内嵌；Spine 运行库遵循 [Spine Runtimes License](https://esotericsoftware.com/spine-runtimes-license)；界面中的自定义鼠标指针使用《蔚蓝档案》的游戏素材。 [BA-Pointer](https://github.com/Dr-hydra/BA-Pointer)
