@@ -16,6 +16,7 @@
  */
 import type { Doc, DocStore } from './documents'
 import type { LocalDirectoryHandle, LocalMarkdownFile } from './localMarkdownFile'
+import type { PracticeReview } from './publication/practiceCards'
 
 const DB_NAME = 'md-editor-docs'
 const DB_VERSION = 1
@@ -24,6 +25,7 @@ const META = 'meta'
 const LOCAL_MARKDOWN = 'local-markdown:'
 const WORKSPACE = 'markdown-workspace'
 const BACKUP_FOLDER = 'draft-backup-folder'
+const PRACTICE_REVIEW = 'practice-review:'
 
 export interface DraftBackupFolder {
   directory: LocalDirectoryHandle
@@ -145,6 +147,23 @@ export function storeDraftBackupFolder(folder?: DraftBackupFolder): Promise<void
     const meta = t.objectStore(META)
     if (folder) meta.put({ k: BACKUP_FOLDER, v: folder })
     else meta.delete(BACKUP_FOLDER)
+  })
+}
+
+export async function listPracticeReviews(): Promise<PracticeReview[]> {
+  const range = IDBKeyRange.bound(PRACTICE_REVIEW, PRACTICE_REVIEW + '\uffff')
+  const records = await tx('readonly', (t) => wrap(t.objectStore(META).getAll(range)))
+  return records.map(({ v }) => v)
+}
+
+export function updatePracticeReview(id: string, update: (previous?: PracticeReview) => PracticeReview): Promise<PracticeReview> {
+  return tx('readwrite', async (t) => {
+    const meta = t.objectStore(META)
+    const k = PRACTICE_REVIEW + id
+    const previous = await wrap(meta.get(k))
+    const v = update(previous?.v)
+    meta.put({ k, v })
+    return v
   })
 }
 

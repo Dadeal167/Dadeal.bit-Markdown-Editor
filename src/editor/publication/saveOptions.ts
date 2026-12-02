@@ -1,4 +1,4 @@
-export type SaveFormat = 'zhihu' | 'zhihu-draft' | 'html' | 'pdf' | 'docx' | 'plain' | 'local' | 'copy' | 'zip' | 'publication' | 'editions'
+export type SaveFormat = 'zhihu' | 'zhihu-draft' | 'html' | 'interactive-html' | 'pdf' | 'docx' | 'plain' | 'local' | 'copy' | 'zip' | 'publication' | 'editions'
 
 export interface SaveFormatItem {
   key: SaveFormat
@@ -12,6 +12,7 @@ const SAVE_FORMATS: SaveFormatItem[] = [
   { key: 'html', label: '导出网页（.html）', hint: '导出包含内嵌图片的离线网页。' },
   { key: 'pdf', label: '另存为 PDF', hint: '在打印对话框中选择「另存为 PDF」。' },
   ...(__BUILD_MODE__ === 'effect' ? [
+    { key: 'interactive-html' as const, label: '导出交互讲义（.html）', hint: '将折叠提示、答题和函数图导出为离线网页。' },
     { key: 'docx' as const, label: '导出 Word（.docx）', hint: '导出可在 Word 中继续编辑的文档。' },
     { key: 'publication' as const, label: 'Word 与 PDF 排版', hint: '选择讲义、试题解析模板或自定义页面。' },
     { key: 'editions' as const, label: '一稿多版', hint: '预览并导出学生版、教师版或知乎版。' },
@@ -38,7 +39,7 @@ export function saveFormatSections(hasLocalFile: boolean) {
   return __BUILD_MODE__ === 'effect' ? [
     { label: '本地文件与备份', keys: ['local', 'copy', 'plain', 'zip'] },
     { label: 'Word 与 PDF', keys: ['editions', 'publication', 'docx', 'pdf'] },
-    { label: '网页与发布', keys: ['html', 'zhihu', 'zhihu-draft'] },
+    { label: '网页与发布', keys: ['html', 'interactive-html', 'zhihu', 'zhihu-draft'] },
   ].map((section) => ({ label: section.label, items: section.keys.flatMap((key) => formats.filter((item) => item.key === key)) }))
     .filter((section) => section.items.length) : [{ label: '', items: formats }]
 }

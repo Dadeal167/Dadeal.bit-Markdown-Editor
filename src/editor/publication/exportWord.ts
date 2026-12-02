@@ -10,6 +10,26 @@ async function wordImage(blob: Blob, maxWidth: number) {
   const bytes = new Uint8Array(await blob.arrayBuffer())
   const format = sniffImage(bytes)
   const original = format?.ext === 'jpg' || (format?.ext === 'png' && !format.animated)
+  if (blob.type.startsWith('image/svg+xml')) {
+    const src = URL.createObjectURL(blob)
+    try {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+      const scale = Math.min(1, maxWidth / image.naturalWidth, MAX_IMAGE_HEIGHT / image.naturalHeight)
+      const width = Math.max(1, Math.round(image.naturalWidth * scale))
+      const height = Math.max(1, Math.round(image.naturalHeight * scale))
+      const canvas = document.createElement('canvas')
+      canvas.width = width * 2
+      canvas.height = height * 2
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('无法转换图片')
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      return { data: canvas.toDataURL('image/png'), width, height }
+    } finally {
+      URL.revokeObjectURL(src)
+    }
+  }
   const bitmap = await createImageBitmap(format && format.mime !== blob.type ? new Blob([blob], { type: format.mime }) : blob)
   try {
     const scale = Math.min(1, maxWidth / bitmap.width, MAX_IMAGE_HEIGHT / bitmap.height)

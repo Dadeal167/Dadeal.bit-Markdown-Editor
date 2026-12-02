@@ -1,0 +1,5 @@
+.zh-variant__problems { margin-block: 1rem; padding-inline-start: 1.65rem; }
+.zh-variant__problems li { padding: .5rem .75rem; border-block-start: 1px solid var(--zh-line); }
+.zh-variant__problems p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.zh-variant__issues { padding-inline-start: 1.25rem; color: var(--zh-text); }
+.zh-variant .zh-edition-options { gap: .75rem 1rem; }

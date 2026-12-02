@@ -121,6 +121,130 @@ body {
 .zh-edition-options label { display: flex; align-items: center; gap: 6px; }
 .zh-edition-options select { width: auto; }
 .zh-edition-preview { display: block; width: 100%; height: min(49vh, 540px); border: 1px solid var(--zh-line); border-radius: 6px; background: white; }
+.zh-prose .zh-derivation-warning {
+  background: color-mix(in srgb, #f4bd34 25%, transparent);
+  box-shadow: inset 0 -2px #ac7800;
+}
+.zh-prose .zh-derivation-note {
+  display: inline-block;
+  margin-inline: .4em;
+  padding-inline: .35em;
+  border: 1px solid #ac7800;
+  border-radius: 4px;
+  color: var(--paper-ink);
+  font-size: .8em;
+}
+.zh-spoken-candidate {
+  max-width: 100%;
+  margin-block-start: .4rem;
+  padding: .4rem .6rem;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.zh-scratch {
+  position: fixed;
+  z-index: 9;
+  inset: 6rem 1rem auto auto;
+  width: min(23rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 7rem);
+  overflow-y: auto;
+  padding: .8rem;
+  border: 1px solid var(--zh-line);
+  border-radius: 10px;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 16%);
+}
+.zh-scratch header, .zh-scratch footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.zh-scratch footer span { font-size: .8rem; }
+.zh-statement-dependencies details { padding-block: .6rem; border-block-end: 1px solid var(--zh-line); }
+.zh-statement-dependencies summary { cursor: pointer; margin-block-end: .45rem; font-weight: 600; }
+.zh-statement-dependencies ul { margin-block: .45rem; padding-inline-start: 1rem; list-style: none; }
+.zh-statement-prerequisites { margin-block: .4rem; font-size: .9em; }
+.zh-statement-prerequisites ul { margin: 0; padding-inline-start: 1.2rem; }
+.zh-teaching {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+}
+.zh-teaching[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.zh-teaching header, .zh-teaching footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem 1rem;
+  padding: .75rem clamp(.75rem, 4vw, 3rem);
+  border-block-end: 1px solid var(--zh-line);
+}
+.zh-teaching header strong { margin-inline-end: auto; }
+.zh-teaching footer { justify-content: center; border-block: 1px solid var(--zh-line); border-block-end: 0; }
+.zh-teaching button[aria-pressed="true"] { outline: 2px solid var(--zh-blue); outline-offset: 1px; }
+.zh-teaching__body { position: relative; min-height: 0; overflow: clip; }
+.zh-teaching__slide {
+  height: 100%;
+  overflow-y: auto;
+  padding: clamp(1rem, 4vw, 3rem) max(5vw, calc((100% - 64rem) / 2));
+  background: #fff;
+  color: #202940;
+  font-size: clamp(1.1rem, 2.5vw, 1.8rem);
+  line-height: 1.55;
+}
+.zh-teaching__slide:focus { outline: none; }
+.zh-teaching__slide :is(img, math) { max-inline-size: 100%; }
+.zh-teaching__slide math[display="block"] { display: block; overflow-x: auto; }
+.zh-teaching__slide :is(pre, table) { max-inline-size: 100%; overflow: auto; }
+.zh-teaching__body canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.zh-teaching__body:not([data-tool="off"]) canvas { pointer-events: auto; touch-action: none; cursor: crosshair; }
+.zh-teaching__laser {
+  position: absolute;
+  top: -5px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e00026;
+  box-shadow: 0 0 8px 3px #ff6579;
+  pointer-events: none;
+}
+.zh-teaching__body:not([data-tool="laser"]) .zh-teaching__laser { display: none; }
+.zh-scratch canvas {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 5 / 6;
+  margin-block: .55rem;
+  border: 1px solid #cbd6e6;
+  border-radius: 5px;
+  background: #fff radial-gradient(circle, #dce4ef 1px, transparent 1px) 0 0 / 16px 16px;
+  touch-action: none;
+  cursor: crosshair;
+}
+@media print {
+  .zh-scratch, .zh-teaching, .zh-derivation-note, .zh-statement-prerequisites { display: none !important; }
+  .zh-prose .zh-derivation-warning { background: none; box-shadow: none; }
+}
+.zh-codeblock > pre[hidden] { display: none; }
+.zh-codeblock:has(.zh-lecture-widget) .zh-codeblock__lang { opacity: 1; }
+.zh-codeblock .zh-codeblock__lang--label { opacity: 1; cursor: auto; }
+@media print {
+  .zh-codeblock:has(.zh-lecture-widget) :is(.zh-codeblock__bar, pre, .handout-slider, .handout-quiz-controls) { display: none; }
+}
 .zh-edition-checks { margin-top: 10px; }
 .zh-edition-print { display: none; }
 

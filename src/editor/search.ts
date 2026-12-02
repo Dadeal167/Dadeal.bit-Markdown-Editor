@@ -46,6 +46,7 @@ export interface SearchMatch {
   from: number
   to: number
   kind: 'text' | 'formula'
+  equivalent?: boolean
   text: string
   /** 命中处周边的原文（`before` + 命中字 + `after`），给结果列表显示用 */
   before: string
@@ -80,7 +81,13 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ')
  * 顺带把命中处前后的原文取出来（`before` / `after`）——
  * 结果列表要"把对应的那段文字完整显示出来"，只给个序号是看不出是哪一处的。
  */
-export function findMatches(doc: PMNode, query: string, limit = MAX_MATCHES, includeFormulas = true): SearchMatch[] {
+export function findMatches(
+  doc: PMNode,
+  query: string,
+  limit = MAX_MATCHES,
+  includeFormulas = true,
+  equivalentFormula?: (node: PMNode) => boolean,
+): SearchMatch[] {
   const q = query.trim()
   if (!q) return []
   const pattern = new RegExp(q.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'giu')
@@ -117,7 +124,13 @@ export function findMatches(doc: PMNode, query: string, limit = MAX_MATCHES, inc
     } else {
       flush()
       if (includeFormulas && (node.type.name === 'mathInline' || node.type.name === 'mathBlock')) {
-        search(String(node.attrs.latex ?? ''), pos, node.nodeSize)
+        const latex = String(node.attrs.latex ?? '')
+        const before = out.length
+        search(latex, pos, node.nodeSize)
+        if (out.length === before && out.length < limit && equivalentFormula?.(node)) {
+          out.push({ from: pos, to: pos + node.nodeSize, kind: 'formula', equivalent: true,
+            text: flat(latex).slice(0, SNIPPET_MAX), before: '', after: '' })
+        }
       }
     }
   })

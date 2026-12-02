@@ -8,6 +8,7 @@ const TRACKING_START = 'dadealbit-draft-tracking-start'
 const DAY = 86_400_000
 const RETRY_INTERVAL = 60_000
 const LOCK = 'dadealbit-backup-folder'
+type BackupStatus = 'ready' | 'permission' | 'error'
 
 function storedTime(key: string) {
   try { return Number(localStorage.getItem(key)) || 0 } catch { return 0 }
@@ -20,9 +21,11 @@ function rememberTime(key: string, time: number) {
 export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash: (text: string) => void) {
   const available = Boolean(localFilePickers().showDirectoryPicker && navigator.locks)
   const [folder, setFolder] = useState<DraftBackupFolder>()
-  const [needsPermission, setNeedsPermission] = useState(false)
+  const [status, setStatus] = useState<BackupStatus>('ready')
   const [busy, setBusy] = useState(false)
   const [reminder, setReminder] = useState(false)
+  const needsPermission = status === 'permission'
+  const writeFailed = status === 'error'
 
   const markBackup = useCallback(() => {
     rememberTime(BACKUP_TIME, Date.now())
@@ -58,16 +61,18 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
   const refreshFolder = useCallback(async () => {
     const current = await loadDraftBackupFolder()
     setFolder(current)
-    setNeedsPermission(Boolean(current && await current.directory.queryPermission?.({ mode: 'readwrite' }) !== 'granted'))
+    if (!current) setStatus('ready')
+    else if (await current.directory.queryPermission?.({ mode: 'readwrite' }) !== 'granted') setStatus('permission')
+    else setStatus((previous) => previous === 'permission' ? 'ready' : previous)
   }, [])
 
   const copy = useCallback(async (force = false) => {
     return navigator.locks.request(LOCK, async () => {
       const target = await loadDraftBackupFolder()
-      if (!target) return
+      if (!target) return 'unavailable'
       if (await target.directory.queryPermission?.({ mode: 'readwrite' }) !== 'granted') {
-        setNeedsPermission(true)
-        return
+        setStatus('permission')
+        return 'permission'
       }
       const previous = await target.directory.getFileHandle(target.filename)
         .then((handle) => handle.getFile())
@@ -75,11 +80,11 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
           if (error instanceof DOMException && error.name === 'NotFoundError') return undefined
           throw error
         })
-      if (!force && previous && Date.now() - previous.lastModified < 30 * RETRY_INTERVAL) return
+      if (!force && previous?.size && Date.now() - previous.lastModified < 30 * RETRY_INTERVAL) return 'unchanged'
       const library = await idbLoadAll()
-      if (!library?.docs.length) return
+      if (!library?.docs.length) return 'unavailable'
       const data = serializeDocumentBackup(library.docs)
-      if (!force && previous && await previous.text() === data) return
+      if (!force && previous && await previous.text() === data) return 'unchanged'
       const handle = await target.directory.getFileHandle(target.filename, { create: true })
       const writable = await handle.createWritable()
       try {
@@ -90,8 +95,15 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
         throw error
       }
       markBackup()
-      setNeedsPermission(false)
-      return true
+      setStatus('ready')
+      return 'written'
+    }).catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        setStatus('permission')
+        return 'permission'
+      }
+      setStatus('error')
+      return 'error'
     })
   }, [markBackup])
 
@@ -103,22 +115,37 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
     return () => window.removeEventListener('focus', handleFocus)
   }, [available, refreshFolder])
 
+  const autoBackupEnabled = Boolean(folder && hasDrafts && !needsPermission)
+  const sync = useCallback(() => {
+    if (!document.hidden) void copy(writeFailed)
+  }, [copy, writeFailed])
+
   useEffect(() => {
-    if (!folder || !hasDrafts || needsPermission) return
-    const sync = () => {
-      if (!document.hidden) void copy().catch(() => setNeedsPermission(true))
-    }
-    const next = window.setTimeout(sync, 1500)
+    if (!autoBackupEnabled) return
     const interval = window.setInterval(sync, RETRY_INTERVAL)
-    return () => { window.clearTimeout(next); window.clearInterval(interval) }
-  }, [copy, folder, hasDrafts, needsPermission, savedAt])
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', sync)
+    }
+  }, [autoBackupEnabled, sync])
+
+  useEffect(() => {
+    if (!autoBackupEnabled) return
+    const next = window.setTimeout(sync, 1500)
+    return () => window.clearTimeout(next)
+  }, [autoBackupEnabled, savedAt, sync])
 
   const connect = async (saveCurrent: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
     try {
       if (folder) {
-        if (await folder.directory.requestPermission?.({ mode: 'readwrite' }) !== 'granted') return
+        if (await folder.directory.requestPermission?.({ mode: 'readwrite' }) !== 'granted') {
+          setStatus('permission')
+          flash('备份文件夹尚未授权。')
+          return
+        }
       } else {
         const directory = await localFilePickers().showDirectoryPicker?.({ mode: 'readwrite' })
         if (!directory) return
@@ -127,8 +154,11 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
       }
       await refreshFolder()
       await saveCurrent()
-      const written = await copy(true)
-      flash(written ? '已备份到本地文件夹。' : '已关联文件夹。保存草稿后会写入备份。')
+      const result = await copy(true)
+      if (result === 'written') flash('已备份到本地文件夹。')
+      else if (result === 'permission') flash('备份文件夹尚未授权。')
+      else if (result === 'error') flash('暂时无法写入备份文件。编辑器会自动重试。')
+      else flash('尚无可备份的草稿，或备份文件夹已解除关联。')
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) flash('无法备份到本地文件夹，请检查访问权限和可用空间。')
     } finally {
@@ -142,11 +172,11 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
     try {
       await navigator.locks.request(LOCK, () => storeDraftBackupFolder())
       setFolder(undefined)
-      setNeedsPermission(false)
+      setStatus('ready')
       flash('已关闭自动备份。已写入的备份文件保留在原文件夹。')
     } catch { flash('无法解除备份文件夹关联，请重试。') }
     finally { setBusy(false) }
   }
 
-  return { available, folder, needsPermission, busy, reminder, markBackup, connect, disconnect }
+  return { available, folder, needsPermission, writeFailed, busy, reminder, markBackup, connect, disconnect }
 }

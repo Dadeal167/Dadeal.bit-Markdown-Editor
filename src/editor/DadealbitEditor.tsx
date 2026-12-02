@@ -25,16 +25,21 @@ import FeedbackModal from './FeedbackModal'
 import SearchBox from './SearchBox'
 import MarkdownSourceModal from './workspace/MarkdownSourceModal'
 import PublicationLayoutModal from './publication/PublicationLayoutModal'
+import TeachingMode from './publication/TeachingMode'
+import PracticeTools from './publication/PracticeTools'
+import VariantTools from './publication/VariantTools'
+import { interactivePublicationCss, projectInteractiveHandout } from './publication/interactiveHandout'
 import EditionModal, { EditionBlockPicker, type EditionRequest } from './publication/EditionModal'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { insertEditionBlock } from './tiptap/EditionBlock'
 import { readingModeKey } from './tiptap/ReadingMode'
 import WorkspacePanel, { WorkspaceRenameModal } from './workspace/WorkspacePanel'
 import DocumentAssetsModal from './workspace/DocumentAssetsModal'
+import ScratchPad from './workspace/ScratchPad'
 import LocalVideoModal from './workspace/LocalVideoModal'
 import { isLocalVideoLink, resolveProjectAsset, type AssetScope } from './workspace/documentAssets'
 import { useDocumentWorkspace } from './workspace/useDocumentWorkspace'
-import type { WorkspaceSearchResult } from './workspace/workspaceSearch'
+import { workspaceFormulaMatcher, type WorkspaceSearchResult } from './workspace/workspaceSearch'
 import { findMatches, scrollToMatch } from './search'
 import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedWorkspaceLinks, resolveWikiPath,
   workspaceBacklinks, workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
@@ -54,6 +59,7 @@ import { checkExport, type ExportReview, type ExportTarget } from './publication
 import { gotoDocumentNode } from './tiptap/objectReferences'
 import { equationNumberingKey, gotoEquation, insertEquationReference } from './math/equationIndex'
 import { documentMacros, MACRO_LANGUAGE } from './math/documentMacros'
+import { QUANTITY_LANGUAGE, QUANTITY_SAMPLE } from './math/quantity'
 import { diagramsIn, exportDiagrams, loadDiagram, MERMAID_LANGUAGE, MERMAID_SAMPLE } from './mermaidDiagrams'
 import { writingFocusKey } from './tiptap/WritingFocus'
 import { sessionMs, sessionStartedAt, totalUsageMs } from './usageTime'
@@ -189,6 +195,10 @@ export default function DadealbitEditor() {
   const [editionRequest, setEditionRequest] = useState<EditionRequest | null>(null)
   const [editionBlockPicker, setEditionBlockPicker] = useState(false)
   const [reading, setReading] = useState(false)
+  const [scratchOpen, setScratchOpen] = useState(false)
+  const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
+  const [practiceOpen, setPracticeOpen] = useState(false)
+  const [variantsOpen, setVariantsOpen] = useState(false)
   const exportingWord = useRef(false)
 
   const [title, setTitle] = useState(bootDoc.title)
@@ -1302,7 +1312,7 @@ export default function DadealbitEditor() {
       document.querySelector<HTMLInputElement>('.zh-title')?.focus()
       return
     }
-    const matches = findMatches(ed.state.doc, result.query)
+    const matches = findMatches(ed.state.doc, result.query, undefined, true, workspaceFormulaMatcher(result.query))
     const match = matches[result.index]
     if (match) scrollToMatch(ed, match)
     else flash('文档内容已更新，请刷新工作区后重新检索。')
@@ -1693,12 +1703,23 @@ export default function DadealbitEditor() {
     }, '无法读取原文件。可将当前草稿另存为 Markdown 副本。')
   }, [assetScope, currentMarkdown, flash, importFolderImages, localFiles, persistDraft, rememberFile, runLocalFileAction, scanIssues, snapshotDocuments, writeStore])
 
-  const exportHtmlFile = useCallback(async () => {
+  const exportHtmlFile = useCallback(async (interactive = false) => {
     const ed = editorRef.current
     if (!ed) return
     const title = titleRef.current
-    const name = (title.trim() || '文档') + '.html'
-    const body = actions.buildExportBody(ed, 'document', exportContentsTitle())
+    const name = (title.trim() || '文档') + (interactive ? '-交互讲义.html' : '.html')
+    const contentsTitle = exportContentsTitle()
+    let snapshot = ed.state.doc
+    if (interactive) {
+      try {
+        snapshot = await embedLocalImages(ed, assetScope)
+      } catch (error) {
+        flash(error instanceof Error ? error.message : '无法嵌入讲义中的本地图片。')
+        return
+      }
+    }
+    if (ed.isDestroyed) return
+    const body = actions.buildExportBody(ed, interactive ? 'interactive' : 'document', contentsTitle, snapshot)
     /* 自己装的字体：≤4MB 就**嵌进这份网页**（别人电脑上也是这个字体）；
        超过上限就不嵌，并且**明说** —— 字体悄悄掉包是最容易被当成"导出坏了"的问题 */
     const font = await fontEmbedCss(typography.family)
@@ -1708,6 +1729,7 @@ export default function DadealbitEditor() {
       actions.buildStandaloneHtml(title, projected.html, typography, {
         backgroundCss: pageBackgroundCss(pageBackground),
         fontFaceCss: font.css,
+        interactive: interactive ? projectInteractiveHandout(projected.html) : undefined,
       }),
       'text/html;charset=utf-8',
     )
@@ -1721,7 +1743,7 @@ export default function DadealbitEditor() {
     } else {
       flash(font.name ? `已存「${name}」（把你装的字体「${font.name}」也嵌进去了）` : `已存「${name}」`)
     }
-  }, [typography, pageBackground, flash, exportContentsTitle])
+  }, [typography, pageBackground, flash, exportContentsTitle, assetScope])
 
   /** 「保存」按钮（工具栏和右下角那个都是它）点开选格式后走这里
    *  三种"图片一定显示得出来"的格式 + 一份纯 .md 备份（知乎用 .md / 网页 / PDF / 纯 .md） */
@@ -1753,8 +1775,8 @@ export default function DadealbitEditor() {
         } catch { flash('无法生成 Markdown 资源包。') }
         return
       }
-      if (format === 'html') {
-        await exportHtmlFile()
+      if (format === 'html' || format === 'interactive-html') {
+        await exportHtmlFile(format === 'interactive-html')
         return
       }
       if (format === 'pdf') {
@@ -2090,6 +2112,31 @@ export default function DadealbitEditor() {
       openMarkdownSource: LOCAL_FILE_EDITING ? openMarkdownSource : undefined,
       toggleWritingFocus: LOCAL_FILE_EDITING ? () => setWritingFocus((value) => !value) : undefined,
       toggleReadingMode: LOCAL_FILE_EDITING ? toggleReading : undefined,
+      toggleScratchPad: () => setScratchOpen((open) => !open),
+      openPracticeTools: LOCAL_FILE_EDITING ? () => setPracticeOpen(true) : undefined,
+      openVariantTools: LOCAL_FILE_EDITING ? () => setVariantsOpen(true) : undefined,
+      openTeachingMode: () => {
+        const instance = editorRef.current
+        if (instance) setLesson({ title: titleRef.current, html: projectInteractiveHandout(
+          actions.buildExportBody(instance, 'interactive'),
+        ).html })
+      },
+      insertLectureBlock: (language) => {
+        const samples = {
+          'dadealbit-plot': { expression: 'a*x^2+b*x+c', x: [-6, 6], y: [-10, 10],
+            parameters: { a: { min: -3, max: 3, step: 0.1, value: 1 }, b: { min: -3, max: 3, step: 0.1, value: 0 },
+              c: { min: -3, max: 3, step: 0.1, value: 0 } } },
+          'dadealbit-quiz': { question: '函数 y = x² + 2x 的最小值是多少？', answers: ['-1'], hint: '先将函数配方。' },
+        }
+        editorRef.current?.chain().focus().insertContent({
+          type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: JSON.stringify(samples[language], null, 2) }],
+        }).run()
+      },
+      insertQuantityBlock: () => {
+        editorRef.current?.chain().focus().insertContent({
+          type: 'codeBlock', attrs: { language: QUANTITY_LANGUAGE }, content: [{ type: 'text', text: QUANTITY_SAMPLE }],
+        }).run()
+      },
       markEditionBlock: LOCAL_FILE_EDITING ? () => setEditionBlockPicker(true) : undefined,
       openEquationTools: LOCAL_FILE_EDITING ? () => setEquationToolsOpen(true) : undefined,
       openObjectTools: LOCAL_FILE_EDITING ? () => setObjectToolsOpen(true) : undefined,
@@ -2141,6 +2188,11 @@ export default function DadealbitEditor() {
 
   return (
     <div className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+      <style>{interactivePublicationCss}</style>
+      {!reading && scratchOpen && currentId && <ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} />}
+      {lesson && <TeachingMode {...lesson} onClose={() => setLesson(null)} />}
+      {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
+      {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
       {reading && <button className="zh-reading-exit" type="button" onClick={toggleReading} title="退出阅读模式（Esc）">退出阅读模式</button>}
       {LOCAL_FILE_EDITING && publication.preset !== 'default' && <style media="print">{printPublicationCss(publication, title)}</style>}
       <Toolbar

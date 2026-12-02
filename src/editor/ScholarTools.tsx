@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { BIB_LANGUAGE, parseBibTeX, SCHOLAR_KEY, STATEMENT_NAMES, type RefKind, type StatementKind } from './scholarIndex'
 import { useScholarIndex } from './tiptap/ScholarNodes'
 import { useEscapeClose } from './useEscapeClose'
+import { statementDependencies } from './statementDependencies'
 
-export type ScholarTab = 'footnotes' | 'citations' | 'statements'
+export type ScholarTab = 'footnotes' | 'citations' | 'statements' | 'dependencies'
 
 export default function ScholarTools({ editor, tab, onClose }: { editor: Editor; tab: ScholarTab; onClose(): void }) {
   useEscapeClose(true, onClose)
@@ -18,7 +19,17 @@ export default function ScholarTools({ editor, tab, onClose }: { editor: Editor;
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const bibInput = useRef<HTMLInputElement>(null)
-  const titleText = tab === 'footnotes' ? '脚注' : tab === 'citations' ? '参考文献' : '数学结构块'
+  const titleText = tab === 'footnotes' ? '脚注' : tab === 'citations' ? '参考文献' : tab === 'dependencies' ? '知识依赖' : '数学结构块'
+  const documentNode = editor.state.doc
+  const dependencies = useMemo(() => tab === 'dependencies' ? statementDependencies(documentNode) : [], [tab, documentNode])
+  const showStatement = (anchor: string) => {
+    onClose()
+    requestAnimationFrame(() => {
+      const element = document.getElementById(anchor)
+      element?.scrollIntoView({ block: 'center' })
+      element?.focus({ preventScroll: true })
+    })
+  }
 
   const canInsertInline = () => {
     const { $from, $to } = editor.state.selection
@@ -114,6 +125,27 @@ export default function ScholarTools({ editor, tab, onClose }: { editor: Editor;
             <button type="button" className="zh-btn-plain" disabled={!key} onClick={() => insertRef('statement', key)}>插入结构块引用</button>
           </>}
         </>}
+        {tab === 'dependencies' && <div className="zh-statement-dependencies">
+          {dependencies.length === 0 && <p>文档中还没有可分析的数学结构块。</p>}
+          {dependencies.map(({ target, direct, prerequisites, missing, cyclic }) => {
+            const forward = direct.filter((item) => item.pos > target.pos)
+            return <details key={target.anchor}>
+              <summary>{target.label} {target.title} · {prerequisites.length} 项前置知识{cyclic && ' · 循环引用'}</summary>
+              <button type="button" className="zh-btn-plain" onClick={() => showStatement(target.anchor)}>跳到正文</button>
+              {direct.length > 0 && <ul aria-label="直接引用">
+                {direct.map((item) => <li key={item.anchor}>→ <button type="button" className="zh-plain-link"
+                  onClick={() => showStatement(item.anchor)}>{item.label} {item.title}</button></li>)}
+              </ul>}
+              {prerequisites.length > direct.length && <div>全部前置知识
+                <ul>{prerequisites.map((item) => <li key={item.anchor}>
+                  <button type="button" className="zh-plain-link" onClick={() => showStatement(item.anchor)}>{item.label} {item.title}</button>
+                </li>)}</ul>
+              </div>}
+              {forward.length > 0 && <p>引用了后面的结构块：{forward.map((item) => item.label).join('、')}</p>}
+              {missing.length > 0 && <p>缺失或重复的引用键：{missing.join('、')}</p>}
+            </details>
+          })}
+        </div>}
         {feedback && <p role="status">{feedback}</p>}
       </div>
     </section>

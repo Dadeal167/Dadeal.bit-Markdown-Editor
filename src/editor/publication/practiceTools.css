@@ -1,0 +1,37 @@
+.zh-modal.zh-practice {
+  border: 1px solid var(--zh-line);
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  margin: auto;
+}
+.zh-modal.zh-practice:not([open]) { display: none; }
+.zh-practice::backdrop { background: rgb(12 16 28 / 48%); }
+.zh-practice__modes, .zh-practice__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+.zh-practice button[aria-pressed="true"] {
+  border-color: var(--zh-blue);
+  color: var(--zh-blue);
+}
+.zh-practice__face {
+  border-block: 1px solid var(--zh-line);
+  margin-block: .85rem;
+  padding-block: .75rem;
+  overflow-wrap: anywhere;
+}
+.zh-practice__face h3 { margin: 0; }
+.zh-practice__face details {
+  margin-block-start: .5rem;
+  padding: .5rem .7rem;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+}
+.zh-practice__face summary { cursor: pointer; }
+.zh-practice__markup :is(img, math) { max-inline-size: 100%; }
+.zh-practice__markup :is(pre, math[display="block"]) { overflow-x: auto; }
+.zh-practice__markup :is(td, th) { padding: .25rem .5rem; border: 1px solid var(--zh-line); }
+.zh-practice__source { color: var(--zh-secondary); font-size: .875rem; }
+.zh-practice__choice { display: grid; gap: .35rem; margin-block-start: .75rem; }

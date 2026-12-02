@@ -1,0 +1,30 @@
+.zh-quantity-preview {
+  margin-block-start: .45rem;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.zh-quantity-preview ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.zh-quantity-preview p { margin: .5rem .65rem; }
+.zh-quantity-preview li {
+  display: flex;
+  gap: .7rem;
+  margin: 0;
+  padding: .38rem .65rem;
+  border-inline-start: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+.zh-quantity-preview li + li { border-block-start: 1px solid var(--zh-line); }
+.zh-quantity-preview li small { flex: none; opacity: .78; }
+.zh-quantity-preview li.zh-quantity-error {
+  border-inline-start-color: #c63143;
+  background: color-mix(in srgb, #db4e61 13%, var(--zh-bg));
+}
+.zh-quantity-preview output { font-variant-numeric: tabular-nums; }

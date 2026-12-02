@@ -26,8 +26,11 @@ import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
 import type { Typography } from './typography'
 import { sniffImage } from '../../scripts/imageFormat.mjs'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
+import { projectStaticHandoutGraphs } from './publication/interactiveHandout'
+import { markHandoutGeometryImages } from './publication/interactiveGeometry'
 import { markdownFrontMatter, prependMarkdownFrontMatter } from './markdownFrontMatter'
 import { projectPortableBlocks } from './tiptap/portableMarkdown'
+import type { InteractiveHandout } from './publication/interactiveHandout'
 
 /** 正文里"还是原文的 $…$ 公式"：体检数量与一键转换（实现见 math/rawMathText.ts） */
 export { convertRawMath, countRawMath }
@@ -798,19 +801,22 @@ export function renderMathml(latex: string, display: boolean, macros: MathMacros
  * 把编辑器 HTML 里的公式节点与视频节点替换成导出用的形态：
  * 公式 → MathML；视频 → iframe（NodeView 不会出现在 getHTML 里，只有 data 属性）
  */
-export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' = 'document', contentsTitle?: string, source = editor.state.doc): string {
-  const content = __BUILD_MODE__ === 'effect' && hasEditionBlocks(source) ? editionDocument(source, 'teacher') : source
+export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | 'interactive' = 'document', contentsTitle?: string, source = editor.state.doc): string {
+  const content = __BUILD_MODE__ === 'effect' && format !== 'interactive' && hasEditionBlocks(source)
+    ? editionDocument(source, 'teacher')
+    : source
   const raw = getHTMLFromFragment(content.content, editor.schema)
   const doc = new DOMParser().parseFromString(`<div id="__export_root">${raw}</div>`, 'text/html')
   const root = doc.getElementById('__export_root')
   if (!root) return raw
+  if (format === 'interactive') markHandoutGeometryImages(root, content)
   const { macros } = documentMacros(content)
   if (__BUILD_MODE__ === 'effect') {
     projectPortableBlocks(root)
     for (const code of root.querySelectorAll(`pre > code.language-${MACRO_LANGUAGE}`)) code.parentElement?.remove()
   }
   if (__BUILD_MODE__ === 'effect') projectObjectHtml(root, content, format === 'zhihu')
-  if (format === 'document' && contentsTitle !== undefined) addDocumentContents(root, content, contentsTitle)
+  if (format !== 'zhihu' && contentsTitle !== undefined) addDocumentContents(root, content, contentsTitle)
 
   // 导出前先按"修好的写法"渲染：文档里存的 LaTeX 可能是坏写法（例如 `\left { x \right }`
   // 少一个反斜杠）—— 屏幕上显示时会先修再渲染，导出这条路径以前**没修**，
@@ -822,7 +828,7 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' = '
     const math = exportEquation(equations, entry)
     if (math.ref) {
       const label = equationNumberText(math.target?.number ?? '??', math.ref.parentheses)
-      if (format === 'document' && math.target?.number && !/[\\{}^_]/.test(label)) {
+      if (format !== 'zhihu' && math.target?.number && !/[\\{}^_]/.test(label)) {
         const link = doc.createElement('a')
         link.href = '#equation-' + encodeURIComponent(math.ref.label)
         link.textContent = label
@@ -894,7 +900,7 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' = '
       el.replaceWith(frame)
     }
   })
-  return root.innerHTML
+  return format === 'document' ? projectStaticHandoutGraphs(root.innerHTML) : root.innerHTML
 }
 
 /** 导出网页时额外带上的外观（背景纸色、自己装的字体） */
@@ -903,6 +909,7 @@ export interface ExportAppearance {
   backgroundCss?: string
   /** 由 customFonts.fontEmbedCss() 生成；空串 = 没用到自装字体 / 太大没嵌 */
   fontFaceCss?: string
+  interactive?: InteractiveHandout
 }
 
 /** 导出 HTML（公式为 MathML，无外部依赖，离线可看） */
@@ -920,10 +927,19 @@ export function buildStandaloneHtml(
   const h1 = typography ? `${(typography.size * 1.5).toFixed(1)}px` : '26px'
   const h2 = typography ? `${(typography.size * 1.31).toFixed(1)}px` : '21px'
   const h3 = typography ? `${(typography.size * 1.19).toFixed(1)}px` : '19px'
+  const interactive = appearance.interactive
+  const scriptNonce = interactive
+    ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, '0')).join('')
+    : ''
+  const interactiveHead = interactive
+    ? `<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="script-src 'nonce-${scriptNonce}'; base-uri 'none'; object-src 'none'; form-action 'none'">`
+    : ''
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+${interactiveHead}
 <title>${safe}</title>
 <style>
 ${appearance.fontFaceCss ?? ''}body{max-width:740px;margin:32px auto;padding:0 24px;font:${docFont};color:#191b1f}
@@ -949,11 +965,13 @@ math{font-family:'Latin Modern Math','STIX Two Math','Cambria Math',serif}
    所以这里给一个兜底 —— 太宽就在公式自己那一行里横向滚动，正文列宽不变 */
 math{max-width:100%}
 math[display="block"]{display:block;max-width:100%;overflow-x:auto;overflow-y:hidden}
+${interactive?.css ?? ''}
 </style>
 </head>
 <body>
 <h1>${safe || '未命名文档'}</h1>
-${bodyHtml}
+${interactive?.html ?? bodyHtml}
+${interactive ? `<script nonce="${scriptNonce}">${interactive.script}</script>` : ''}
 </body>
 </html>`
 }

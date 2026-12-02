@@ -248,6 +248,9 @@ export default function DocMenu({
               停止自动备份
             </button>}
           </div>}
+          {draftBackup.folder && draftBackup.writeFailed && <div className="zh-docmenu__foot" role="status">
+            暂时无法写入备份文件。编辑器会自动重试，也可以立即备份到文件夹。
+          </div>}
           {feedback && <div className="zh-docmenu__foot" role="status">{feedback}</div>}
           <div className="zh-docmenu__foot">
             当前：{current ? docLabel(current) : '—'}　·　标题与正文自动保存

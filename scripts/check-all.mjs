@@ -1,7 +1,7 @@
 /**
  * 一把跑完全部检查：自己起 dev server、按顺序跑完所有的 check / audit、最后给一张表。
  *
- * 为什么要有它：这些脚本里有几个（check:docs / audit:docs / audit:buttons / audit:effect）
+ * 为什么要有它：这些脚本里有几个（audit:docs / audit:buttons / audit:effect）
  * 依赖 http://127.0.0.1:5173 上的开发服务器。以前手工一条条跑，忘了开服务器就会看到一片"失败"，
  * 白紧张一场（实测踩过三次）。现在一条命令搞定：起服务器 → 跑 → 关掉 → 报结果。
  *

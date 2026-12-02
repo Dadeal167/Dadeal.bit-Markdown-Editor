@@ -81,7 +81,7 @@ export default function WorkspacePanel({ name, files, active, status, backlinks,
           {search.results.map((result) => <li key={result.file.path + ':' + result.index}>
             <button className="zh-btn-plain zh-workspace__match" type="button" onClick={() => onOpenResult(result)}>
               <strong>{result.file.path}</strong>
-              <small>{result.index === null ? '文件名 · ' : result.formula ? '公式 · ' : ''}{result.snippet}</small>
+              <small>{result.index === null ? '文件名 · ' : result.equivalent ? '等价公式 · ' : result.formula ? '公式 · ' : ''}{result.snippet}</small>
             </button>
           </li>)}
         </ul>}

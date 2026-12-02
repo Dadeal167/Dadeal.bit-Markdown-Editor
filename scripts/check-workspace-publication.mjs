@@ -11,7 +11,7 @@ const url = 'http://127.0.0.1:51739/'
 const animation = makeAnimatedGif()
 const target = '讲义/二次方程.md'
 const renamed = '讲义/二次方程题解.md'
-const targetText = '\uFEFF---\r\ntitle: 二次方程\r\n---\r\n\r\n# 二次方程\r\n\r\n## 第二问\r\n\r\n令 $x^2=1$。\r\n'
+const targetText = '\uFEFF---\r\ntitle: 二次方程\r\n---\r\n\r\n# 二次方程\r\n\r\n## 第二问\r\n\r\n令 $x^2=1$。\r\n\r\n因式分解为 $(x-1)(x-3)$。\r\n'
 const indexText = [
   '# 目录', '', '详见 [[讲义/二次方程#第二问|第二问解析]]。', '',
   '正文中的 `[[讲义/二次方程]]` 不应形成反向链接。', '',
@@ -108,6 +108,9 @@ try {
   await results.getByRole('button', { name: /讲义\/二次方程.md.*公式/ }).click()
   await prose.getByRole('heading', { name: '第二问', exact: true }).waitFor()
   await page.waitForFunction(() => window.workspaceSearchScroll === 'x^2=1')
+  await search.fill('x²-4x+3')
+  await results.getByRole('button', { name: /讲义\/二次方程.md.*等价公式/ }).click()
+  await page.waitForFunction(() => window.workspaceSearchScroll === '(x-1)(x-3)')
   await search.fill('同名文档')
   await results.getByRole('button', { name: /讲义\/备份\/二次方程.md.*同名文档/ }).waitFor()
   await search.fill('')

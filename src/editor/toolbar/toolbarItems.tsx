@@ -49,6 +49,12 @@ export interface ToolbarHandlers {
   openMarkdownSource?: () => void
   toggleWritingFocus?: () => void
   toggleReadingMode?: () => void
+  toggleScratchPad?: () => void
+  openTeachingMode?: () => void
+  openPracticeTools?: () => void
+  openVariantTools?: () => void
+  insertLectureBlock?: (language: 'dadealbit-plot' | 'dadealbit-quiz') => void
+  insertQuantityBlock?: () => void
   markEditionBlock?: () => void
   openEquationTools?: () => void
   openObjectTools?: () => void
@@ -200,6 +206,15 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ]),
       ...(__BUILD_MODE__ === 'effect' ? section('编辑与插入', [...undoActions, ...textFormats, ...paragraphFormats, ...insert]) : []),
       ...section('写作与学术', [
+        ...(handlers.openTeachingMode ? [{ key: 'teaching-mode', label: '板书讲课模式', keywords: '演示 讲义 幻灯片 红笔 激光笔', onClick: handlers.openTeachingMode }] : []),
+        ...(handlers.openPracticeTools ? [{ key: 'practice-tools', label: '练习与错题本', keywords: '复习 错题 卡片', onClick: handlers.openPracticeTools }] : []),
+        ...(handlers.openVariantTools ? [{ key: 'variant-tools', label: '参数化出题', keywords: '变式 一题多变 试卷', onClick: handlers.openVariantTools }] : []),
+        ...(handlers.insertLectureBlock ? [
+          { key: 'handout-plot', label: '插入交互函数图', keywords: '坐标 绘图 参数 滑块', onClick: () => handlers.insertLectureBlock?.('dadealbit-plot') },
+          { key: 'handout-quiz', label: '插入讲义填空', keywords: '答题 练习 自动判断', onClick: () => handlers.insertLectureBlock?.('dadealbit-quiz') },
+        ] : []),
+        ...(handlers.insertQuantityBlock ? [{ key: 'quantity-block', label: '插入单位计算', keywords: '物理 单位 量纲 计算', onClick: handlers.insertQuantityBlock }] : []),
+        ...(handlers.toggleScratchPad ? [{ key: 'scratch-pad', label: '草稿纸', keywords: '手绘 涂画 打草稿', onClick: handlers.toggleScratchPad }] : []),
         ...(handlers.markEditionBlock ? [{ key: 'edition-block', label: '标记提示、答案或解析', keywords: '分版 学生版 试题', onClick: handlers.markEditionBlock }] : []),
         ...(handlers.openEquationTools ? [{ key: 'equation-tools', label: '公式编号与引用', keywords: '交叉引用 编号 标签', onClick: handlers.openEquationTools }] : []),
         ...(handlers.openMacroDefinitions ? [{ key: 'latex-macros', label: 'LaTeX 宏定义', onClick: handlers.openMacroDefinitions }] : []),
@@ -208,6 +223,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
           { key: 'footnotes', label: '脚注', onClick: () => handlers.openScholarTools?.('footnotes') },
           { key: 'citations', label: '参考文献', keywords: '引用 BibTeX 论文', onClick: () => handlers.openScholarTools?.('citations') },
           { key: 'statements', label: '数学结构块', keywords: '定理 证明 例题', onClick: () => handlers.openScholarTools?.('statements') },
+          { key: 'statement-dependencies', label: '知识依赖', keywords: '定理 引理 循环引用 前置知识', onClick: () => handlers.openScholarTools?.('dependencies') },
         ] : []),
         ...(handlers.openObjectTools ? [{ key: 'object-tools', label: '图表题注与引用', onClick: handlers.openObjectTools }] : []),
       ]),

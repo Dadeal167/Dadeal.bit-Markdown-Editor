@@ -6,6 +6,7 @@ import SymbolPicker from './math/SymbolPicker'
 import { repairLatex, rendersOk } from './math/latexRepair'
 import { EMPTY_MACROS, type MathMacros } from './math/documentMacros'
 import { commandStart, suggestFor, type LatexSuggestion } from './math/latexSuggest'
+import { spokenFormula } from './math/spokenFormula'
 import { useEscapeClose } from './useEscapeClose'
 
 /* ============ 功能行的数据（颜色 / 字体 / 字号 / 环境） ============ */
@@ -94,6 +95,17 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const [caret, setCaret] = useState(0)
   const [acIndex, setAcIndex] = useState(0)
   const [acDismissed, setAcDismissed] = useState(false)
+  const spoken = useMemo(() => spokenFormula(tex), [tex])
+  const applySpoken = () => {
+    if (!spoken) return
+    setTex(spoken)
+    setCaret(spoken.length)
+    setAcDismissed(true)
+    requestAnimationFrame(() => {
+      taRef.current?.focus()
+      taRef.current?.setSelectionRange(spoken.length, spoken.length)
+    })
+  }
   const suggestions = useMemo(
     () => (acDismissed ? [] : suggestFor(tex, caret)),
     [tex, caret, acDismissed],
@@ -270,9 +282,10 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
     [tex, update],
   )
 
-  const repaired = useMemo(() => open ? repairLatex(tex, display, macros) : tex, [open, tex, display, macros])
-  const hasRepair = repaired !== tex
-  const hint = !open ? null : hasRepair
+  const formula = spoken ?? tex
+  const repaired = useMemo(() => open ? repairLatex(formula, display, macros) : formula, [open, formula, display, macros])
+  const hasRepair = repaired !== formula
+  const hint = !open ? null : spoken ? '按 Enter 采用中文转写，或直接确认插入公式。' : hasRepair
     ? '已预览修复结果，确认时会采用这版公式。'
     : friendlyMathHint(tex) ?? (!rendersOk(tex, display, macros) ? '这条公式暂时无法解析。检查命令、括号或环境是否完整。' : null)
 
@@ -355,14 +368,15 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
         {/* 输入区 + 实时预览（分类面板浮在它们上面） */}
         <div className="zh-mathbody">
           <div className="zh-mathpane">
-            <div className="zh-mathpane__label">输入 TeX 公式</div>
+            <div className="zh-mathpane__label">输入 LaTeX 或中文公式描述</div>
             <div className="zh-mathsource-wrap">
               <textarea
                 ref={taRef}
                 className="zh-mathsource"
                 value={tex}
                 spellCheck={false}
-                placeholder="例如：E = mc^2（输入 \ 会给出补全提示）"
+                aria-label="输入 LaTeX 或中文公式描述"
+                placeholder="例如：从 0 到 1 对 x 平方积分"
                 onChange={(e) => {
                   update(e.target.value)
                   setCaret(e.target.selectionStart ?? 0)
@@ -375,7 +389,12 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
                 }}
                 onClick={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? 0)}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (spoken && e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    applySpoken()
+                    return
+                  }
                   if (suggestions.length === 0) return
                   if (e.key === 'ArrowDown') {
                     e.preventDefault()
@@ -397,6 +416,11 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
                   }
                 }}
               />
+              {spoken && (
+                <button type="button" className="zh-spoken-candidate" onClick={applySpoken}>
+                  采用转写 <code>{spoken}</code>
+                </button>
+              )}
               {suggestions.length > 0 && (
                 <div className="zh-autocomplete" role="listbox">
                   <div className="zh-autocomplete__hint">补全（↑↓ 选择，Enter 插入）</div>

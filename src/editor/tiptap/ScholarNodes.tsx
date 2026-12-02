@@ -5,6 +5,7 @@ import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewP
 import { useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { refKind, refLabel, scholarIndex, SCHOLAR_KEY, STATEMENT_NAMES, statementKind } from '../scholarIndex'
 import { parseStatements, registerScholarSyntax, serializeStatement, type ScholarSerializer } from './scholarMarkdown'
+import { statementDependencies } from '../statementDependencies'
 
 export function useScholarIndex(editor: Editor) {
   const subscribe = useCallback((refresh: () => void) => {
@@ -53,6 +54,8 @@ function StatementView({ editor, node, getPos, updateAttributes }: NodeViewProps
   const [collapsed, setCollapsed] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  const [showPrerequisites, setShowPrerequisites] = useState(false)
+  const dependencies = showPrerequisites && entry ? statementDependencies(editor.state.doc, entry.pos)[0] : undefined
   const proof = node.attrs.kind === 'PROOF'
   useEffect(() => {
     if (!collapsed) return
@@ -82,7 +85,17 @@ function StatementView({ editor, node, getPos, updateAttributes }: NodeViewProps
         }
         setCollapsed((value) => !value)
       }}>{collapsed ? '展开证明' : '折叠证明'}</button>}
+      <button type="button" className="zh-plain-link zh-scholar-edit" aria-expanded={showPrerequisites}
+        onClick={() => setShowPrerequisites((value) => !value)}>前置知识</button>
     </div>
+    {dependencies && <div className="zh-statement-prerequisites" contentEditable={false}>
+      {dependencies.prerequisites.length ? <ul>
+        {dependencies.prerequisites.map((target) => <li key={target.anchor}>
+          <a href={'#' + target.anchor} onClick={(event) => jump(event, target.anchor)}>{target.label} {target.title}</a>
+        </li>)}
+      </ul> : <p>这个结构块尚未引用其他定义或定理。</p>}
+      {dependencies.cyclic && <p>这个结构块存在循环引用。</p>}
+    </div>}
     <NodeViewContent className={proof && collapsed ? 'zh-proof-collapsed' : undefined} />
   </NodeViewWrapper>
 }

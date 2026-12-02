@@ -62,6 +62,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           pnpm build
           pnpm check:offline
+          pnpm check:docs
           pnpm check:formula-import
           pnpm check:indexeddb
           pnpm build:online

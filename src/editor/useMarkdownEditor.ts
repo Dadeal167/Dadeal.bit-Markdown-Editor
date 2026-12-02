@@ -16,6 +16,7 @@ import { VideoEmbed } from './tiptap/VideoNode'
 import { TextColor } from './tiptap/TextColor'
 import { DimColorFix } from './readableColors'
 import { SearchHighlight } from './search'
+import { DerivationCheck } from './tiptap/DerivationCheck'
 import { WritingFocus } from './tiptap/WritingFocus'
 import { ChapterManagement } from './tiptap/chapters'
 import { FootnoteDefinition, MathStatement, ScholarReference } from './tiptap/ScholarNodes'
@@ -257,6 +258,7 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
       }),
       MathInline,
       MathBlock,
+      DerivationCheck,
       VideoEmbed,
       TextColor,
       // 深色主题下把"太暗的文字颜色"显示成主题文字色（decoration，不动文档内容）

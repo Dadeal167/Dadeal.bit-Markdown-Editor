@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { AUTO_LABEL, CODE_LANGUAGES, languageLabel, resolveLanguage } from './codeLanguages'
 import { documentMacros, MACRO_LANGUAGE } from './math/documentMacros'
 import { diagramResult, diagramUrl, loadDiagram, MERMAID_LANGUAGE, watchDiagram } from './mermaidDiagrams'
+import { createInteractiveWidget, initializeHandoutWidgets } from './publication/interactiveHandout'
+import QuantityPreview from './math/QuantityPreview'
+import { QUANTITY_LANGUAGE } from './math/quantity'
 
 /**
  * 代码块的语言选择器（挂在代码块自己头上，像 Notion / Typora 那样）。
@@ -15,13 +18,27 @@ import { diagramResult, diagramUrl, loadDiagram, MERMAID_LANGUAGE, watchDiagram 
  */
 export default function CodeBlockView({ node, getPos, updateAttributes, editor }: NodeViewProps) {
   const [open, setOpen] = useState(false)
+  const [showConfiguration, setShowConfiguration] = useState(false)
+  const [invalidWidget, setInvalidWidget] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  const widgetRef = useRef<HTMLDivElement>(null)
   const language = (node.attrs.language as string | null) ?? null
   const isDiagram = __BUILD_MODE__ === 'effect' && language === MERMAID_LANGUAGE
   const isMacro = __BUILD_MODE__ === 'effect' && language === MACRO_LANGUAGE
+  const isQuantity = language === QUANTITY_LANGUAGE
+  const isWidget = language === 'dadealbit-plot' || language === 'dadealbit-quiz'
+  const widgetSource = isWidget ? node.textContent : ''
   const source = isDiagram ? node.textContent : ''
   const subscribeDiagram = useCallback((refresh: () => void) => isDiagram ? watchDiagram(source, refresh) : () => {}, [isDiagram, source])
   const activePreview = useSyncExternalStore(subscribeDiagram, () => isDiagram ? diagramResult(source) : undefined)
+  useEffect(() => {
+    const host = widgetRef.current
+    if (!isWidget || !host) return
+    const widget = createInteractiveWidget(host.ownerDocument, language, widgetSource)
+    host.replaceChildren(...(widget ? [widget] : []))
+    setInvalidWidget(!widget)
+    if (widget) initializeHandoutWidgets(host)
+  }, [isWidget, language, widgetSource])
   useEffect(() => {
     if (!isDiagram) return
     const task = window.setTimeout(() => void loadDiagram(source), 180)
@@ -69,7 +86,10 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
   return (
     <NodeViewWrapper className="zh-codeblock" data-language={language ?? ''} data-diagram-ready={activePreview?.image ? 'true' : undefined} ref={wrapRef}>
       <div className="zh-codeblock__bar" contentEditable={false}>
-        <button
+        {isQuantity ? <span className="zh-codeblock__lang zh-codeblock__lang--label">带单位的计算</span> : isWidget ? <button type="button" className="zh-codeblock__lang" aria-expanded={showConfiguration || invalidWidget}
+          onClick={() => setShowConfiguration((value) => !value)}>
+          {language === 'dadealbit-plot' ? '函数图' : '填空'}设置
+        </button> : <button
           type="button"
           className="zh-codeblock__lang"
           title="选代码语言（会按这门语言的语法上色）"
@@ -80,7 +100,7 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
         >
           {languageLabel(language)}
           <span className="zh-codeblock__caret" aria-hidden="true" />
-        </button>
+        </button>}
         {open && (
           <div className="zh-menu zh-codeblock__menu" role="menu">
             <button
@@ -110,11 +130,14 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
           </div>
         )}
       </div>
-      <pre>
+      <pre hidden={isWidget && !showConfiguration && !invalidWidget}>
         {/* 运行时支持任意标签；@tiptap/react 的类型这里只写了 'div'，所以转一下。
             用 <code> 是为了让 highlight.js 的 .hljs-* 样式和 .zh-prose code 的排版都照旧生效。 */}
         <NodeViewContent as={'code' as 'div'} />
       </pre>
+      {isWidget && <div className="zh-lecture-widget" contentEditable={false} ref={widgetRef} />}
+      {isWidget && invalidWidget && <p className="zh-codeblock__note" role="status" contentEditable={false}>配置暂时无法读取，请检查源代码。</p>}
+      {isQuantity && <QuantityPreview editor={editor} node={node} getPos={getPos} />}
       {isMacro && <p className="zh-codeblock__note" role="status" contentEditable={false}>{macroStatus}</p>}
       {isDiagram && <div className="zh-diagram" contentEditable={false}>
         {activePreview?.image ? <img src={diagramUrl(activePreview.image)} alt={activePreview.image.alt} draggable={false} />

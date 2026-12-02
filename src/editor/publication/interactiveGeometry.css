@@ -1,0 +1,45 @@
+.handout-geometry { display: block; inline-size: min(100%, 680px); margin-inline: auto; }
+.handout-geometry-surface {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: clip;
+  border-radius: 7px;
+  border: 1px solid #cbd8e7;
+  background: #fcfdff;
+}
+.handout-geometry-surface canvas { display: block; inline-size: 100%; block-size: 100%; }
+.handout-geometry-point {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  inline-size: 38px;
+  block-size: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+}
+.handout-geometry-point:focus-visible { outline: 2px solid #245cb0; outline-offset: -4px; }
+.handout-geometry-point:active { cursor: grabbing; }
+.handout-geometry-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4em .85em;
+  padding-block: .4em;
+  color: inherit;
+  font-size: 14px;
+}
+.handout-geometry-controls button {
+  font: inherit;
+  padding: .2em .65em;
+  border: 1px solid #bacbe2;
+  border-radius: 4px;
+  background: #f4f7fb;
+  color: #254571;
+  cursor: pointer;
+}
+.handout-geometry-status { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
