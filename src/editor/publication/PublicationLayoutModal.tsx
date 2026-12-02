@@ -1,21 +1,24 @@
 import { useState } from 'react'
 import { publicationPresets, type PublicationLayout } from './publicationLayout'
 import { useEscapeClose } from '../useEscapeClose'
+import type { PublicationFormat } from './saveOptions'
 
 interface Props {
   initial: PublicationLayout
+  format: PublicationFormat
   onApply(layout: PublicationLayout): void
   onClose(): void
 }
 
-export default function PublicationLayoutModal({ initial, onApply, onClose }: Props) {
+export default function PublicationLayoutModal({ initial, format, onApply, onClose }: Props) {
   const [layout, setLayout] = useState(initial)
+  const exportLabel = format === 'docx' ? '导出 Word' : '另存为 PDF'
   useEscapeClose(true, onClose)
   const custom = (values: Partial<PublicationLayout>) => setLayout((current) => ({ ...current, ...values, preset: 'custom' }))
   return <div className="zh-modal-mask">
-    <form className="zh-modal" role="dialog" aria-modal="true" aria-label="Word 与 PDF 排版"
+    <form className="zh-modal" role="dialog" aria-modal="true" aria-label={exportLabel}
       onSubmit={(event) => { event.preventDefault(); onApply(layout) }}>
-      <div className="zh-modal__head">Word 与 PDF 排版
+      <div className="zh-modal__head">{exportLabel}
         <button type="button" className="zh-modal__close" onClick={onClose} aria-label="关闭排版设置">✕</button>
       </div>
       <div className="zh-modal__body zh-publication">
@@ -51,7 +54,7 @@ export default function PublicationLayoutModal({ initial, onApply, onClose }: Pr
       </div>
       <div className="zh-modal__footer">
         <button type="button" className="zh-btn-plain" onClick={onClose}>取消</button>
-        <button type="submit" className="zh-btn-solid">应用排版</button>
+        <button type="submit" className="zh-btn-solid">{exportLabel}</button>
       </div>
     </form>
   </div>

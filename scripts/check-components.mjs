@@ -97,7 +97,7 @@ const SURFACES = [
   { name: '链接弹窗', open: { btn: '链接' }, panel: '.zh-link-form', items: 0, close: 'esc' },
   { name: '公式弹窗', open: { btn: '公式' }, panel: '.zh-modal--math', items: 1, close: 'esc' },
   { name: '表格弹窗', open: { btn: '表格' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
-  { name: '知乎面板', open: { btn: '保存', menu: '存到知乎草稿箱' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
+  { name: '知乎面板', open: { btn: '保存', group: 'zhihu', menu: '存到知乎草稿箱' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
   { name: '大纲面板', open: { btn: '大纲' }, panel: '.zh-outline', items: 0, close: 'btn' },
   { name: '快捷键帮助', open: { btn: '更多', menu: '快捷键帮助' }, panel: '.zh-modal--help', items: 0, close: 'esc' },
   { name: '自定义快捷键', open: { btn: '更多', menu: '自定义快捷键' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
@@ -147,6 +147,7 @@ const tour = async (surface) => {
   await btn.first().click({ timeout: 5000 })
   await page.waitForTimeout(250)
   if (surface.open.menu) {
+    if (surface.open.group) await page.locator(`[data-save-group="${surface.open.group}"]`).click()
     const item = page.locator('.zh-menu__item', { hasText: surface.open.menu })
     if ((await item.count()) === 0) return `「更多」里没有「${surface.open.menu}」`
     await item.first().click({ timeout: 5000 })

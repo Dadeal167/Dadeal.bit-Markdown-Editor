@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 验证探针（TipTap 内核版）：用系统 Edge 无头跑一遍核心交互
  * 前提：pnpm dev 已在 127.0.0.1:5173 运行
@@ -462,7 +463,7 @@ try {
   })
   await page.locator('.zh-btn[title="保存"]').click()
   await page.waitForTimeout(300)
-  await page.locator('.zh-menu__item[data-format="pdf"]').click()
+  await chooseSaveFormat(page, 'pdf')
   await page.waitForTimeout(400)
   record('保存 → 另存为 PDF 可点', await page.evaluate(() => window.__printCalled === true))
 
@@ -529,7 +530,7 @@ try {
     page
       .locator('.zh-btn[title="保存"]')
       .click()
-      .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+      .then(() => chooseSaveFormat(page, 'plain')),
   ])
   const savedPath = await download.path()
   const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''
@@ -543,7 +544,7 @@ try {
   await page.locator('.zh-btn[title="保存"]').click()
   const [htmlDownload] = await Promise.all([
     page.waitForEvent('download', { timeout: 8000 }),
-    page.locator('.zh-menu__item[data-format="html"]').click(),
+    chooseSaveFormat(page, 'html'),
   ])
   const htmlPath = await htmlDownload.path()
   const htmlText = htmlPath ? readFileSync(htmlPath, 'utf-8') : ''

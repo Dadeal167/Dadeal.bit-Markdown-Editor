@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 纸张背景色 —— 回归防线（新功能，2026-10-01）。
  *
@@ -67,7 +68,7 @@ const exportHtml = async (fileName) => {
   await page.locator('.zh-btn[title="保存"]').click()
   const [dl] = await Promise.all([
     page.waitForEvent('download', { timeout: 30000 }),
-    page.locator('.zh-menu__item[data-format="html"]').click(),
+    chooseSaveFormat(page, 'html'),
   ])
   const saved = resolve(DL, fileName)
   await dl.saveAs(saved)

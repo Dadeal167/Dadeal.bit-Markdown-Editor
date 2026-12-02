@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -24,7 +25,7 @@ const saveAndReopen = async () => {
     page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
   ])
   const p = await dl.path()
   const text = p ? readFileSync(p, 'utf-8') : ''

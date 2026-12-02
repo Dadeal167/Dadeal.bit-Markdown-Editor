@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 换行写法回归测试（真实修过的 bug）
  *
@@ -95,7 +96,7 @@ async function saveMd(name) {
     page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
   ])
   const saved = resolve(DL, name)
   await dl.saveAs(saved)

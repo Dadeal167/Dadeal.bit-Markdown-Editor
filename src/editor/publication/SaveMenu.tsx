@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconExport, IconSave } from '../icons'
 import { useAnchoredMenu } from '../useAnchoredMenu'
 
-import { saveFormatSections, type SaveFormat } from './saveOptions'
+import type { SaveFormat } from './saveOptions'
+
+const groupLabels = {
+  markdown: 'Markdown',
+  web: '网页（.html）',
+  zhihu: '发到知乎',
+}
+
+type SaveGroup = keyof typeof groupLabels
 
 interface Props {
   onPick(format: SaveFormat): void
@@ -18,10 +26,17 @@ interface Props {
 
 export default function SaveMenu({ onPick, direction = 'down', disabled, pill, label = '保存', localFileName }: Props) {
   const [open, setOpen] = useState(false)
+  const [group, setGroup] = useState<SaveGroup>()
+  const [includeExtras, setIncludeExtras] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   useAnchoredMenu(open, ref, menu, direction)
-  const sections = saveFormatSections(Boolean(localFileName))
+  const fullEditor = __BUILD_MODE__ === 'effect'
+
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [open, group])
 
   useEffect(() => {
     if (!open) return
@@ -29,7 +44,14 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
     }
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      if (group) {
+        setGroup(undefined)
+        setIncludeExtras(false)
+      } else {
+        if (menu.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
+        setOpen(false)
+      }
     }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', esc)
@@ -37,11 +59,37 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
       document.removeEventListener('mousedown', close)
       document.removeEventListener('keydown', esc)
     }
-  }, [open])
+  }, [open, group])
+
+  function showGroup(next?: SaveGroup) {
+    setGroup(next)
+    setIncludeExtras(false)
+  }
+
+  function pick(format: SaveFormat) {
+    setOpen(false)
+    onPick(format)
+  }
+
+  function action(format: SaveFormat, text: string, hint?: string) {
+    return <button type="button" className={hint ? 'zh-menu__item zh-menu__item--tall' : 'zh-menu__item'}
+      data-format={format} onClick={() => pick(format)}>
+      <span className="zh-menu__row">{text}</span>
+      {hint && <span className="zh-menu__hint">{hint}</span>}
+    </button>
+  }
+
+  function choose(next: SaveGroup) {
+    return <button type="button" className="zh-menu__item zh-save-group" data-save-group={next}
+      onClick={() => showGroup(next)}>
+      <span>{groupLabels[next]}</span><span aria-hidden="true">›</span>
+    </button>
+  }
 
   return (
     <div className={`zh-tb-wrap${pill ? ' zh-statusbar__save' : ''}`} ref={ref}>
       <button
+        ref={trigger}
         type="button"
         className={pill ? 'zh-pill zh-pill--primary zh-save-pill' : 'zh-btn'}
         // 鼠标提示保持和按钮文字一致（有脚本按 title 定位按钮，别乱改）
@@ -50,7 +98,10 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
         aria-label={label}
         aria-expanded={open}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          showGroup()
+          setOpen((value) => !value)
+        }}
         disabled={disabled}
       >
         {!pill && <IconSave />}
@@ -62,28 +113,40 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
       {open && (
         <div ref={menu} className={`zh-menu zh-menu--save${direction === 'up' ? ' zh-menu--up' : ''}`}>
           <div className="zh-menu__title">
-            <IconExport />
-            <span>保存与导出</span>
+            {group ? <button type="button" className="zh-save-back" onClick={() => showGroup()} aria-label="返回保存与导出">
+              <span aria-hidden="true">‹</span> 返回
+            </button> : <IconExport />}
+            <span>{group ? groupLabels[group] : '保存与导出'}</span>
           </div>
-          {sections.map((section) => <div key={section.label} role="group" aria-label={section.label || undefined}>
-            {section.label && <div className="zh-menu__section">{section.label}</div>}
-            {section.items.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              className="zh-menu__item zh-menu__item--tall"
-              data-format={f.key}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setOpen(false)
-                onPick(f.key)
-              }}
-            >
-              <span className="zh-menu__row">{f.label}</span>
-              <span className="zh-menu__hint">{f.hint}</span>
-            </button>
-          ))}
-          </div>)}
+          {!group && <>
+            {localFileName && action('local', '保存到原文件', localFileName)}
+            {choose('markdown')}
+            {fullEditor && action('docx', 'Word（.docx）')}
+            {action('pdf', 'PDF')}
+            {choose('web')}
+            {choose('zhihu')}
+          </>}
+          {group === 'markdown' && <>
+            {fullEditor && <label className="zh-save-option">
+              <input type="checkbox" checked={includeExtras} onChange={(event) => setIncludeExtras(event.target.checked)} />
+              连图片一起打包（ZIP）
+            </label>}
+            {includeExtras ? action('zip', '打包下载', '打包 Markdown 和本地图片，保留动图。')
+              : action('plain', '下载 Markdown（.md）', '将本地图片嵌入 Markdown 文件。')}
+            {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
+            {fullEditor && action('editions', '一稿多版')}
+          </>}
+          {group === 'web' && <>
+            {fullEditor && <label className="zh-save-option">
+              <input type="checkbox" checked={includeExtras} onChange={(event) => setIncludeExtras(event.target.checked)} />
+              保留答题和函数图交互
+            </label>}
+            {includeExtras ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
+          </>}
+          {group === 'zhihu' && <>
+            {action('zhihu-draft', '存到知乎草稿箱', '通过本机知乎助手存草稿。')}
+            {action('zhihu', '导出知乎用 Markdown（.md）', '转换公式，并为内嵌图片生成知乎可读取的链接。')}
+          </>}
         </div>
       )}
     </div>

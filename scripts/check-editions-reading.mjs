@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -29,7 +30,7 @@ try {
   }
   const saveFormat = async (format) => {
     await page.getByTitle('保存', { exact: true }).click()
-    await page.locator(`button[data-format="${format}"]`).click()
+    await chooseSaveFormat(page, format)
   }
   const downloaded = async (action) => {
     const pending = page.waitForEvent('download')
@@ -150,8 +151,7 @@ try {
 
   const visibleBefore = await current()
   const prose = page.locator('.ProseMirror')
-  await page.getByTitle('界面', { exact: true }).click()
-  await page.getByRole('button', { name: '阅读模式', exact: true }).click()
+  await more('阅读模式')
   await page.getByRole('button', { name: '退出阅读模式' }).waitFor()
   assert.equal(await page.getByRole('region', { name: '编辑工具栏' }).isVisible(), false)
   assert.equal(await page.locator('.zh-statusbar').isVisible(), false)

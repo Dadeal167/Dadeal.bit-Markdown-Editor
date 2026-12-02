@@ -83,7 +83,7 @@ function StatusClock({ seconds }: { seconds: boolean }) {
 
   return (
     <time className="zh-statusbar__clock" title={fullDateText(clock)} dateTime={clock.toISOString()}>
-      {dateText(clock)} <span className="zh-statusbar__clock-digits">{seconds ? clockText(clock) : clockText(clock).slice(0, 5)}</span>
+      {dateText(clock)} <span className="zh-statusbar__clock-digits" data-seconds={seconds || undefined}>{seconds ? clockText(clock) : clockText(clock).slice(0, 5)}</span>
     </time>
   )
 }
@@ -109,6 +109,7 @@ export default function StatusBar(props: Props) {
 
   const saveKey = __BUILD_MODE__ === 'effect' ? shortcuts.bindings().save : null
   const saveAction = saveKey ? `按 ${displayKey(saveKey)} ` : '保存时'
+  const draftLocation = `草稿保存在当前浏览器。${saveAction}下载 Markdown 文件。`
 
   return (
     <div className="zh-statusbar">
@@ -142,19 +143,20 @@ export default function StatusBar(props: Props) {
 
         {saveFailed ? (
           <span className="zh-statusbar__draft zh-statusbar__local-save zh-statusbar__draft--warn" title="浏览器存储不可用。请将文档导出到本地。">
-            保存失败：浏览器存储已满或不可用
+            保存失败
           </span>
         ) : (
-          draftPending ? <span className="zh-statusbar__draft zh-statusbar__local-save" role="status">正在保存到本机…</span> :
-            savedAt !== null && <span className="zh-statusbar__draft zh-statusbar__local-save" title={relTime(savedAt)} role="status">{onlineEditor ? '已保存到本机' : '草稿已自动保存'}</span>
+          draftPending ? <span className="zh-statusbar__draft zh-statusbar__local-save" title={draftLocation} role="status">正在保存到本机…</span> :
+            savedAt !== null && <span className="zh-statusbar__draft zh-statusbar__local-save"
+              title={onlineEditor ? `${draftLocation}上次保存于${relTime(savedAt)}。` : relTime(savedAt)} role="status">{onlineEditor ? '已保存到本机' : '草稿已自动保存'}</span>
         )}
         {cloudStatus && <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
           title={cloudSyncedAt ? '最近同步 · ' + new Date(cloudSyncedAt).toLocaleString() : undefined}>
           {cloudStatus}{Boolean(cloudSyncedAt) && <span className="zh-statusbar__synced-at"> · {relTime(cloudSyncedAt!)}</span>}
         </button>}
         {offlineReady && <span className="zh-statusbar__draft zh-statusbar__offline">可离线打开</span>}
-        {__BUILD_MODE__ === 'effect' && <span className="zh-statusbar__mode"
-          title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : `草稿保存在浏览器中。${saveAction}下载 Markdown 文件。`}>
+        {__BUILD_MODE__ === 'effect' && (!onlineEditor || localFileName || (!draftPending && savedAt === null && !saveFailed)) && <span className="zh-statusbar__mode"
+          title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : draftLocation}>
           {localFileName ? '已关联原文件' : fileModeReady ? '浏览器草稿' : '正在读取文件关联'}
         </span>}
         {localFileName && <span className="zh-statusbar__draft zh-statusbar__file" title={localFileName} role="status">{localFileStatus}</span>}

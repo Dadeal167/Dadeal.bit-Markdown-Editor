@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -68,7 +69,7 @@ try {
   }
   const saveFormat = async (format) => {
     await page.getByTitle('保存', { exact: true }).click()
-    await page.locator(`button[data-format="${format}"]`).click()
+    await chooseSaveFormat(page, format)
   }
   const downloads = async (format) => {
     const pending = page.waitForEvent('download')
@@ -218,15 +219,18 @@ try {
   await layoutEdit.input.fill('# 第一章\n\n正文 $x^2=1$。\n\n## 第二章\n\n第二页内容。\n\n## 第三章\n\n第三页内容。')
   await layoutEdit.modal.getByRole('button', { name: '应用更改', exact: true }).click()
   await page.locator('.zh-title').fill('排版回归')
-  await saveFormat('publication')
-  const layout = page.getByRole('dialog', { name: 'Word 与 PDF 排版' })
+  await page.getByTitle('保存', { exact: true }).click()
+  await chooseSaveFormat(page, 'docx', { confirmLayout: false })
+  const layout = page.getByRole('dialog', { name: '导出 Word', exact: true })
   await layout.getByLabel('排版模板').selectOption('handout')
   assert.equal(await layout.getByLabel('显示页码').isChecked(), true)
   await layout.getByLabel('排版模板').selectOption('solutions')
   await layout.getByLabel('左边距（mm）').fill('26')
   await layout.getByLabel('页眉', { exact: true }).fill('{title} · 校订稿')
-  await layout.getByRole('button', { name: '应用排版' }).click()
-  const word = await downloads('docx')
+  const pendingWord = page.waitForEvent('download')
+  await layout.getByRole('button', { name: '导出 Word', exact: true }).click()
+  const wordDownload = await pendingWord
+  const word = unzipSync(new Uint8Array(await readFile(await wordDownload.path())))
   assert.match(utf8.decode(word['word/document.xml']), /w:pgSz w:w="11906" w:h="16838"/)
   assert.match(utf8.decode(word['word/document.xml']), /w:left="1474"/)
   assert.equal((utf8.decode(word['word/document.xml']).match(/<w:pageBreakBefore\b/g) ?? []).length, 2)

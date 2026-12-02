@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 长公式不许超出正文范围
  *
@@ -120,7 +121,7 @@ const [dl] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="html"]').click()),
+    .then(() => chooseSaveFormat(page, 'html')),
 ])
 const dlPath = await dl.path()
 const exported = dlPath ? readFileSync(dlPath, 'utf-8') : ''

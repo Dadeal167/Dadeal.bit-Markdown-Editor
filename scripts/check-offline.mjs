@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 交付形态验证：双击那个 HTML（file://）能不能正常用，不用任何服务器
  * 验证对象是项目根目录的「Dadealbit Markdown 编辑器.html」——也就是用户真正双击的文件
@@ -95,7 +96,7 @@ const [download] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
 ])
 const savedPath = await download.path()
 const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''

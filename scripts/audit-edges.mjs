@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 边角体检（测试覆盖不到的地方）：
  *  - 空文档 / 超长文档 / 极端文本的 Markdown 往返
@@ -64,7 +65,7 @@ const [emptyMd] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
 ])
 record('空文档能保存 .md', emptyMd.suggestedFilename().endsWith('.md'), emptyMd.suggestedFilename())
 const [emptyHtml] = await Promise.all([
@@ -72,7 +73,7 @@ const [emptyHtml] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="html"]').click()),
+    .then(() => chooseSaveFormat(page, 'html')),
 ])
 record('空文档能导出 HTML', emptyHtml.suggestedFilename().endsWith('.html'), emptyHtml.suggestedFilename())
 
@@ -106,7 +107,7 @@ const [trickyDl] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
 ])
 const savedPath = await trickyDl.path()
 const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''

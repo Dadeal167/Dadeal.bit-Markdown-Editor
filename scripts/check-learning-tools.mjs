@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -22,7 +23,7 @@ try {
   const save = async (format) => {
     await page.getByTitle('保存', { exact: true }).click()
     const wait = page.waitForEvent('download')
-    await page.locator('button[data-format="' + format + '"]').click()
+    await chooseSaveFormat(page, format)
     return await wait
   }
   const editor = page.locator('.ProseMirror')
@@ -195,6 +196,64 @@ try {
   const docx = await save('docx')
   const word = unzipSync(new Uint8Array(await readFile(await docx.path())))
   assert.ok(Object.keys(word).some((name) => /^word\/media\/.+\.png$/.test(name)), Object.keys(word).join(', '))
+
+  const warningCount = (count) => page.waitForFunction((expected) =>
+    document.querySelectorAll('.ProseMirror .zh-derivation-note').length === expected &&
+    document.querySelectorAll('.ProseMirror .zh-derivation-warning').length === expected, count)
+  const dismiss = editor.getByRole('button', { name: '忽略此处的推导提示', exact: true })
+  const repeatWarning = [math('(x+1)^2'), math('=x^2+x+1')]
+  await page.locator('.zh-title').fill('忽略推导测试')
+  await setContent([paragraph('前面的说明'), ...repeatWarning, paragraph('下一例'), ...repeatWarning])
+  await warningCount(2)
+  const originalMarkdown = await page.evaluate(() => window.__MD__())
+  await dismiss.first().click()
+  await warningCount(1)
+  assert.equal(await page.evaluate(() => window.__MD__()), originalMarkdown)
+  await page.evaluate(() => {
+    const instance = window.__EDITOR__
+    instance.view.dispatch(instance.state.tr.insertText('新加说明。', 1))
+  })
+  await page.waitForFunction(() => {
+    const draft = JSON.parse(localStorage.getItem('md-editor-docs-v1') ?? '{}')
+    return draft.docs?.some((doc) => doc.title === '忽略推导测试' && doc.md.includes('新加说明。'))
+  })
+  await warningCount(1)
+  await page.reload()
+  await page.waitForFunction(() => window.__EDITOR__?.isInitialized)
+  await warningCount(1)
+  await page.evaluate(() => {
+    const instance = window.__EDITOR__
+    instance.view.dispatch(instance.state.tr.insertText('切换前新加说明。', 1))
+  })
+  await page.getByRole('button', { name: '新建文档标签页', exact: true }).click()
+  await setContent(repeatWarning)
+  await warningCount(1)
+  await page.getByRole('tab', { name: '忽略推导测试', exact: true }).click()
+  await warningCount(1)
+
+  await more('自动检查推导')
+  await warningCount(0)
+  await page.reload()
+  await page.waitForFunction(() => window.__EDITOR__?.isInitialized)
+  await page.getByTitle('更多', { exact: true }).click()
+  const switchItem = page.locator('[data-key="derivation-check"]')
+  assert.equal(await switchItem.getAttribute('aria-pressed'), 'false')
+  await warningCount(0)
+  await switchItem.click()
+  await warningCount(1)
+  await page.evaluate(() => {
+    const instance = window.__EDITOR__
+    const firstStep = instance.state.doc.child(0).nodeSize
+    instance.view.dispatch(instance.state.tr.setNodeMarkup(firstStep, null, { latex: '(x+2)^2' }))
+  })
+  await warningCount(2)
+  await dismiss.first().click()
+  await page.evaluate(() => {
+    const instance = window.__EDITOR__
+    const secondStep = instance.state.doc.child(0).nodeSize + instance.state.doc.child(1).nodeSize
+    instance.view.dispatch(instance.state.tr.setNodeMarkup(secondStep, null, { latex: '=x^2+x+2' }))
+  })
+  await warningCount(2)
   assert.deepEqual(errors, [])
   console.log('推导、单位、函数图、几何图、讲课、离线答题、公式转写、草稿纸、知识依赖和 Word 图像通过。')
 } finally {

@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 正文排版体检：字号 / 字体（整篇）＋ 文字颜色（选中内容）＋ 与公式互不干扰
  * 前提：pnpm dev 已运行
@@ -160,7 +161,7 @@ const [dl] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
 ])
 const savedPath = await dl.path()
 const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''
@@ -210,7 +211,7 @@ const [htmlDl] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="html"]').click()),
+    .then(() => chooseSaveFormat(page, 'html')),
 ])
 const htmlPath = await htmlDl.path()
 const htmlText = htmlPath ? readFileSync(htmlPath, 'utf-8') : ''

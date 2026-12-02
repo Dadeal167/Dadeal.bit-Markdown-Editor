@@ -1,7 +1,7 @@
 /**
  * 工具栏全按钮体检：逐个点击并校验效果，输出每个按钮的真实结果
  */
-import { openZhihuDraft } from './editor-test-ui.mjs'
+import { chooseSaveFormat, openZhihuDraft } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -174,7 +174,7 @@ record('列表 → 无序列表', /[*-]\s*无序项/.test(now), (now.match(/[*-]
 //   + 最后一项纯 .md 存档（备份用，说明里写明别拿去知乎导入）
 const [save] = await Promise.all([
   page.waitForEvent('download', { timeout: 6000 }),
-  click('保存').then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+  click('保存').then(() => chooseSaveFormat(page, 'plain')),
 ])
 const savedMarkdown = readFileSync(await save.path(), 'utf8')
 record('保存 → 存一份自己看的 .md（备份）', save.suggestedFilename().endsWith('.md') && savedMarkdown.includes('无序项'), save.suggestedFilename())
@@ -182,13 +182,13 @@ record('保存 → 存一份自己看的 .md（备份）', save.suggestedFilenam
 await click('保存')
 const [html] = await Promise.all([
   page.waitForEvent('download', { timeout: 8000 }),
-  page.locator('.zh-menu__item[data-format="html"]').click(),
+  chooseSaveFormat(page, 'html'),
 ])
 const savedHtml = readFileSync(await html.path(), 'utf8')
 record('保存 → HTML 网页', html.suggestedFilename().endsWith('.html') && savedHtml.includes('无序项') && savedHtml.includes('<!'), html.suggestedFilename())
 
 await click('保存')
-await page.locator('.zh-menu__item[data-format="pdf"]').click()
+await chooseSaveFormat(page, 'pdf')
 await page.waitForTimeout(500)
 record('保存 → 另存为 PDF（调用打印）', await page.evaluate(() => window.__printed === true))
 
@@ -330,16 +330,10 @@ await page.waitForTimeout(500)
 record('Markdown 输入可再开回来', (await page.locator('.zh-switch__state').innerText()) === '开')
 
 await click('更多')
-await page.getByRole('button', { name: '重置当前文档为示例内容' }).click()
-await page.waitForTimeout(700)
-const resetMd = await md()
-record(
-  '更多 → 重置当前文档为示例内容',
-  resetMd.includes('欢迎使用') && !resetMd.includes('测试链接') && (await page.locator('.zh-title').inputValue()) === '',
-  `md 头部="${resetMd.slice(0, 12).replace(/\n/g, '⏎')}"`,
-)
+record('更多 → 已移除覆盖当前文档的重置入口', await page.locator('[data-key="reset-doc"]').count() === 0)
+await page.keyboard.press('Escape')
 
-// 6. 撤销/重做放在最后（内容已被清草稿重置）
+// 6. 撤销/重做放在最后
 await caretToEnd()
 await page.keyboard.type('撤销测试')
 await page.waitForTimeout(200)

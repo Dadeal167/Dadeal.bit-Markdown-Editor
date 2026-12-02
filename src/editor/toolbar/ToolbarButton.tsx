@@ -111,6 +111,7 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
               type="button"
               className={`zh-menu__item${m.active ? ' zh-menu__item--on' : ''}`}
               data-key={m.key}
+              aria-pressed={m.active}
               data-current={item.searchable && m === selected || undefined}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => run(m)}

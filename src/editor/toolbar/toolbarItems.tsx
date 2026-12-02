@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { EditorApi } from '../types'
 import type { ScholarTab } from '../ScholarTools'
 import { displayKey, shortcuts } from '../shortcuts'
-import { saveFormatSections, type SaveFormat } from '../publication/saveOptions'
 import {
   IconClearFormat,
   IconCode,
@@ -37,6 +36,8 @@ export interface ToolbarHandlers {
   openSearch(): void
   clockSeconds: boolean
   toggleClockSeconds(): void
+  derivationCheck: boolean
+  toggleDerivationCheck(): void
   pickImage(): void
   openPlot?: () => void
   /** 体检当前文档：图片打不开 / 公式渲染不出来 */
@@ -103,12 +104,10 @@ interface Options {
   saveMenu?: ReactNode
   effectPanel?: ReactNode
   onOpenEffects?: () => void
-  onSaveAction(format: SaveFormat): void
-  hasLocalFile: boolean
 }
 
 export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, resetPosition, typographyMenu,
-  saveMenu, effectPanel, onOpenEffects, onSaveAction, hasLocalFile }: Options): ToolbarItem[][] {
+  saveMenu, effectPanel, onOpenEffects }: Options): ToolbarItem[][] {
   const section = (name: string, items: ToolbarItem[]): ToolbarItem[] => items.map((item) => ({
     ...item, ...(__BUILD_MODE__ === 'effect' ? { section: name } : {}),
   }))
@@ -198,13 +197,9 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     searchable: __BUILD_MODE__ === 'effect',
     menu: [
       ...section('文档与工作区', [
-        ...(__BUILD_MODE__ === 'effect' ? [{ key: 'new-doc', label: '新建文档', shortcut: 'newDoc', onClick: () => shortcuts.run('newDoc') }] : []),
-        ...(__BUILD_MODE__ === 'effect' ? [{ ...openMarkdown, label: '打开 Markdown 文件', keywords: '导入 本地文档' }] : []),
-        ...openChoices.filter((item) => item.key !== 'open-draft'),
         ...(handlers.openWorkspace ? [{ key: 'open-workspace', label: '本地工作区', keywords: '反向链接 文件树', onClick: handlers.openWorkspace }] : []),
         ...(handlers.openMarkdownSource ? [{ key: 'markdown-source', label: '编辑 Markdown 源码', keywords: '原文 校对 source', onClick: handlers.openMarkdownSource }] : []),
       ]),
-      ...(__BUILD_MODE__ === 'effect' ? section('编辑与插入', [...undoActions, ...textFormats, ...paragraphFormats, ...insert]) : []),
       ...section('写作与学术', [
         ...(handlers.openTeachingMode ? [{ key: 'teaching-mode', label: '板书讲课模式', keywords: '演示 讲义 幻灯片 红笔 激光笔', onClick: handlers.openTeachingMode }] : []),
         ...(handlers.openPracticeTools ? [{ key: 'practice-tools', label: '练习与错题本', keywords: '复习 错题 卡片', onClick: handlers.openPracticeTools }] : []),
@@ -227,34 +222,32 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         ] : []),
         ...(handlers.openObjectTools ? [{ key: 'object-tools', label: '图表题注与引用', onClick: handlers.openObjectTools }] : []),
       ]),
-      ...(__BUILD_MODE__ === 'effect' ? section('保存与发布', [
-        ...saveFormatSections(hasLocalFile).flatMap(({ items }) => items).map((format) => ({
-          key: 'save-' + format.key, label: format.label, keywords: format.hint, onClick: () => onSaveAction(format.key),
-        })),
-      ]) : []),
       ...section('检查与诊断', [
         ...(handlers.openAssetManager ? [{ key: 'asset-manager', label: '素材管理与断链修复', keywords: '本地图片 GIF 视频 重连 保存远程素材 离线 网络图片', onClick: handlers.openAssetManager }] : []),
         ...(handlers.openExportPreflight ? [{ key: 'export-preflight', label: '导出前检查', keywords: '预检 审校', onClick: handlers.openExportPreflight }] : []),
         { key: 'check-doc', label: '检查图片与公式（自动修复公式）', keywords: '公式修复 文档体检', onClick: handlers.checkDocument },
-        { key: 'math-diag', label: '导出公式诊断', onClick: handlers.exportMathDiag },
       ]),
-      ...section('视图与快捷键', [
+      ...section('视图', [
         ...readingMode,
+        ...(__BUILD_MODE__ === 'effect' ? [outline] : []),
+        ...writingMode,
+        fullscreen,
+      ]),
+      ...section('设置', [
+        { key: 'derivation-check', label: '自动检查推导', keywords: '数学 等式 关闭 隐藏 提示', active: handlers.derivationCheck,
+          onClick: handlers.toggleDerivationCheck },
         { key: 'clock-seconds', label: '时钟显示秒数', active: handlers.clockSeconds, onClick: handlers.toggleClockSeconds },
-        ...(__BUILD_MODE__ === 'effect' ? [outline, { ...searchDocument, label: '搜索正文' }] : []),
         ...(__BUILD_MODE__ === 'effect' ? [
           ...(effectPanel && onOpenEffects ? [{ key: 'effects', label: '动态壁纸与鼠标特效', keywords: '背景 Wallpaper Engine 材质', onClick: onOpenEffects }] : []),
           ...theme.map((item) => ({ ...item, label: item.label + '主题' })),
           ...toolbarModeItems,
         ] : []),
-        ...writingMode,
-        fullscreen,
-        { key: 'help', label: '快捷键帮助', onClick: handlers.openHelp },
         { key: 'shortcuts', label: '自定义快捷键', shortcut: 'shortcuts', onClick: handlers.openShortcuts },
       ]),
-      ...section('帮助与维护', [
+      ...section('帮助', [
+        { key: 'help', label: '快捷键帮助', onClick: handlers.openHelp },
         { key: 'feedback', label: '使用反馈', keywords: '问题 功能建议 邮件 讨论', onClick: handlers.openFeedback },
-        { key: 'reset-doc', label: '重置当前文档为示例内容', onClick: () => api.resetCurrentDoc() },
+        { key: 'math-diag', label: '导出公式诊断', onClick: handlers.exportMathDiag },
       ]),
     ],
   }

@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -42,7 +43,7 @@ try {
 
   const pendingDownload = page.waitForEvent('download')
   await page.getByTitle('保存', { exact: true }).click()
-  await page.locator('button[data-format="zip"]').click()
+  await chooseSaveFormat(page, 'zip')
   const download = await pendingDownload
   const packed = unzipSync(await readFile(await download.path()))
   const gifPaths = Object.keys(packed).filter((path) => path.endsWith('.gif'))

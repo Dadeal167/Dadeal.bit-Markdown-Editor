@@ -3,7 +3,6 @@ import type { ReactNode } from 'react'
 import type { EditorApi } from './types'
 import { useToolbarOrb } from './useToolbarOrb'
 import { displayKey, shortcuts, TOOLBAR_ORB_REVEAL_EVENT, TOOLBAR_TOOLS_EVENT } from './shortcuts'
-import type { SaveFormat } from './publication/saveOptions'
 import ToolbarButton from './toolbar/ToolbarButton'
 import { toolbarGroups, type ToolbarHandlers, type ToolbarMode } from './toolbar/toolbarItems'
 
@@ -16,13 +15,11 @@ interface Props {
   typographyMenu?: ReactNode
   /** 特效设置面板（纯净版构建里为 null，那个按钮就整块不出现） */
   effectPanel?: ReactNode
-  /** 「保存」按钮：点开选格式（Markdown / 知乎 / 通用版 / 网页 / PDF） */
+  /** 保存与导出入口 */
   saveMenu?: ReactNode
   onDismissPanels?(): void
   panelsOpen?: boolean
   onOpenEffects?: () => void
-  onSaveAction(format: SaveFormat): void
-  hasLocalFile: boolean
   documentTabs?: ReactNode
 }
 
@@ -34,13 +31,14 @@ function loadToolbarMode(): ToolbarMode {
 }
 
 export default function Toolbar({ api, handlers, extraLeading, typographyMenu, effectPanel, saveMenu, onDismissPanels,
-  panelsOpen, onOpenEffects, onSaveAction, hasLocalFile, documentTabs }: Props) {
+  panelsOpen, onOpenEffects, documentTabs }: Props) {
   const [mode, setMode] = useState(loadToolbarMode)
   const [expanded, setExpanded] = useState(false)
   const [orbVisible, setOrbVisible] = useState(true)
   const [orbActivity, setOrbActivity] = useState(0)
   const [openMenu, setOpenMenu] = useState<string>()
   const dock = useRef<HTMLDivElement>(null)
+  const toolbarRow = useRef<HTMLDivElement>(null)
   const orb = useRef<HTMLButtonElement>(null)
   const dismissPanels = useRef(onDismissPanels)
   dismissPanels.current = onDismissPanels
@@ -71,6 +69,25 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
     if (__BUILD_MODE__ !== 'effect') return
     document.documentElement.dataset.toolbarMode = mode
     return () => { delete document.documentElement.dataset.toolbarMode }
+  }, [mode])
+
+  useEffect(() => {
+    const row = toolbarRow.current
+    const panel = row?.parentElement
+    if (!row || !panel || mode !== 'bar') return
+    const update = () => {
+      panel.toggleAttribute('data-scroll-more', row.scrollWidth - row.clientWidth - row.scrollLeft > 2)
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(row)
+    for (const group of row.children) observer.observe(group)
+    row.addEventListener('scroll', update, { passive: true })
+    update()
+    return () => {
+      observer.disconnect()
+      row.removeEventListener('scroll', update)
+      panel.removeAttribute('data-scroll-more')
+    }
   }, [mode])
 
   useEffect(() => {
@@ -127,7 +144,7 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
   }, [mode])
 
   const groups = toolbarGroups({ api, handlers, mode, changeMode, revealOrb, resetPosition, typographyMenu, saveMenu,
-    effectPanel, onOpenEffects, onSaveAction, hasLocalFile })
+    effectPanel, onOpenEffects })
 
   return (
     <div ref={dock} className={`zh-toolbar-dock zh-toolbar-dock--${mode}`}>
@@ -153,7 +170,7 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
         <button type="button" className="zh-btn-plain" onMouseDown={(event) => event.preventDefault()}
           onClick={() => collapse(true)} aria-label="收起编辑工具栏">收起 ✕</button>
       </div>}
-      <div className="zh-toolbar__inner">
+      <div className="zh-toolbar__inner" ref={toolbarRow}>
         {groups.map((group, gi) => (
           <div className="zh-toolbar__group" key={gi}>
             {gi === 0 && extraLeading}

@@ -1,3 +1,4 @@
+import { chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 深挖体检：把"真人在用"时会踩到的边角case全过一遍，找出真实缺陷。
  * 前提：pnpm dev 已运行
@@ -62,7 +63,7 @@ const [dl] = await Promise.all([
   page
     .locator('.zh-btn[title="保存"]')
     .click()
-    .then(() => page.locator('.zh-menu__item[data-format="plain"]').click()),
+    .then(() => chooseSaveFormat(page, 'plain')),
 ])
 const fname = dl.suggestedFilename()
 record(

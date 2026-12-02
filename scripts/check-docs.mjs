@@ -24,11 +24,15 @@ try {
   await page.goto(pathToFileURL(editorFile).href)
   await page.locator('.ProseMirror').waitFor()
 
-  assert.ok(readme.includes('保存 → 存到知乎草稿箱'), 'README 应给出知乎草稿箱的新入口。')
+  assert.ok(readme.includes('保存 → 发到知乎 → 存到知乎草稿箱'), 'README 应给出知乎草稿箱的新入口。')
   await page.getByTitle('保存', { exact: true }).click()
+  await page.locator('[data-save-group="zhihu"]').click()
   await page.getByRole('button', { name: /^存到知乎草稿箱/ }).waitFor()
   await page.getByRole('button', { name: /^导出知乎用 Markdown/ }).waitFor()
+  await page.getByRole('button', { name: '返回保存与导出' }).click()
+  await page.locator('[data-save-group="markdown"]').click()
   await page.getByRole('button', { name: /^一稿多版/ }).waitFor()
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 
   assert.ok(readme.includes('工具 → 动态壁纸与鼠标特效 → 背景'), 'README 应给出动态壁纸的新入口。')

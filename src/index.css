@@ -126,7 +126,9 @@ body {
   box-shadow: inset 0 -2px #ac7800;
 }
 .zh-prose .zh-derivation-note {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: .25em;
   margin-inline: .4em;
   padding-inline: .35em;
   border: 1px solid #ac7800;
@@ -134,6 +136,21 @@ body {
   color: var(--paper-ink);
   font-size: .8em;
 }
+.zh-prose .zh-derivation-dismiss {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.zh-prose .zh-derivation-dismiss:hover { background: rgb(172 120 0 / 18%); }
 .zh-spoken-candidate {
   max-width: 100%;
   margin-block-start: .4rem;
@@ -452,6 +469,15 @@ body {
     padding-inline: 8px;
   }
   .zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { min-height: 44px; }
+  .zh-toolbar-dock--bar .zh-toolbar[data-scroll-more]::after {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 0 auto;
+    width: 30px;
+    background: linear-gradient(to right, transparent, var(--zh-bg));
+    pointer-events: none;
+  }
 }
 [data-effect-ui] .zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { min-width: 56px; }
 @media (min-width: 1240px) {
@@ -1133,6 +1159,29 @@ body {
 .zh-menu--save {
   min-width: 300px;
   max-width: 340px;
+}
+.zh-save-group {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.zh-save-back {
+  padding: .25em .45em;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.zh-save-back:hover { background: var(--zh-hover); }
+.zh-save-option {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  padding: .5rem .65rem;
+  font-size: .875rem;
+  white-space: normal;
 }
 
 /* 状态栏那个按钮在页面底部，菜单要往上弹 */
@@ -2394,6 +2443,7 @@ textarea::placeholder {
   font-size: 13px;
   color: var(--zh-secondary);
 }
+.zh-statusbar__inner--online { max-width: 1080px; }
 
 /* 状态栏里每一项：**不许折行，也不许被压窄**。
  *
@@ -2418,7 +2468,6 @@ textarea::placeholder {
 }
 
 .zh-statusbar__mode { font-weight: 600; }
-[data-effect-ui] .zh-statusbar__draft { flex: 0 1 auto; }
 
 .zh-statusbar__spacer {
   flex: 1;
@@ -2431,7 +2480,7 @@ textarea::placeholder {
   .zh-statusbar__inner {
     gap: 12px;
   }
-  .zh-statusbar__draft:not(.zh-statusbar__file) {
+  .zh-statusbar__draft:not(.zh-statusbar__file, .zh-statusbar__draft--warn) {
     display: none;
   }
 }
@@ -2463,8 +2512,9 @@ textarea::placeholder {
 
 .zh-statusbar__clock-digits {
   display: inline-block;
-  min-inline-size: 8ch;
+  min-inline-size: 5ch;
 }
+.zh-statusbar__clock-digits[data-seconds] { min-inline-size: 8ch; }
 
 /* 存储写满时的常驻提醒 */
 .zh-statusbar__draft--warn {

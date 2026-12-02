@@ -33,6 +33,7 @@ import EditionModal, { EditionBlockPicker, type EditionRequest } from './publica
 import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { insertEditionBlock } from './tiptap/EditionBlock'
 import { readingModeKey } from './tiptap/ReadingMode'
+import { persistDerivationIgnores, setDerivationCheck } from './tiptap/DerivationCheck'
 import WorkspacePanel, { WorkspaceRenameModal } from './workspace/WorkspacePanel'
 import DocumentAssetsModal from './workspace/DocumentAssetsModal'
 import ScratchPad from './workspace/ScratchPad'
@@ -45,7 +46,7 @@ import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedW
   workspaceBacklinks, workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
 import { parseWikiLink, wikiLinkEvent } from './tiptap/WikiLink'
 import { packMarkdownAssets, storeClipboardAsset } from './markdownAssets'
-import { loadPublicationLayout, printPublicationCss, savePublicationLayout } from './publication/publicationLayout'
+import { loadPublicationLayout, printPublicationCss, savePublicationLayout, type PublicationLayout } from './publication/publicationLayout'
 import { renderSourcePreview, reviewSource } from './workspace/sourceReview'
 import EquationToolsModal from './EquationToolsModal'
 import ChapterOutline, { PrintContents } from './ChapterOutline'
@@ -66,7 +67,7 @@ import { sessionMs, sessionStartedAt, totalUsageMs } from './usageTime'
 import type { EditorApi, OutlineItem } from './types'
 import * as actions from './editorActions'
 import SaveMenu from './publication/SaveMenu'
-import type { SaveFormat } from './publication/saveOptions'
+import type { PublicationFormat, SaveFormat } from './publication/saveOptions'
 import { loadLocalMarkdownFiles, storeLocalMarkdownFile } from './docStore'
 import {
   includeSourceFrontMatter, localFileMatches, localFilePickers, markdownHash, markdownTypes, projectImportedImages,
@@ -178,7 +179,7 @@ export default function DadealbitEditor() {
   const [localVideo, setLocalVideo] = useState<{ id: string; path: string }>()
   const [assetDocumentId, setAssetDocumentId] = useState<string>()
   const [publication, setPublication] = useState(loadPublicationLayout)
-  const [publicationOpen, setPublicationOpen] = useState(false)
+  const [publicationFormat, setPublicationFormat] = useState<PublicationFormat>()
   const [renameFile, setRenameFile] = useState<WorkspaceFile>()
   const [workspacePaths, setWorkspacePaths] = useState(() => new Map<string, string>())
   const workspaceNavigation = useRef(false)
@@ -206,6 +207,10 @@ export default function DadealbitEditor() {
   const [clockSeconds, setClockSeconds] = useState(() => {
     try { return localStorage.getItem('dadealbit-clock-seconds') === 'yes' } catch { return false }
   })
+  const [derivationCheck, setDerivationCheckEnabled] = useState(() => {
+    try { return localStorage.getItem('dadealbit-derivation-check') !== 'off' } catch { return true }
+  })
+  const toggleDerivationCheck = useCallback(() => setDerivationCheckEnabled((enabled) => !enabled), [])
   const [wordCount, setWordCount] = useState(0)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [outline, setOutline] = useState<OutlineItem[]>([])
@@ -376,6 +381,8 @@ export default function DadealbitEditor() {
   }, [captureDocumentView])
 
   const withCurrentContent = useCallback((md: string, at: number) => {
+    const live = editorRef.current
+    if (live && !live.isDestroyed) persistDerivationIgnores(live, currentIdRef.current)
     const title = titleRef.current
     return docsRef.current.map((doc) => {
       if (doc.id !== currentIdRef.current || doc.trashedAt || (doc.title === title && doc.md === md)) return doc
@@ -986,6 +993,7 @@ export default function DadealbitEditor() {
     } : undefined,
     onReady: (ed) => {
       editorRef.current = ed
+      setDerivationCheck(ed, currentIdRef.current, derivationCheck)
       ;(window as unknown as { __EDITOR__: Editor }).__EDITOR__ = ed
       // 供调试与测试脚本使用：取"应用真正会保存的那份 Markdown"
       // （底层 storage.markdown.getMarkdown() 拿到的还是内部标记，测试里别用它）
@@ -1022,6 +1030,14 @@ export default function DadealbitEditor() {
   useEffect(() => {
     if (editor) editorRef.current = editor
   }, [editor])
+
+  useLayoutEffect(() => {
+    if (editor?.isInitialized && !editor.isDestroyed) setDerivationCheck(editor, currentId, derivationCheck)
+  }, [editor, currentId, derivationCheck])
+
+  useEffect(() => {
+    try { localStorage.setItem('dadealbit-derivation-check', derivationCheck ? 'on' : 'off') } catch { /* 本次仍可切换。 */ }
+  }, [derivationCheck])
 
   useLayoutEffect(() => {
     if (!editor?.isInitialized || displayedDoc.current === currentId) return
@@ -1745,14 +1761,9 @@ export default function DadealbitEditor() {
     }
   }, [typography, pageBackground, flash, exportContentsTitle, assetScope])
 
-  /** 「保存」按钮（工具栏和右下角那个都是它）点开选格式后走这里
-   *  三种"图片一定显示得出来"的格式 + 一份纯 .md 备份（知乎用 .md / 网页 / PDF / 纯 .md） */
+  /** 统一执行保存和导出，供菜单和快捷键调用。 */
   const saveAs = useCallback(
-    async (format: SaveFormat) => {
-      if (format === 'publication') {
-        setPublicationOpen(true)
-        return
-      }
+    async (format: SaveFormat, layout = publication) => {
       if (format === 'local') {
         saveCurrentFile()
         return
@@ -1805,7 +1816,7 @@ export default function DadealbitEditor() {
         try {
           const { html, failed } = await exportDiagrams(actions.buildExportBody(ed, 'document', exportContentsTitle()), 'docx')
           const { buildWordDocument } = await import('./publication/exportWord')
-          const result = await buildWordDocument(title, html, assetScope ? (src) => resolveProjectAsset(assetScope, src) : undefined, publication)
+          const result = await buildWordDocument(title, html, assetScope ? (src) => resolveProjectAsset(assetScope, src) : undefined, layout)
           actions.downloadBlob(name, result.blob)
           const notices = [
             result.missingImages && `${result.missingImages} 张图片未能嵌入`,
@@ -1843,7 +1854,7 @@ export default function DadealbitEditor() {
     if (instance && !instance.isDestroyed) setExportReview({ target, issues: checkExport(instance, target) })
   }, [])
 
-  const requestSave = useCallback((format: SaveFormat) => {
+  const requestSave = useCallback((format: SaveFormat, layout?: PublicationLayout) => {
     if (format === 'zhihu-draft') {
       setZhihuOpen(true)
       return
@@ -1864,8 +1875,13 @@ export default function DadealbitEditor() {
         return
       }
     }
-    void saveAs(format)
+    void saveAs(format, layout)
   }, [assetScope, exportContentsTitle, saveAs])
+
+  const chooseSaveFormat = useCallback((format: SaveFormat) => {
+    if (LOCAL_FILE_EDITING && (format === 'docx' || format === 'pdf')) setPublicationFormat(format)
+    else requestSave(format)
+  }, [requestSave])
 
   const toggleReading = useCallback(() => {
     if (localOperation || (editorRef.current && !editorRef.current.isEditable && !reading)) return
@@ -2099,6 +2115,8 @@ export default function DadealbitEditor() {
       openShortcuts: () => setShortcutsOpen(true),
       clockSeconds,
       toggleClockSeconds,
+      derivationCheck,
+      toggleDerivationCheck,
       pickImage: () => api.pickImage(),
       openPlot: PLOT_TOOLS ? () => openPlot() : undefined,
       checkDocument,
@@ -2164,7 +2182,7 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, clockSeconds, toggleClockSeconds, exportMathDiag, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
+    [api, checkDocument, clockSeconds, toggleClockSeconds, derivationCheck, toggleDerivationCheck, exportMathDiag, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
   )
 
@@ -2255,10 +2273,8 @@ export default function DadealbitEditor() {
             />
           )
         }
-        saveMenu={<SaveMenu onPick={requestSave} localFileName={localFile?.handle.name} />}
+        saveMenu={<SaveMenu onPick={chooseSaveFormat} localFileName={localFile?.handle.name} />}
         onOpenEffects={() => setEffectOpen(true)}
-        onSaveAction={requestSave}
-        hasLocalFile={Boolean(localFile)}
         documentTabs={LOCAL_FILE_EDITING && !reading ? <DocumentTabs currentId={currentId} onSelect={switchDoc}
           onClose={closeDocumentTab} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
             const doc = activeDocs.find((item) => item.id === id)
@@ -2444,7 +2460,7 @@ export default function DadealbitEditor() {
           : diskStatus?.file !== localFile || diskStatus?.md !== storedMarkdown ? '正在核对原文件'
           : diskStatus?.saved ? '已保存到原文件' : '原文件有待保存的改动'}
         onToggleMarkdownInput={toggleMarkdownInput}
-        onExport={requestSave}
+        onExport={chooseSaveFormat}
       />
       {cloudConfig && editor && !reading && !mathOpen && <MobileMathBar editor={editor} onChoose={(latex, caret) => {
         flushSync(() => {
@@ -2483,11 +2499,14 @@ export default function DadealbitEditor() {
         path={localVideo.path} scope={assetScope} onClose={() => setLocalVideo(undefined)} />}
       {renameFile && <WorkspaceRenameModal file={renameFile} files={workspace.files} onCommit={renameWorkspaceFile}
         onClose={() => setRenameFile(undefined)} />}
-      {publicationOpen && <PublicationLayoutModal initial={publication} onClose={() => setPublicationOpen(false)} onApply={(layout) => {
+      {publicationFormat && <PublicationLayoutModal format={publicationFormat} initial={publication} onClose={() => setPublicationFormat(undefined)} onApply={(layout) => {
         savePublicationLayout(layout)
-        setPublication(layout)
-        setPublicationOpen(false)
-        flash('已更新 Word 与 PDF 的排版设置。')
+        // 立即更新打印样式，PDF 在没有图表和预检问题时会直接调用 print()。
+        flushSync(() => {
+          setPublication(layout)
+          setPublicationFormat(undefined)
+        })
+        requestSave(publicationFormat, layout)
       }} />}
 
       {equationToolsOpen && editor && <EquationToolsModal editor={editor} automatic={numberEquations}
