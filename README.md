@@ -4,6 +4,8 @@
 
 > 写的时候像 Word，存下来像 Markdown。
 
+当前版本采用 [PolyForm Noncommercial 1.0.0 非商业许可](LICENSE)。商用授权和第三方素材的说明见[许可](#许可)。
+
 ![编辑器主界面](docs/screenshot-editor.png)
 
 ---
