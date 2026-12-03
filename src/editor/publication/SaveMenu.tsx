@@ -5,7 +5,7 @@ import { useAnchoredMenu } from '../useAnchoredMenu'
 import type { SaveFormat } from './saveOptions'
 
 const groupLabels = {
-  markdown: 'Markdown',
+  markdown: 'Markdown 选项',
   web: '网页（.html）',
   zhihu: '发到知乎',
 }
@@ -27,7 +27,7 @@ interface Props {
 export default function SaveMenu({ onPick, direction = 'down', disabled, pill, label = '保存', localFileName }: Props) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<SaveGroup>()
-  const [includeExtras, setIncludeExtras] = useState(false)
+  const [interactiveHtml, setInteractiveHtml] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -47,7 +47,7 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
       if (e.key !== 'Escape') return
       if (group) {
         setGroup(undefined)
-        setIncludeExtras(false)
+        setInteractiveHtml(false)
       } else {
         if (menu.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
         setOpen(false)
@@ -63,7 +63,7 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
 
   function showGroup(next?: SaveGroup) {
     setGroup(next)
-    setIncludeExtras(false)
+    setInteractiveHtml(false)
   }
 
   function pick(format: SaveFormat) {
@@ -120,28 +120,24 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
           </div>
           {!group && <>
             {localFileName && action('local', '保存到原文件', localFileName)}
-            {choose('markdown')}
+            {action('plain', '下载 Markdown（.md）')}
+            {(fullEditor || localFileName) && choose('markdown')}
             {fullEditor && action('docx', 'Word（.docx）')}
             {action('pdf', 'PDF')}
             {choose('web')}
             {choose('zhihu')}
           </>}
           {group === 'markdown' && <>
-            {fullEditor && <label className="zh-save-option">
-              <input type="checkbox" checked={includeExtras} onChange={(event) => setIncludeExtras(event.target.checked)} />
-              连图片一起打包（ZIP）
-            </label>}
-            {includeExtras ? action('zip', '打包下载', '打包 Markdown 和本地图片，保留动图。')
-              : action('plain', '下载 Markdown（.md）', '将本地图片嵌入 Markdown 文件。')}
+            {fullEditor && action('zip', '连图片一起打包（ZIP）', '打包 Markdown 和本地图片，保留动图。')}
             {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
             {fullEditor && action('editions', '一稿多版')}
           </>}
           {group === 'web' && <>
             {fullEditor && <label className="zh-save-option">
-              <input type="checkbox" checked={includeExtras} onChange={(event) => setIncludeExtras(event.target.checked)} />
+              <input type="checkbox" checked={interactiveHtml} onChange={(event) => setInteractiveHtml(event.target.checked)} />
               保留答题和函数图交互
             </label>}
-            {includeExtras ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
+            {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
           </>}
           {group === 'zhihu' && <>
             {action('zhihu-draft', '存到知乎草稿箱', '通过本机知乎助手存草稿。')}

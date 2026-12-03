@@ -24,20 +24,27 @@ try {
   await page.goto(pathToFileURL(editorFile).href)
   await page.locator('.ProseMirror').waitFor()
 
+  await page.getByTitle('保存', { exact: true }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '下载 Markdown（.md）', exact: true }).click()
+  assert.match((await download).suggestedFilename(), /\.md$/)
+
   assert.ok(readme.includes('保存 → 发到知乎 → 存到知乎草稿箱'), 'README 应给出知乎草稿箱的新入口。')
   await page.getByTitle('保存', { exact: true }).click()
   await page.locator('[data-save-group="zhihu"]').click()
   await page.getByRole('button', { name: /^存到知乎草稿箱/ }).waitFor()
   await page.getByRole('button', { name: /^导出知乎用 Markdown/ }).waitFor()
   await page.getByRole('button', { name: '返回保存与导出' }).click()
-  await page.locator('[data-save-group="markdown"]').click()
+  await page.getByRole('button', { name: 'Markdown 选项', exact: true }).click()
+  await page.locator('[data-format="zip"]').waitFor()
   await page.getByRole('button', { name: /^一稿多版/ }).waitFor()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 
   assert.ok(readme.includes('工具 → 动态壁纸与鼠标特效 → 背景'), 'README 应给出动态壁纸的新入口。')
   await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('button', { name: '时钟显示秒数', exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: '时钟显示秒数', exact: true }).count(), 0)
+  assert.match(await page.locator('.zh-statusbar__clock-digits').innerText(), /^\d{2}:\d{2}$/)
   await page.getByRole('button', { name: '动态壁纸与鼠标特效', exact: true }).click()
   await page.getByRole('button', { name: '背景', exact: true }).waitFor()
   await page.keyboard.press('Escape')
@@ -47,7 +54,7 @@ try {
   await page.getByRole('button', { name: '模板', exact: true }).click()
   await page.getByRole('button', { name: /^试卷与答案/ }).waitFor()
 
-  console.log('保存、动态壁纸、时钟设置和写作模板入口已从单文件验证。')
+  console.log('已验证单文件的保存、动态壁纸、分钟时钟和写作模板。')
 } finally {
   await browser.close()
 }

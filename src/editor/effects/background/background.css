@@ -232,12 +232,12 @@
   }
 
   [data-memory-lobby='on'] .zh-toolbar__group > :is(.zh-btn, .zh-tb-wrap),
-  [data-memory-lobby='on'] .zh-statusbar__inner > :is(span, .zh-switch) {
+  [data-memory-lobby='on'] .zh-statusbar__inner :is(.zh-statusbar__count, .zh-statusbar__clock, .zh-statusbar__save-state) {
     --lobby-chrome-shadow: 0 0 3px var(--lobby-chrome-halo), 0 0 6px var(--lobby-chrome-halo);
   }
 
   [data-memory-lobby='on'] .zh-toolbar__group :is(.zh-btn__label, .zh-glyph),
-  [data-memory-lobby='on'] .zh-statusbar__inner > :is(span, .zh-switch) {
+  [data-memory-lobby='on'] .zh-statusbar__inner :is(.zh-statusbar__count, .zh-statusbar__clock, .zh-statusbar__save-state) {
     text-shadow: var(--lobby-chrome-shadow);
   }
 

@@ -35,6 +35,7 @@ const context = await browser.newContext({
   permissions: ['clipboard-read', 'clipboard-write'],
 })
 const page = await context.newPage()
+await page.clock.install()
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e).slice(0, 140)))
 
@@ -48,6 +49,7 @@ await page.evaluate(
   ([start]) => {
     localStorage.setItem('md-editor-session-v1', JSON.stringify({ at: start }))
     localStorage.setItem('md-editor-usage-v1', JSON.stringify({ firstAt: start, totalMs: 3600 * 1000, sessions: 3 }))
+    localStorage.setItem('dadealbit-clock-seconds', 'yes')
   },
   [sessionStart],
 )
@@ -55,25 +57,23 @@ await page.reload({ waitUntil: 'load' })
 await page.waitForSelector('.ProseMirror', { timeout: 30000 })
 await page.waitForTimeout(600)
 
-/* ---------- 1. 左下角「用时」 ---------- */
-const bar = await page.evaluate(() =>
-  [...document.querySelectorAll('.zh-statusbar__count')].map((el) => (el.textContent || '').trim()),
-)
-check(
-  '状态栏（左下角）有「用时」这一项',
-  bar.some((t) => t.startsWith('用时：')),
-  bar.join(' | '),
-)
+/* ---------- 1. 点击字数查看「用时」 ---------- */
+const elapsed = page.locator('.zh-statusbar__elapsed')
+check('状态栏默认收起用时和文档详情', await elapsed.count() === 0)
+await page.getByTitle('查看文档详情').click()
+const elapsedText = await elapsed.innerText()
 check(
   '刚打开时「用时」是"不到 1 分钟"（本次会话从打开算起）',
-  bar.some((t) => /用时：不到 1 分钟/.test(t)),
-  bar.find((t) => t.startsWith('用时：')) ?? '',
+  /用时：不到 1 分钟/.test(elapsedText),
+  elapsedText,
 )
 check(
   '把"上次会话开始时间"设成 2.5 小时前 → 这次打开会把它结算进累计（1 小时 + 2.5 小时 = 3 小时 30 分）',
-  bar.some((t) => /用时：不到 1 分钟/.test(t)) && Math.round((sessionStart - (Date.now() - 2.5 * 3600 * 1000)) / 1000) <= 1,
+  /用时：不到 1 分钟/.test(elapsedText) && Math.round((sessionStart - (Date.now() - 2.5 * 3600 * 1000)) / 1000) <= 1,
   '（用时时长自己不会跳，累计在下面的反馈弹窗里核对）',
 )
+await page.keyboard.press('Escape')
+check('Esc 收起文档详情', await elapsed.count() === 0)
 
 /* ---------- 1b. 左下角「现在时间 + 日期」 ---------- */
 const readClock = () =>
@@ -81,20 +81,11 @@ const readClock = () =>
     const el = document.querySelector('.zh-statusbar__clock')
     return el ? (el.textContent || '').trim() : null
   })
-const defaultClock = await readClock()
+const initialClock = await readClock()
 check(
-  '状态栏默认显示时分',
-  typeof defaultClock === 'string' && /\d{2}:\d{2}$/.test(defaultClock) && !/\d{2}:\d{2}:\d{2}/.test(defaultClock),
-  String(defaultClock),
-)
-await page.getByTitle('更多', { exact: true }).click()
-await page.locator('[data-key="clock-seconds"]').click()
-const clock1 = await readClock()
-check('开启后显示秒数', typeof clock1 === 'string' && /\d{2}:\d{2}:\d{2}$/.test(clock1), String(clock1))
-check(
-  '状态栏里还有「今天的日期」（形如 9月23日 周三）',
-  typeof clock1 === 'string' && /\d{1,2}月\d{1,2}日 周[日一二三四五六]/.test(clock1),
-  String(clock1),
+  '存在旧版秒数设置时，状态栏仍只显示时分',
+  typeof initialClock === 'string' && / \d{2}:\d{2}$/.test(initialClock),
+  String(initialClock),
 )
 /* 日期要和本机对得上 */
 const dateOk = await page.evaluate(() => {
@@ -112,24 +103,6 @@ check(
   /\d{4} 年 \d{1,2} 月 \d{1,2} 日/.test(clockTitle),
   clockTitle,
 )
-
-/* 和系统时间对一下：允许跨分钟，所以差值 <= 2 分钟就算对 */
-const drift = (() => {
-  if (!clock1) return null
-  const m = /(\d{2}):(\d{2}):(\d{2})/.exec(clock1)
-  if (!m) return null
-  const [, h, mi, s] = m.map(Number)
-  const d = new Date()
-  const shown = h * 3600 + mi * 60 + s
-  const real = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()
-  return Math.abs(shown - real)
-})()
-check('时间显示的是本机真实时间（差值 ≤ 2 分钟）', drift !== null && drift <= 120, `差 ${drift} 秒`)
-
-/* 秒针：等一秒多，显示的秒数必须变（不然就是个死数字） */
-await page.waitForTimeout(1300)
-const clock2 = await readClock()
-check('时间是活的（每秒在走）', Boolean(clock1 && clock2 && clock1 !== clock2), `${clock1} → ${clock2}`)
 
 /* ---------- 2. 更多 → 使用反馈 ---------- */
 await page.locator('.zh-btn[title="更多"]').click()
@@ -416,6 +389,17 @@ if (!await undo.isVisible()) await page.getByTitle('编辑', { exact: true }).cl
 await undo.click()
 check('一次撤销整次批量替换，保留先前单次替换', await page.evaluate(() =>
   window.__EDITOR__.state.doc.firstChild.textContent === '经典力学；牛顿力学'))
+
+const previousMinute = await readClock()
+await page.clock.runFor(60_000)
+const currentMinute = await readClock()
+const localTime = await page.evaluate(() => {
+  const date = new Date()
+  return [date.getHours(), date.getMinutes()].map(value => String(value).padStart(2, '0')).join(':')
+})
+check('跨分钟后更新为当前时分',
+  currentMinute !== previousMinute && Boolean(currentMinute?.endsWith(` ${localTime}`)),
+  `${previousMinute} → ${currentMinute}`)
 check('全程没有 JS 报错', errors.length === 0, errors.slice(0, 2).join(' | '))
 
 await browser.close()

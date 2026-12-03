@@ -6,7 +6,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import Toolbar from './Toolbar'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
-import StatusBar from './StatusBar'
+import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
 import { desktopZhihuConnection } from './zhihuDesktop'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
@@ -205,9 +205,6 @@ export default function DadealbitEditor() {
 
   const [title, setTitle] = useState(bootDoc.title)
   const [savedAt, setSavedAt] = useState<number | null>(bootDoc.at || null)
-  const [clockSeconds, setClockSeconds] = useState(() => {
-    try { return localStorage.getItem('dadealbit-clock-seconds') === 'yes' } catch { return false }
-  })
   const [derivationCheck, setDerivationCheckEnabled] = useState(() => {
     try { return localStorage.getItem('dadealbit-derivation-check') !== 'off' } catch { return true }
   })
@@ -455,10 +452,6 @@ export default function DadealbitEditor() {
     fixNoteTimer.current = window.setTimeout(() => setFixNote(null), 9000)
   }, [])
   const draftBackup = useDraftBackup(docs.some((doc) => doc.title || (doc.md && doc.md !== DEMO_MD)), savedAt, flash)
-  const toggleClockSeconds = useCallback(() => setClockSeconds((seconds) => !seconds), [])
-  useEffect(() => {
-    try { localStorage.setItem('dadealbit-clock-seconds', clockSeconds ? 'yes' : 'no') } catch { /* 本次仍可切换。 */ }
-  }, [clockSeconds])
 
   const openPlot = useCallback((at?: number) => {
     const editor = editorRef.current
@@ -1277,11 +1270,11 @@ export default function DadealbitEditor() {
   const cloudDocument = docs.find((doc) => doc.id === currentId)
   const cloudBinding = cloudDocument?.cloudSync
   const currentCloudSave = cloudSaveStatus?.id === currentId ? cloudSaveStatus.value : undefined
-  const cloudStatus = currentCloudSave === 'saving' ? '正在同步…'
-    : currentCloudSave === 'failed' ? '同步失败 · 重试'
-      : !cloudBinding ? '云端文档'
+  const cloudState: CloudSaveState = currentCloudSave === 'saving' ? 'saving'
+    : currentCloudSave === 'failed' ? 'failed'
+      : !cloudBinding ? 'unlinked'
         : pendingDraftIds.has(currentId) || cloudBinding.localAt !== cloudDocument?.at
-          ? '有改动待同步' : '已同步到云端'
+          ? 'pending' : 'synced'
   useEffect(() => {
     if (!workspaceRoot) return
     let active = true
@@ -2116,8 +2109,8 @@ export default function DadealbitEditor() {
       openFeedback: () => setFeedbackOpen(true),
       openSearch: () => setSearchOpen(true),
       openShortcuts: () => setShortcutsOpen(true),
-      clockSeconds,
-      toggleClockSeconds,
+      markdownInput,
+      toggleMarkdownInput,
       derivationCheck,
       toggleDerivationCheck,
       pickImage: () => api.pickImage(),
@@ -2185,7 +2178,7 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, clockSeconds, toggleClockSeconds, derivationCheck, toggleDerivationCheck, exportMathDiag, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
   )
 
@@ -2442,16 +2435,14 @@ export default function DadealbitEditor() {
       </div>
 
       <StatusBar
-        clockSeconds={clockSeconds}
         onBackupReminder={draftBackup.reminder ? () => setDocsOpen(true) : undefined}
         wordCount={wordCount}
-        markdownInput={markdownInput}
         savedAt={savedAt}
         draftPending={pendingDraftIds.has(currentId)}
-        cloudStatus={cloudConfig ? cloudStatus : undefined}
+        cloudState={cloudConfig ? cloudState : undefined}
         cloudSyncedAt={cloudBinding?.syncedAt}
         onCloudStatus={cloudConfig ? () => {
-          setRetryCloudId(currentCloudSave === 'failed' || cloudStatus === '有改动待同步' ? currentId : undefined)
+          setRetryCloudId(cloudState === 'failed' || cloudState === 'pending' ? currentId : undefined)
           setCloudOpen(true)
         } : undefined}
         outlineOpen={outlineOpen}
@@ -2462,7 +2453,6 @@ export default function DadealbitEditor() {
           : pendingDraftIds.has(currentId) ? '原文件有待保存的改动'
           : diskStatus?.file !== localFile || diskStatus?.md !== storedMarkdown ? '正在核对原文件'
           : diskStatus?.saved ? '已保存到原文件' : '原文件有待保存的改动'}
-        onToggleMarkdownInput={toggleMarkdownInput}
         onExport={chooseSaveFormat}
       />
       {cloudConfig && editor && !reading && !mathOpen && <MobileMathBar editor={editor} onChoose={(latex, caret) => {

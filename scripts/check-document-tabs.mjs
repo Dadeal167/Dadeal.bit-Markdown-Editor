@@ -42,7 +42,9 @@ try {
   }, line)
 
   await page.goto(pathToFileURL(app).href)
+  await page.getByTitle('查看文档详情').click()
   await mode.getByText('浏览器草稿', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
   await choose(undefined, '题目', long('题目'))
   const first = await prepareView(35)
   await choose('导入为浏览器草稿', '解析', long('解析'))
@@ -114,7 +116,9 @@ try {
   }
   const linkedTabs = linked.getByRole('tablist', { name: '打开的文档' })
   await method('打开原文件（可写回）')
+  await linked.getByTitle('查看文档详情').click()
   await linkedMode.getByText('已关联原文件', { exact: true }).waitFor()
+  await linked.keyboard.press('Escape')
   await linked.locator('.zh-statusbar__file').getByText('已保存到原文件', { exact: true }).waitFor()
   const prose = linked.locator('.ProseMirror')
   await prose.press('Control+End')

@@ -248,15 +248,6 @@
   border-color: var(--zh-line);
 }
 
-/* 状态栏里的开关 */
-[data-theme='dark'] .zh-switch__track {
-  background: #3a3f47;
-}
-
-[data-theme='dark'] .zh-switch__knob {
-  background: #e6e8ea;
-}
-
 /* 滚动条（Chrome/Edge） */
 [data-theme='dark'] ::-webkit-scrollbar {
   width: 10px;

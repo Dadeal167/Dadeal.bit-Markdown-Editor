@@ -92,7 +92,7 @@ try {
   assert.match(master, /\\\|x\\\|/)
   await setSource(master)
   assert.equal(await blocks.count(), 3)
-  await page.getByText('草稿已自动保存', { exact: true }).waitFor()
+  await page.locator('.zh-statusbar__save-state').getByText('已保存到本机', { exact: true }).waitFor()
   await page.reload()
   await waitReady()
   assert.equal(await blocks.count(), 3)

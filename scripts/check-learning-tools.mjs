@@ -84,7 +84,11 @@ try {
   assert.equal(await curve.isVisible(), true)
   await page.emulateMedia({ media: 'screen' })
 
-  await more('板书讲课模式')
+  await page.getByTitle('更多', { exact: true }).click()
+  const toolSearch = page.getByRole('searchbox', { name: '搜索功能' })
+  assert.equal(await page.locator('[data-key="teaching-mode"]').count(), 0, '板书讲课应归入讲义与教学')
+  await toolSearch.fill('板书讲课模式')
+  await toolSearch.press('Enter')
   const teaching = page.getByRole('dialog', { name: '板书讲课模式' })
   await teaching.getByRole('heading', { name: '推导与图像' }).waitFor()
   assert.equal(await teaching.getByRole('slider').count(), 0)

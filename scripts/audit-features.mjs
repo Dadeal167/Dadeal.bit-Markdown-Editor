@@ -1,4 +1,4 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { chooseSaveFormat, getMarkdownInputState, toggleMarkdownInput } from './editor-test-ui.mjs'
 /**
  * 深挖体检：把"真人在用"时会踩到的边角case全过一遍，找出真实缺陷。
  * 前提：pnpm dev 已运行
@@ -213,8 +213,6 @@ const pasteMd = async (text) => {
   await page.waitForTimeout(600)
 }
 
-const mdInputState = () => page.locator('.zh-switch__state').innerText()
-
 // 开关开着：粘贴的 Markdown 应该被转成排版好的正文
 // 判据不能用"md 里有没有 ##"——标题序列化回 Markdown 本来就是 `## 标题`，要看 DOM
 await pasteMd('## 粘贴测试标题\n\n这是**加粗**文字')
@@ -237,9 +235,9 @@ record(
 )
 
 // 关掉开关：同样内容应原样进来
-await page.locator('.zh-switch').click()
+await toggleMarkdownInput(page)
 await page.waitForTimeout(800)
-record('开关已切到关闭', (await mdInputState()) === '关', await mdInputState())
+record('编辑 → Markdown 输入已切到关闭', !await getMarkdownInputState(page))
 await pasteMd('## 不该转换的标题')
 const h2AfterOff = await page.locator('.ProseMirror h2', { hasText: '不该转换的标题' }).count()
 const literalAfterOff = (await md()).includes('## 不该转换的标题')
@@ -248,7 +246,7 @@ record(
   h2AfterOff === 0 && literalAfterOff,
   `h2 数=${h2AfterOff}，原样保留=${literalAfterOff}`,
 )
-await page.locator('.zh-switch').click()
+await toggleMarkdownInput(page)
 await page.waitForTimeout(800)
 
 /* ---------- 10. 打印 / PDF 输出 ---------- */

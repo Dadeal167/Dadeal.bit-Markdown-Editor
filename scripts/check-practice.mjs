@@ -12,8 +12,9 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   const ready = () => page.waitForFunction(() => window.__EDITOR__?.isInitialized && window.__DOCSTORE__?.backend === 'indexeddb')
-  async function more(label) {
+  async function more(label, group) {
     await page.getByTitle('更多', { exact: true }).click()
+    if (group) await page.getByRole('button', { name: group, exact: true }).click()
     await page.getByRole('button', { name: label, exact: true }).click()
   }
   const popup = page.getByRole('dialog', { name: '练习与错题本' })
@@ -52,7 +53,7 @@ try {
   await page.locator('.zh-statement[data-kind="EXAMPLE"]').waitFor()
   const before = await page.evaluate(() => window.__EDITOR__.getJSON())
 
-  await more('练习与错题本')
+  await more('练习与错题本', '讲义与教学')
   await popup.getByText('二次函数', { exact: true }).waitFor()
   assert.equal(await popup.locator('math').count(), 1)
   assert.equal(await popup.getByText('专属解析：最小值为负一。').isVisible(), false)
@@ -78,7 +79,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__EDITOR__.getJSON()), before)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await ready()
-  await more('练习与错题本')
+  await more('练习与错题本', '讲义与教学')
   await popup.getByRole('button', { name: '错题本', exact: true }).click()
   await popup.getByText('暂时没有到期的错题。').waitFor()
   await popup.getByRole('button', { name: '查看全部错题' }).click()

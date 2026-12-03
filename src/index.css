@@ -2428,14 +2428,9 @@ textarea::placeholder {
 }
 
 .zh-statusbar__inner {
-  /* 比正文卡片宽一点：卡片 694px 是给**正文排版**定的版心，
-     而状态栏这一行要塞下「字数 / 用时 / 日期时间 / 开关 / 草稿 / 保存」六项。
-     实测六项一共需要约 727px（每项都不折行、不压缩的前提下），
-     沿用 694px 就会挤出界或被压窄（用户截图那个两行/重叠就是这么来的）。
-     这里按内容需要放宽；窄窗口由下面的 @media 逐级收起次要信息。 */
   max-width: 780px;
   margin: 0 auto;
-  height: 52px;
+  min-height: 52px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -2443,67 +2438,73 @@ textarea::placeholder {
   font-size: 13px;
   color: var(--zh-secondary);
 }
-.zh-statusbar__inner--online { max-width: 1080px; }
 
-/* 状态栏里每一项：**不许折行，也不许被压窄**。
- *
- * 两个坑叠在一起才会出现用户截图那个"两行"的样子：
- *   1. `white-space: normal`：中文可以在标点后换行 →「字数：4242」变成两行
- *   2. flex 默认 flex-shrink:1：给个 nowrap 之后盒子**还是会被压窄**，
- *      压到比内容还窄就会**溢出**，被后一个元素盖住
- *      （实测：日期时间盒子被压到 96px，内容要 133px，秒数直接被开关盖掉）
- * 所以两条都要：nowrap + flex:none。加起来也只占 655px，容器放得下 654px+，
- * 真遇到窄窗口由下面的 @media 收拾。
- */
 .zh-statusbar__inner > * {
   white-space: nowrap;
   flex: none;
 }
 
-/* 真放不下时，让"草稿/大纲"这种次要信息先省略，而不是撑高整条状态栏 */
-.zh-statusbar__draft {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+.zh-statusbar__details {
+  position: relative;
 }
 
-.zh-statusbar__mode { font-weight: 600; }
+.zh-statusbar__count,
+.zh-statusbar__cloud {
+  display: inline-block;
+  max-inline-size: 100%;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: .375rem;
+  padding: .25rem .5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.zh-statusbar__cloud { border-color: var(--zh-line); }
+
+.zh-statusbar__count:hover,
+.zh-statusbar__count[aria-expanded='true'],
+.zh-statusbar__cloud:hover {
+  background: var(--zh-hover);
+}
+
+.zh-statusbar__details-panel {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  display: grid;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  gap: 8px;
+  padding: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.zh-statusbar__details-panel > button { justify-self: start; }
+
+.zh-statusbar__save-state {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+}
 
 .zh-statusbar__spacer {
   flex: 1;
-  min-width: 8px;
-}
-
-/* 窄窗口：上面给每项都设了 flex:none（不许压窄），总宽放不下时就会横向溢出。
-   这里按"次要信息先让位"的顺序收：先收起草稿状态，再收起日期时间。 */
-@media (max-width: 900px) {
-  .zh-statusbar__inner {
-    gap: 12px;
-  }
-  .zh-statusbar__draft:not(.zh-statusbar__file, .zh-statusbar__draft--warn) {
-    display: none;
-  }
+  min-width: 0;
 }
 
 @media (max-width: 760px) {
-  .zh-statusbar__clock {
-    display: none;
+  .zh-statusbar__inner {
+    gap: 8px;
+    padding-inline: 12px;
   }
+  .zh-statusbar__clock-date { display: none; }
+  .zh-statusbar__clock { padding-inline-start: 0; border: 0; }
 }
 
-@media (max-width: 440px) {
-  [data-effect-ui] .zh-statusbar__inner { gap: 8px; padding-inline: 12px; }
-  [data-effect-ui] .zh-statusbar__count { display: none; }
-  [data-effect-ui] .zh-statusbar__spacer { min-width: 0; }
-  [data-effect-ui] .zh-statusbar__file { flex: 0 1 auto; }
-}
-
-/* 左下角「现在时间」（每秒走一格）。
-   用等宽数字 + 固定最小宽度：不然 1 和 8 宽度不同，秒针一跳整排就会左右抖。 */
 .zh-statusbar__clock {
-  min-width: 62px;
-  padding-left: 12px;
-  border-left: 1px solid var(--zh-line);
   color: var(--zh-secondary);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
@@ -2514,68 +2515,11 @@ textarea::placeholder {
   display: inline-block;
   min-inline-size: 5ch;
 }
-.zh-statusbar__clock-digits[data-seconds] { min-inline-size: 8ch; }
 
 /* 存储写满时的常驻提醒 */
 .zh-statusbar__draft--warn {
   color: #d93025;
   font-weight: 600;
-}
-
-/* Markdown 输入开关 */
-.zh-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: none;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--zh-secondary);
-  font-size: 13px;
-  font-family: inherit;
-}
-
-.zh-switch:hover {
-  color: var(--zh-text);
-}
-
-.zh-switch__track {
-  position: relative;
-  width: 30px;
-  height: 16px;
-  border-radius: 8px;
-  background: #d5d9dd;
-  transition: background 0.15s ease;
-  flex: 0 0 auto;
-}
-
-.zh-switch__knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fff;
-  transition: transform 0.15s ease;
-}
-
-.zh-switch--on .zh-switch__track {
-  background: var(--zh-blue);
-}
-
-.zh-switch--on .zh-switch__knob {
-  transform: translateX(14px);
-}
-
-.zh-switch__state {
-  color: var(--zh-blue);
-  font-size: 12px;
-}
-
-.zh-switch:not(.zh-switch--on) .zh-switch__state {
-  color: var(--zh-secondary);
 }
 
 .zh-pill {

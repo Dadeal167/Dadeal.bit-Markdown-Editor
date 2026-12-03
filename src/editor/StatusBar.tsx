@@ -1,11 +1,9 @@
 interface Props {
-  clockSeconds: boolean
   onBackupReminder?(): void
   wordCount: number
-  markdownInput: boolean
   savedAt: number | null
   draftPending?: boolean
-  cloudStatus?: string
+  cloudState?: CloudSaveState
   cloudSyncedAt?: number
   onCloudStatus?(): void
   outlineOpen: boolean
@@ -14,16 +12,24 @@ interface Props {
   localFileName?: string
   localFileStatus?: string
   fileModeReady?: boolean
-  onToggleMarkdownInput(): void
-  /** 点「保存 .md」：这是打开"选格式"菜单的入口（按钮文字不变） */
   onExport(format: SaveFormat): void
 }
 
 import SaveMenu from './publication/SaveMenu'
 import type { SaveFormat } from './publication/saveOptions'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { formatDuration, sessionStartedAt } from './usageTime'
 import { displayKey, shortcuts } from './shortcuts'
+import { useAnchoredMenu } from './useAnchoredMenu'
+
+export type CloudSaveState = 'unlinked' | 'pending' | 'saving' | 'failed' | 'synced'
+
+const cloudLabels: Record<Exclude<CloudSaveState, 'unlinked'>, string> = {
+  pending: '待同步',
+  saving: '正在同步…',
+  failed: '同步失败 · 重试',
+  synced: '已同步到云端',
+}
 
 function relTime(at: number): string {
   const s = Math.max(1, Math.floor((Date.now() - at) / 1000))
@@ -39,9 +45,9 @@ const pad2 = (n: number): string => String(n).padStart(2, '0')
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
-/** 现在的时刻，形如 `14:07:32`（本地时间） */
+/** 本地时间，形如 `14:07` */
 export function clockText(d: Date): string {
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 
 /**
@@ -59,7 +65,7 @@ export function fullDateText(d: Date): string {
   return `${d.getFullYear()} 年 ${d.getMonth() + 1} 月 ${d.getDate()} 日 ${WEEKDAYS[d.getDay()]}`
 }
 
-function StatusClock({ seconds }: { seconds: boolean }) {
+function StatusClock() {
   const [clock, setClock] = useState(() => new Date())
   useEffect(() => {
     let next: number | undefined
@@ -68,8 +74,8 @@ function StatusClock({ seconds }: { seconds: boolean }) {
       if (document.hidden) return
       const timestamp = Date.now()
       setClock(new Date(timestamp))
-      const interval = seconds ? 1000 : 60_000
-      next = window.setTimeout(sync, interval - (timestamp % interval))
+      const minute = 60_000
+      next = window.setTimeout(sync, minute - timestamp % minute)
     }
     sync()
     document.addEventListener('visibilitychange', sync)
@@ -79,23 +85,28 @@ function StatusClock({ seconds }: { seconds: boolean }) {
       document.removeEventListener('visibilitychange', sync)
       window.removeEventListener('focus', sync)
     }
-  }, [seconds])
+  }, [])
 
   return (
     <time className="zh-statusbar__clock" title={fullDateText(clock)} dateTime={clock.toISOString()}>
-      {dateText(clock)} <span className="zh-statusbar__clock-digits" data-seconds={seconds || undefined}>{seconds ? clockText(clock) : clockText(clock).slice(0, 5)}</span>
+      <span className="zh-statusbar__clock-date">{dateText(clock)} </span>
+      <span className="zh-statusbar__clock-digits">{clockText(clock)}</span>
     </time>
   )
 }
 
 export default function StatusBar(props: Props) {
-  const { wordCount, markdownInput, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
-    draftPending, cloudStatus, cloudSyncedAt, onCloudStatus, onToggleMarkdownInput, onExport } = props
-  /* 左下角「用时」：本次打开用了多久。15 秒刷一次就够（显示到分钟），
-     不用每秒重渲染 —— 对这个数字没意义。 */
+  const { wordCount, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
+    draftPending, cloudState, cloudSyncedAt, onCloudStatus, onExport } = props
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [offlineReady, setOfflineReady] = useState(false)
+  const detailsId = useId()
+  const detailsWrap = useRef<HTMLDivElement>(null)
+  const detailsPanel = useRef<HTMLDivElement>(null)
+  const detailsTrigger = useRef<HTMLButtonElement>(null)
   const onlineEditor = Boolean(onCloudStatus)
+  useAnchoredMenu(detailsOpen, detailsWrap, detailsPanel, 'up')
   useEffect(() => {
     if (!onlineEditor || !navigator.serviceWorker) return
     let active = true
@@ -103,66 +114,81 @@ export default function StatusBar(props: Props) {
     return () => { active = false }
   }, [onlineEditor])
   useEffect(() => {
+    if (!detailsOpen) return
     const t = window.setInterval(() => setNow(Date.now()), 15000)
-    return () => window.clearInterval(t)
-  }, [])
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !detailsWrap.current?.contains(event.target)) setDetailsOpen(false)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('pointerdown', dismiss)
+    }
+  }, [detailsOpen])
 
   const saveKey = __BUILD_MODE__ === 'effect' ? shortcuts.bindings().save : null
   const saveAction = saveKey ? `按 ${displayKey(saveKey)} ` : '保存时'
   const draftLocation = `草稿保存在当前浏览器。${saveAction}下载 Markdown 文件。`
+  const localState = saveFailed ? '本机保存失败'
+    : draftPending ? '正在保存到本机…'
+      : savedAt === null ? '浏览器草稿' : '已保存到本机'
+  let saveState = localState
+  if (!saveFailed && cloudState && cloudState !== 'unlinked' && (!draftPending || cloudState === 'failed')) {
+    saveState = cloudLabels[cloudState]
+    if (!draftPending && savedAt !== null && cloudState !== 'synced') saveState = `已存本机 · ${saveState}`
+  } else if (!saveFailed && !draftPending && localFileName && localFileStatus) {
+    saveState = localFileStatus
+  }
+  const saveWarning = saveFailed || cloudState === 'failed'
+  const cloudLabel = `${saveState}，打开云端文档`
 
   return (
     <div className="zh-statusbar">
       <div className={onlineEditor ? 'zh-statusbar__inner zh-statusbar__inner--online' : 'zh-statusbar__inner'}>
-        <span className="zh-statusbar__count">字数：{wordCount}</span>
-        <span className="zh-statusbar__count zh-statusbar__elapsed" title="当前会话时长">
-          用时：{formatDuration(Math.max(0, now - sessionStartedAt()))}
-        </span>
-        <StatusClock seconds={props.clockSeconds} />
-        {props.onBackupReminder && <button type="button" className="zh-btn-plain" onClick={props.onBackupReminder}
-          title="草稿已三天没有备份">备份提醒</button>}
-
-        <button
-          type="button"
-          className={`zh-switch${markdownInput ? ' zh-switch--on' : ''}`}
-          onClick={onToggleMarkdownInput}
-          role="switch"
-          aria-checked={markdownInput}
-          title={
-            markdownInput
-              ? 'Markdown 输入已启用。标题、列表和加粗语法会自动转换。'
-              : 'Markdown 输入已停用。输入内容保留为原始文本。'
-          }
-        >
-          <span className="zh-switch__track">
-            <span className="zh-switch__knob" />
-          </span>
-          Markdown 输入
-          <span className="zh-switch__state">{markdownInput ? '开' : '关'}</span>
-        </button>
-
-        {saveFailed ? (
-          <span className="zh-statusbar__draft zh-statusbar__local-save zh-statusbar__draft--warn" title="浏览器存储不可用。请将文档导出到本地。">
-            保存失败
-          </span>
-        ) : (
-          draftPending ? <span className="zh-statusbar__draft zh-statusbar__local-save" title={draftLocation} role="status">正在保存到本机…</span> :
-            savedAt !== null && <span className="zh-statusbar__draft zh-statusbar__local-save"
-              title={onlineEditor ? `${draftLocation}上次保存于${relTime(savedAt)}。` : relTime(savedAt)} role="status">{onlineEditor ? '已保存到本机' : '草稿已自动保存'}</span>
-        )}
-        {cloudStatus && <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
-          title={cloudSyncedAt ? '最近同步 · ' + new Date(cloudSyncedAt).toLocaleString() : undefined}>
-          {cloudStatus}{Boolean(cloudSyncedAt) && <span className="zh-statusbar__synced-at"> · {relTime(cloudSyncedAt!)}</span>}
-        </button>}
-        {offlineReady && <span className="zh-statusbar__draft zh-statusbar__offline">可离线写作</span>}
-        {__BUILD_MODE__ === 'effect' && (!onlineEditor || localFileName || (!draftPending && savedAt === null && !saveFailed)) && <span className="zh-statusbar__mode"
-          title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : draftLocation}>
-          {localFileName ? '已关联原文件' : fileModeReady ? '浏览器草稿' : '正在读取文件关联'}
-        </span>}
-        {localFileName && <span className="zh-statusbar__draft zh-statusbar__file" title={localFileName} role="status">{localFileStatus}</span>}
-        {outlineOpen && <span className="zh-statusbar__draft">大纲已展开</span>}
+        <div className="zh-statusbar__details" ref={detailsWrap} onBlur={(event) => {
+          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setDetailsOpen(false)
+        }} onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !detailsOpen) return
+          event.stopPropagation()
+          setDetailsOpen(false)
+          detailsTrigger.current?.focus()
+        }}>
+          <button type="button" ref={detailsTrigger} className="zh-statusbar__count"
+            title="查看文档详情" aria-expanded={detailsOpen} aria-controls={detailsOpen ? detailsId : undefined}
+            onClick={() => { setNow(Date.now()); setDetailsOpen(!detailsOpen) }}>
+            字数：{wordCount}
+          </button>
+          {detailsOpen && <div className="zh-menu zh-menu--up zh-statusbar__details-panel" ref={detailsPanel} id={detailsId}>
+            <span className="zh-statusbar__elapsed">用时：{formatDuration(Math.max(0, now - sessionStartedAt()))}</span>
+            <span className="zh-statusbar__mode" title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : draftLocation}>
+              {localFileName ? '已关联原文件' : fileModeReady ? '浏览器草稿' : '正在读取文件关联'}
+            </span>
+            {localFileName && <span title={localFileName}>{localFileName}</span>}
+            {localFileName && localFileStatus && localFileStatus !== saveState && <span>{localFileStatus}</span>}
+            {saveState !== localState && <span>{localState}</span>}
+            {saveFailed && <span>浏览器存储不可用，请导出文档。</span>}
+            {savedAt !== null && !draftPending && !saveFailed && <span>上次保存于 {relTime(savedAt)}</span>}
+            {cloudSyncedAt !== undefined && <span>最近同步于 {relTime(cloudSyncedAt)}</span>}
+            {onCloudStatus && <button type="button" className="zh-btn-plain" onClick={() => {
+              setDetailsOpen(false)
+              onCloudStatus()
+            }}>云端文档</button>}
+            {offlineReady && <span className="zh-statusbar__offline">可离线写作</span>}
+            {outlineOpen && <span>大纲已展开</span>}
+            {props.onBackupReminder && <button type="button" className="zh-btn-plain" onClick={() => {
+              setDetailsOpen(false)
+              props.onBackupReminder?.()
+            }}>草稿已三天没有备份</button>}
+          </div>}
+        </div>
+        <StatusClock />
+        <div className={`zh-statusbar__save-state${saveWarning ? ' zh-statusbar__draft--warn' : ''}`}>
+          {onCloudStatus ? <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
+            title={cloudLabel} aria-label={cloudLabel}><span role="status">{saveState}</span></button>
+            : <span role="status" className={localFileName ? 'zh-statusbar__file' : undefined}
+              title={saveFailed ? '浏览器存储不可用。请将文档导出到本地。' : localFileName || draftLocation}>{saveState}</span>}
+        </div>
         <span className="zh-statusbar__spacer" />
-        {/* 按钮文字保持「保存 .md」，点开可以选格式（Markdown / 知乎 / 通用版 / 网页 / PDF） */}
         <SaveMenu pill direction="up" label="保存 .md" localFileName={localFileName} onPick={onExport} />
       </div>
     </div>

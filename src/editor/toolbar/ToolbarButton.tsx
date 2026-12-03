@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconSearch } from '../icons'
 import { displayKey, shortcuts } from '../shortcuts'
 import { useAnchoredMenu } from '../useAnchoredMenu'
@@ -14,21 +14,37 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
   const menuId = useId()
   const [query, setQuery] = useState('')
   const [current, setCurrent] = useState(0)
+  const [submenuKey, setSubmenuKey] = useState<string>()
   const queryWords = query.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const matching = (open ? item.menu ?? [] : []).filter((entry) => {
+  const submenu = item.menu?.find((entry) => entry.key === submenuKey)
+  const entries = submenu?.menu ?? item.menu ?? []
+  const candidates = queryWords.length && !submenu
+    ? entries.flatMap((entry) => [entry, ...(entry.menu ?? [])])
+    : entries
+  const matching = (open ? candidates : []).filter((entry) => {
     const text = `${entry.label} ${entry.section ?? ''} ${entry.keywords ?? ''}`.normalize('NFKC').toLowerCase()
     return queryWords.every((word) => text.includes(word))
   })
   const sections = [...new Set(matching.map((entry) => entry.section ?? ''))].map((label) => ({
     label, items: matching.filter((entry) => (entry.section ?? '') === label),
   }))
-  const selected = matching[Math.min(current, matching.length - 1)]
+  const commands = sections.flatMap((section) => section.items)
+  const selected = commands[Math.min(current, commands.length - 1)]
   useAnchoredMenu(open, ref, menu)
 
+  const showSubmenu = useCallback((key?: string) => {
+    setSubmenuKey(key)
+    setQuery('')
+    setCurrent(0)
+  }, [])
+
   useLayoutEffect(() => {
-    if (!open) { setQuery(''); setCurrent(0) }
-    else if (item.searchable) search.current?.focus({ preventScroll: true })
-  }, [open, item.searchable])
+    if (!open) showSubmenu()
+    else if (item.searchable) {
+      if (menu.current) menu.current.scrollTop = 0
+      search.current?.focus({ preventScroll: true })
+    }
+  }, [open, item.searchable, showSubmenu, submenuKey])
 
   useEffect(() => {
     if (!open) return
@@ -38,6 +54,11 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.isComposing) return
       if (ref.current?.contains(document.activeElement)) {
+        if (submenuKey) {
+          e.preventDefault()
+          showSubmenu()
+          return
+        }
         if (item.searchable) afterClick()
         else splitButton.current?.focus({ preventScroll: true })
       }
@@ -49,9 +70,13 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('keydown', esc)
     }
-  }, [afterClick, item.searchable, onOpenChange, open])
+  }, [afterClick, item.searchable, onOpenChange, open, showSubmenu, submenuKey])
 
   const run = (command: ToolbarItem) => {
+    if (command !== item && command.menu) {
+      showSubmenu(command.key)
+      return
+    }
     onOpenChange(false)
     command.onClick?.()
     if (!item.splitLabel) afterClick()
@@ -84,27 +109,33 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
       </button>}
       {item.menu && open && (
         <div id={menuId} ref={menu} className={`zh-menu${item.searchable ? ' zh-menu--organized' : ''}`}>
+          {submenu && <div className="zh-menu__title">
+            <button type="button" className="zh-btn-plain" aria-label="返回工具"
+              onClick={() => showSubmenu()}>返回</button>
+            <span>{submenu.label}</span>
+          </div>}
           {item.searchable && <div className="zh-command-search">
             <IconSearch />
-            <input ref={search} type="search" aria-label="搜索功能" aria-description="方向键选择，Enter 执行，Esc 关闭"
-              placeholder="搜索功能，例如公式、分版、Word" value={query}
+            <input ref={search} type="search" aria-label="搜索功能"
+              aria-description={submenu ? '方向键选择，Enter 执行，Esc 返回工具' : '方向键选择，Enter 执行，Esc 关闭'}
+              placeholder={submenu ? `搜索${submenu.label}` : '搜索功能，例如公式、分版、Word'} value={query}
               onChange={(event) => { setQuery(event.target.value); setCurrent(0) }}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing || !selected) return
                 if (event.key === 'Enter') { event.preventDefault(); run(selected); return }
                 if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
                 event.preventDefault()
-                const next = (matching.indexOf(selected) + (event.key === 'ArrowUp' ? -1 : 1) + matching.length) % matching.length
+                const next = (commands.indexOf(selected) + (event.key === 'ArrowUp' ? -1 : 1) + commands.length) % commands.length
                 setCurrent(next)
-                menu.current?.querySelector(`[data-key="${matching[next].key}"]`)?.scrollIntoView({ block: 'nearest' })
+                menu.current?.querySelector(`[data-key="${commands[next].key}"]`)?.scrollIntoView({ block: 'nearest' })
               }} />
             {shortcuts.bindings().tools && <kbd>{displayKey(shortcuts.bindings().tools)}</kbd>}
           </div>}
           {item.searchable && !matching.length && <p className="zh-command-empty" role="status">没有匹配的功能。</p>}
-          <div className={item.searchable ? 'zh-command-groups' : undefined}>
+          <div className={item.searchable && !submenu ? 'zh-command-groups' : undefined}>
           {sections.map((section) => <div className="zh-menu__group" key={section.label} role="group"
             aria-label={section.label || undefined}>
-            {section.label && <div className="zh-menu__section">{section.label}</div>}
+            {section.label && section.label !== submenu?.label && <div className="zh-menu__section">{section.label}</div>}
             {section.items.map((m) => (
             <button
               key={m.key}
@@ -120,6 +151,7 @@ export default function ToolbarButton({ item, open, onOpenChange, afterClick }: 
               <span>{m.label}</span>
               {__BUILD_MODE__ === 'effect' && m.shortcut && shortcuts.bindings()[m.shortcut] &&
                 <kbd aria-hidden="true">{displayKey(shortcuts.bindings()[m.shortcut])}</kbd>}
+              {m.menu && <span className="zh-menu__check" aria-hidden="true">›</span>}
               {m.active && <span className="zh-menu__check">✓</span>}
             </button>
           ))}

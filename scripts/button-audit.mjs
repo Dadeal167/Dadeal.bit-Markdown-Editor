@@ -1,7 +1,7 @@
 /**
  * 工具栏全按钮体检：逐个点击并校验效果，输出每个按钮的真实结果
  */
-import { chooseSaveFormat, openZhihuDraft } from './editor-test-ui.mjs'
+import { chooseSaveFormat, getMarkdownInputState, openZhihuDraft, toggleMarkdownInput } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -303,15 +303,14 @@ await click('更多')
 await page.waitForTimeout(200)
 const moreTexts = (await page.locator('.zh-menu__item').allInnerTexts()).map((t) => t.trim())
 record(
-  '「更多」里没有 Markdown 输入开关了（底部状态栏那个开关才是入口）',
+  'Markdown 输入开关位于「编辑」菜单',
   !moreTexts.some((t) => t.includes('Markdown 输入')),
   moreTexts.map((t) => t.split('\n')[0]).join(' / '),
 )
 await page.keyboard.press('Escape')
-// 底部状态栏那个开关：点一下就能关（这个开关一直都在，所以菜单里那份是重复的）
-await page.locator('.zh-switch').click()
+await toggleMarkdownInput(page)
 await page.waitForTimeout(500)
-record('底部开关 → Markdown 输入关', (await page.locator('.zh-switch__state').innerText()) === '关')
+record('编辑 → Markdown 输入关', !await getMarkdownInputState(page))
 
 // 关掉 Markdown 输入后，格式按钮仍应正常工作（编辑器会重建，命令要打在新实例上）
 // 注意：重建后编辑器失焦，要先点回正文再输入
@@ -325,9 +324,9 @@ await page.keyboard.type('S')
 await page.waitForTimeout(300)
 record('关闭 Markdown 输入后加粗仍生效', stillEditable && (await md()).includes('**S**'), `可编辑=${stillEditable}`)
 
-await page.locator('.zh-switch').click()
+await toggleMarkdownInput(page)
 await page.waitForTimeout(500)
-record('Markdown 输入可再开回来', (await page.locator('.zh-switch__state').innerText()) === '开')
+record('Markdown 输入可再开回来', await getMarkdownInputState(page))
 
 await click('更多')
 record('更多 → 已移除覆盖当前文档的重置入口', await page.locator('[data-key="reset-doc"]').count() === 0)

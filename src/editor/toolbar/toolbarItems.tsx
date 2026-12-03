@@ -34,8 +34,8 @@ export interface ToolbarHandlers {
   openFeedback(): void
   /** 打开搜索框（工具栏「搜索」与 Ctrl+F 都走它） */
   openSearch(): void
-  clockSeconds: boolean
-  toggleClockSeconds(): void
+  markdownInput: boolean
+  toggleMarkdownInput(): void
   derivationCheck: boolean
   toggleDerivationCheck(): void
   pickImage(): void
@@ -180,6 +180,10 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ...section('编辑历史', undoActions),
       ...section('文字格式', textFormats),
       ...section('段落格式', paragraphFormats),
+      ...section('输入', [
+        { key: 'markdown-input', label: 'Markdown 输入', shortcut: 'markdownInput',
+          active: handlers.markdownInput, onClick: handlers.toggleMarkdownInput },
+      ]),
     ],
   }
   const typography: ToolbarItem[] = typographyMenu ? [{ key: 'typography', label: '字体', render: typographyMenu }] : []
@@ -192,6 +196,11 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         { key: 'toolbar-orb-reset', label: '重置悬浮球位置', onClick: () => { resetPosition(); revealOrb() } },
       ] : []),
   ]
+  const teachingTools = section('讲义与教学', [
+    ...(handlers.openTeachingMode ? [{ key: 'teaching-mode', label: '板书讲课模式', keywords: '演示 讲义 幻灯片 红笔 激光笔', onClick: handlers.openTeachingMode }] : []),
+    ...(handlers.openPracticeTools ? [{ key: 'practice-tools', label: '练习与错题本', keywords: '复习 错题 卡片', onClick: handlers.openPracticeTools }] : []),
+    ...(handlers.openVariantTools ? [{ key: 'variant-tools', label: '参数化出题', keywords: '变式 一题多变 试卷', onClick: handlers.openVariantTools }] : []),
+  ])
   const more: ToolbarItem = {
     key: 'more', label: __BUILD_MODE__ === 'effect' ? '工具' : '更多', title: '更多', icon: <IconMore />,
     searchable: __BUILD_MODE__ === 'effect',
@@ -201,9 +210,9 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         ...(handlers.openMarkdownSource ? [{ key: 'markdown-source', label: '编辑 Markdown 源码', keywords: '原文 校对 source', onClick: handlers.openMarkdownSource }] : []),
       ]),
       ...section('写作与学术', [
-        ...(handlers.openTeachingMode ? [{ key: 'teaching-mode', label: '板书讲课模式', keywords: '演示 讲义 幻灯片 红笔 激光笔', onClick: handlers.openTeachingMode }] : []),
-        ...(handlers.openPracticeTools ? [{ key: 'practice-tools', label: '练习与错题本', keywords: '复习 错题 卡片', onClick: handlers.openPracticeTools }] : []),
-        ...(handlers.openVariantTools ? [{ key: 'variant-tools', label: '参数化出题', keywords: '变式 一题多变 试卷', onClick: handlers.openVariantTools }] : []),
+        ...(__BUILD_MODE__ === 'effect' && teachingTools.length
+          ? [{ key: 'teaching-tools', label: '讲义与教学', menu: teachingTools }]
+          : teachingTools),
         ...(handlers.insertLectureBlock ? [
           { key: 'handout-plot', label: '插入交互函数图', keywords: '坐标 绘图 参数 滑块', onClick: () => handlers.insertLectureBlock?.('dadealbit-plot') },
           { key: 'handout-quiz', label: '插入讲义填空', keywords: '答题 练习 自动判断', onClick: () => handlers.insertLectureBlock?.('dadealbit-quiz') },
@@ -236,7 +245,6 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ...section('设置', [
         { key: 'derivation-check', label: '自动检查推导', keywords: '数学 等式 关闭 隐藏 提示', active: handlers.derivationCheck,
           onClick: handlers.toggleDerivationCheck },
-        { key: 'clock-seconds', label: '时钟显示秒数', active: handlers.clockSeconds, onClick: handlers.toggleClockSeconds },
         ...(__BUILD_MODE__ === 'effect' ? [
           ...(effectPanel && onOpenEffects ? [{ key: 'effects', label: '动态壁纸与鼠标特效', keywords: '背景 Wallpaper Engine 材质', onClick: onOpenEffects }] : []),
           ...theme.map((item) => ({ ...item, label: item.label + '主题' })),

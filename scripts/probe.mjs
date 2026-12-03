@@ -1,4 +1,4 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { chooseSaveFormat, getMarkdownInputState, toggleMarkdownInput } from './editor-test-ui.mjs'
 /**
  * 验证探针（TipTap 内核版）：用系统 Edge 无头跑一遍核心交互
  * 前提：pnpm dev 已在 127.0.0.1:5173 运行
@@ -358,31 +358,23 @@ try {
   record('视频嵌入（B 站 iframe）', iframeCount > 0, `iframe 数: ${iframeCount}`)
 
   // 10. Markdown 输入开关（替代了原来的整篇源码模式）
-  const switchState = () => page.locator('.zh-switch__state').innerText()
-  record('Markdown 输入默认开启', (await switchState()) === '开', await switchState())
+  record('Markdown 输入默认开启', await getMarkdownInputState(page))
 
   /* 切开关会**把编辑器实例整个换掉**（TipTap 的输入规则只能在建实例时设定）。
      所以每次切换后要等"新实例真的在位"，不能只等固定毫秒数 —— 否则后面 focus('end')
      打在已经销毁的旧实例上，字打进了虚空（在自用分支上实测偶发失败，就是这一步没等对）。 */
-  const editorId = () =>
-    page.evaluate(() => {
-      window.__PROBE_ED__ = (window.__PROBE_ED__ ?? 0) + 1
-      window.__PROBE_ED_OBJ__ = window.__EDITOR__
-      return { seq: window.__PROBE_ED__, destroyed: window.__EDITOR__?.isDestroyed ?? true }
-    })
-  const waitEditorRebuilt = async () => {
-    const before = await page.evaluate(() => window.__EDITOR__)
-    await page.waitForFunction(
-      (old) => {
+  const toggleAndWaitForEditor = async () => {
+    const before = await page.evaluateHandle(() => window.__EDITOR__)
+    try {
+      await toggleMarkdownInput(page)
+      await page.waitForFunction((old) => {
         const ed = window.__EDITOR__
-        return Boolean(ed) && ed !== old && !ed.isDestroyed
-      },
-      before,
-      { timeout: 8000 },
-    )
-    await page.waitForTimeout(300)
+        return ed && ed !== old && !ed.isDestroyed
+      }, before, { timeout: 8000 })
+    } finally {
+      await before.dispose()
+    }
   }
-  void editorId
 
   /** 把光标放到文末再打字（点一下正文，确保键盘事件落进编辑器而不是别处） */
   const typeAtEnd = async (text) => {
@@ -401,9 +393,8 @@ try {
   record('开启时输入 "# " 自动变标题', h1WithRule === 1, `找到 ${h1WithRule} 个 h1`)
 
   // 关掉开关：同样的输入应保持原样
-  await page.locator('.zh-switch').click()
-  await waitEditorRebuilt()
-  record('开关已关闭', (await switchState()) === '关', await switchState())
+  await toggleAndWaitForEditor()
+  record('开关已关闭', !await getMarkdownInputState(page))
   const keptContent = await getMd()
   record('重建编辑器后内容不丢', keptContent.includes('语法转换测试') && keptContent.includes('二级标题测试'))
 
@@ -419,9 +410,8 @@ try {
   await page.screenshot({ path: resolve(OUT, '03-markdown-input-off.png'), fullPage: true })
 
   // 再开回来
-  await page.locator('.zh-switch').click()
-  await waitEditorRebuilt()
-  record('可以再开回来', (await switchState()) === '开', await switchState())
+  await toggleAndWaitForEditor()
+  record('可以再开回来', await getMarkdownInputState(page))
 
   // 11. 大纲导航
   await page.getByRole('button', { name: '大纲' }).click()

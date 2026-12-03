@@ -58,21 +58,7 @@
 }
 .zh-cloud-conflict pre { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 
-.zh-statusbar__cloud {
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--zh-line);
-  border-radius: .375rem;
-  padding: .25rem .5rem;
-  font: inherit;
-  cursor: pointer;
-}
 .zh-mobile-math-bar { display: none; }
-.zh-statusbar__inner--online .zh-statusbar__draft.zh-statusbar__local-save { display: inline; }
-@media (max-width: 650px) {
-  .zh-statusbar__inner--online { min-height: 52px; height: auto; flex-wrap: wrap; gap: .25rem .5rem; padding-block: .25rem; }
-  .zh-statusbar__inner--online :is(.zh-statusbar__mode, .zh-statusbar__file, .zh-statusbar__elapsed, .zh-switch__state) { display: none; }
-}
 @media (pointer: coarse), (max-width: 600px) {
   .zh-mobile-math-bar {
     position: fixed;
