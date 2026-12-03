@@ -31,6 +31,7 @@ import VariantTools from './publication/VariantTools'
 import { interactivePublicationCss, projectInteractiveHandout } from './publication/interactiveHandout'
 import EditionModal, { EditionBlockPicker, type EditionRequest } from './publication/EditionModal'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
+import { loadWordExporter } from './publication/loadWordExporter'
 import { insertEditionBlock } from './tiptap/EditionBlock'
 import { readingModeKey } from './tiptap/ReadingMode'
 import { persistDerivationIgnores, setDerivationCheck } from './tiptap/DerivationCheck'
@@ -1814,9 +1815,11 @@ export default function DadealbitEditor() {
         const name = (title || '未命名文档') + '.docx'
         flash('正在生成 Word 文档…')
         try {
-          const { html, failed } = await exportDiagrams(actions.buildExportBody(ed, 'document', exportContentsTitle()), 'docx')
-          const { buildWordDocument } = await import('./publication/exportWord')
-          const result = await buildWordDocument(title, html, assetScope ? (src) => resolveProjectAsset(assetScope, src) : undefined, layout)
+          const source = actions.buildExportBody(ed, 'document', exportContentsTitle())
+          const word = await loadWordExporter()
+          if ('error' in word) { flash(word.error); return }
+          const { html, failed } = await exportDiagrams(source, 'docx')
+          const result = await word.buildWordDocument(title, html, assetScope ? (src) => resolveProjectAsset(assetScope, src) : undefined, layout)
           actions.downloadBlob(name, result.blob)
           const notices = [
             result.missingImages && `${result.missingImages} 张图片未能嵌入`,

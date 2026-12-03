@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify'
 import { buildExportBody, buildStandaloneHtml, downloadBlob, downloadText, getMarkdown, readFileAsDataUrl } from '../editorActions'
 import { editionBlockLabels, editionDocument, editionLabels, type Edition, type EditionBlockKind, type EditionFormat } from './editions'
 import { checkExport } from './exportPreflight'
+import { loadWordExporter } from './loadWordExporter'
 import { projectImportedImages } from '../localMarkdownFile'
 import { resolveProjectAsset, type AssetScope } from '../workspace/documentAssets'
 import { exportDiagrams } from '../mermaidDiagrams'
@@ -132,11 +133,12 @@ export default function EditionModal({ editor, request, publication, typography,
         const result = await exportZhihuMarkdown(editor, title, { doc, filename, onPhase: (text) => { if (text) onFeedback(text) } })
         onFeedback(result.text)
       } else {
-        const { buildWordDocument } = await import('./exportWord')
+        const word = await loadWordExporter()
+        if ('error' in word) { setError(word.error); return }
         const source = buildExportBody(editor, 'document', contentsTitle, doc)
         const { html, failed } = await exportDiagrams(source, 'docx')
         const scope = request.assets
-        const result = await buildWordDocument(title, html, scope ? (src) => resolveProjectAsset(scope, src) : undefined, publication)
+        const result = await word.buildWordDocument(title, html, scope ? (src) => resolveProjectAsset(scope, src) : undefined, publication)
         downloadBlob(filename + '.docx', result.blob)
         const notes = [result.missingImages && `${result.missingImages} 张图片未嵌入`,
           result.formulaWarnings && `${result.formulaWarnings} 个公式需核对`, failed && `${failed} 个图表保留源码`].filter(Boolean)

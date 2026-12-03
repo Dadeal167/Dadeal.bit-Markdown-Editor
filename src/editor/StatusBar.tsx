@@ -154,7 +154,7 @@ export default function StatusBar(props: Props) {
           title={cloudSyncedAt ? '最近同步 · ' + new Date(cloudSyncedAt).toLocaleString() : undefined}>
           {cloudStatus}{Boolean(cloudSyncedAt) && <span className="zh-statusbar__synced-at"> · {relTime(cloudSyncedAt!)}</span>}
         </button>}
-        {offlineReady && <span className="zh-statusbar__draft zh-statusbar__offline">可离线打开</span>}
+        {offlineReady && <span className="zh-statusbar__draft zh-statusbar__offline">可离线写作</span>}
         {__BUILD_MODE__ === 'effect' && (!onlineEditor || localFileName || (!draftPending && savedAt === null && !saveFailed)) && <span className="zh-statusbar__mode"
           title={localFileName ? `${saveAction}写回原文件「${localFileName}」` : draftLocation}>
           {localFileName ? '已关联原文件' : fileModeReady ? '浏览器草稿' : '正在读取文件关联'}
