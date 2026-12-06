@@ -22,7 +22,7 @@
 - 文档自动保存在本机浏览器里，关掉再打开还在
 - 需要发知乎时，可以导出知乎能读的 `.md`，或由本机助手直接写进草稿箱
 
-默认构建包含动态壁纸、鼠标特效、本地工作区、学术写作和 Word / PDF 出版。单文件版可以在构建时启用 Spine 壁纸。见[快速开始](#快速开始)。
+默认构建包含鼠标特效、本地工作区、学术写作和 Word / PDF 出版。见[快速开始](#快速开始)。
 
 ## 功能
 
@@ -121,35 +121,6 @@
 - 属于**非官方能力**（驱动网页操作，不是官方 API），知乎改版后可能需要更新助手
 - 可选图床：在「知乎」面板里填一次 GitHub 令牌，导出 `.md` 时本机图片就会自动换成公开网址
 
-### 动态壁纸
-
-在「工具 → 动态壁纸与鼠标特效 → 背景」里开启。正文变成一张浮在壁纸上的面板，壁纸可以是静态图、视频、Live2D 或 Wallpaper Engine 项目。启用 Spine 的构建也支持 Spine 壁纸。
-
-**背景来源**
-
-| 来源 | 说明 |
-|---|---|
-| 内置壁纸（需启用 Spine） | 本地源码提供 `CH0294 海边壁纸` 素材时，构建会打包骨骼、图集和贴图 |
-| 图片 / 视频 | png / jpg / webp / gif / avif / bmp；mp4 / webm / mov / m4v / ogv，视频可配 `wallpaper-time.json` 做分时播放 |
-| Wallpaper Engine 项目 | 选含 `project.json` 的壁纸目录：`scene.pkg` 可在浏览器内离线渲染，也支持网页项目、视频、多分辨率 Spine；渲染不了时可退回项目预览图 |
-| Spine 4.2 | 自选 `.skel` + `.atlas` + 全部贴图；同一项目有多个分辨率时给按钮切换 |
-| 共享窗口 | 先在 Wallpaper Engine 里播放，再共享那个窗口或屏幕（网页版） |
-| 使用记录 | 用过的背景自动入档，随时点回来 |
-
-**播放与互动**：播放 / 暂停动画；「编辑时暂停」在正文或标题获得焦点时停住，离开后恢复；带流星素材的场景可开关流星；兼容的 Spine 角色支持**摸头**（点击或拖动头部区域）和**视线追踪**（指针移动带动眼神）；Wallpaper Engine 项目自带的时段、颜色等选项会挂进面板。
-
-**材质与构图**：正文面板可选**毛玻璃 / 磨砂 / 实色**，调面板不透明度（0–100%）与背景模糊（0–32 px）；正文框可左右移动、调距顶部距离，背景可选填满窗口或完整显示；Spine 另有缩放和左右 / 上下位置。每套壁纸单独保存自己的构图，随时「恢复默认构图」。
-
-**使用记录与场景预设**：每条记录可写备注（1000 字）、搜索、删除（删除会清掉该条记录及浏览器缓存，本机原文件不受影响）；「写作场景预设」把当前壁纸 + 材质 + 不透明度 + 构图存成一个具名场景，可手动应用，也可**绑定到某篇文档**——打开那篇文档就自动套用。
-
-**Windows 原生模式**：双击 `启动器\Wallpaper Engine 原生模式.bat`，在「工具 → 动态壁纸与鼠标特效 → 背景」里选「选择 Wallpaper Engine 原生壁纸」，编辑器会让 Wallpaper Engine 在专用窗口里播放，再用窗口捕获把实时画面当背景（比共享窗口更稳，也不占你的桌面）。桌面模式使用独立的文档库和设置，可通过 Markdown 文件导入已有文档；关闭原生背景会释放专用播放窗口。
-
-![未花（泳装）的 Spine 动态背景（《蔚蓝档案》官方游戏素材）](docs/screenshots/wallpaper-mika-swimsuit.png)
-
-![未花的 Spine 动态背景（《蔚蓝档案》官方游戏素材）](docs/screenshots/wallpaper-mika.png)
-
-> 兼容性说明：不同 Wallpaper Engine 场景的着色器、资源和脚本支持程度有差异，不保证与原生播放完全一致；系统音频感应未接入。Live2D 需要本地资源完整、使用普通脚本入口的网页项目，依赖外部网站或 ES 模块的项目可改用预览图或窗口共享。Spine 运行库遵循其单独许可（见[许可](#许可)），壁纸与游戏素材由使用者自行提供。
-
 ### 鼠标与指针
 
 「特效 → 鼠标」里调，全部设置存在本机、刷新后保持。
@@ -213,8 +184,6 @@ pnpm build         # 生成离线单文件 HTML
 
 构建完直接双击根目录的 `Dadealbit Markdown 编辑器.html`。`dist/index.html` 是同一份内容。
 
-运行 `pnpm build:spine` 可生成启用 Spine 壁纸的单文件版。两条命令写入同样的路径。要保留两份 HTML，在切换构建方式前先复制根目录的文件。Spine 运行库遵循单独的[许可](#许可)。
-
 其他常用命令：
 
 ```bash
@@ -227,17 +196,14 @@ pnpm build:online  # 在线部署产物 → dist/online/
 
 > 开发服务器是临时进程，窗口一关就打不开了；`file://` 打开的和 `http://127.0.0.1:5173` 打开的**笔记互相看不见**（浏览器按来源隔离存储），要搬内容就用「保存 .md」→ 另一边「打开」。
 
-### Windows 桌面 / 原生壁纸
+### Windows 启动器
 
 ```text
 启动器\
   开发模式.bat              # 起开发服务器
   重新构建.bat              # 重新打包
   启动知乎助手.bat          # 前台起助手（留窗口，方便看原因）
-  Wallpaper Engine 原生模式.bat
 ```
-
-原生模式首次运行会在 `desktop\` 下安装 Electron（需要 Node 22.12+，第一次要下载运行时）。之后双击该 `.bat` 即可用一个独立窗口打开编辑器。从「工具 → 动态壁纸与鼠标特效 → 背景」选择 Wallpaper Engine 原生壁纸时，编辑器会让 Wallpaper Engine 在专用窗口里播放并捕获画面。
 
 ## 快捷键
 
@@ -295,7 +261,6 @@ HTML 本身在 Mac、Linux 和手机浏览器都能打开，但只针对 Windows
 - [KaTeX](https://katex.org) 渲染公式；`markdown-it` 负责 Markdown 解析
 - 大量自研 TipTap 扩展：公式节点、图片节点、表格序列化、公式编号、题注引用、章节、脚注、数学结构块、Wiki 链接、分版块
 - [Mermaid](https://mermaid.js.org) 画图、[citation-js](https://citation.js.org) 解析 BibTeX、[docx](https://docx.js.org) 生成 Word、[fflate](https://github.com/101arrowz/fflate) 打 zip
-- 动态壁纸：[webwallgl](https://www.npmjs.com/package/webwallgl)（Wallpaper Engine 场景）、[Spine WebGL](https://esotericsoftware.com/spine-runtimes) 4.2
 - 知乎助手：Node HTTP 服务 + [playwright-core](https://playwright.dev) 驱动本机 Edge
 - Vite 打包；交付时把所有资源内联成**单个 HTML**（`file://` 下浏览器会拦截外部 module 脚本和样式表，所以必须内联）
 
@@ -308,7 +273,7 @@ pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 
 这个项目比较看重的两点：
 
-1. **改动都要有验证**——仓库里有几十套自动化验证、上千条断言，从核心交互、逐按钮点击、386 个符号逐个渲染，到"关掉浏览器再打开数据还在"、动态壁纸渲染与鼠标特效的像素采样。
+1. **改动都要有验证**——仓库里有几十套自动化验证、上千条断言，从核心交互、逐按钮点击、386 个符号逐个渲染，到"关掉浏览器再打开数据还在"、鼠标特效的像素采样。
 2. **单一交付物**——所有功能最终都收进那一个 HTML 文件里，不引入运行时依赖，也不要求用户装任何东西。
 
 常用套件（完整清单见 `package.json` 的 scripts）：
@@ -319,8 +284,7 @@ pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 | `pnpm audit:buttons` / `audit:features` / `audit:docs` | 逐按钮 / 真人会踩的边角 / 多文档 |
 | `pnpm audit:effect` | 鼠标特效（真采样画布像素、换色、关闭后不绘制、打印隐藏、尖端与点击点对齐） |
 | `pnpm audit:theme` / `audit:typography` / `audit:shortcuts` / `audit:persistence` | 主题 / 排版 / 快捷键 / 持久化 |
-| `pnpm check:effects` | 分版与阅读模式、工具栏与悬浮球、本地工作区与出版、壁纸历史与写作预设 |
-| `pnpm check:wallpaper-scene` / `check:wallpaper-web` / `check:wallpaper-library` | 场景壁纸渲染、Live2D 网页壁纸、Wallpaper Engine 项目兼容性 |
+| `pnpm check:effects` | 分版与阅读模式、工具栏与悬浮球、本地工作区与出版 |
 | `pnpm check:zhihu-export` / `check:zhihu-images` / `check:assistant-inject` | 知乎导出与助手写入手法 |
 | `pnpm check:indexeddb` | 浏览器存储 |
 | `pnpm check:offline` | 单文件构建后核对两份 HTML，并检查离线打开、编辑和导出 |
@@ -328,8 +292,6 @@ pnpm check:all --no-build --only=check:paste   # 只跑指定的那一套
 | `pnpm mutation:latex-repair` / `mutation:math-markdown` | 公式修复与 Markdown 公式解析的变异测试 |
 
 `pnpm check:no-secrets` 还会检查 Windows 桌面上的交付文件夹，运行时需要有 `Dadealbit Markdown编辑器` 和 `自用` 两个目录。
-
-壁纸兼容性可用 `pnpm check:wallpaper-library "<创意工坊 431960 目录>"` 批量看；Windows 原生播放用 `node scripts/check-native-wallpaper.mjs "<项目目录下的 project.json>"`。
 
 ## 目录结构
 
@@ -346,21 +308,16 @@ src/
     math/                 386 个符号、公式修复、公式索引、文档宏
     tiptap/               Markdown ⇄ 公式、图片、表格、章节、题注、脚注等扩展
     effects/
-      background/         背景来源、播放、材质、构图、使用记录与场景预设
-        media/            图片、视频、窗口画面
-        spine/            Spine 素材、动画与人物互动
-        wallpaper/        Wallpaper Engine 项目、场景与分时播放
       pointer/            指针与点击效果设置
       mouseSpark.ts       鼠标特效算法（第三方，原样搬运）
     MathModal.tsx         公式编辑器（分类符号面板 + TeX 输入 + 实时预览）
-desktop/                  Windows 桌面窗口与 Wallpaper Engine 命令接口
+desktop/                  Windows 桌面窗口
 scripts/                  构建、打包、自动化验证、知乎助手
   zhihu-assistant.mjs     本机助手（存草稿箱 / 传图床）
   make-assistant-bundle.mjs  生成 Windows 知乎助手 ZIP
   make-launcher.mjs       生成启动器与便携 Node
 docs/                     截图、开发文档
   screenshots/            README 用图
-examples/                 示例配置（壁纸分时）
 ```
 
 ## 已知限制
@@ -370,8 +327,7 @@ examples/                 示例配置（壁纸分时）
 - 文档存在浏览器的 IndexedDB 里，额度按磁盘剩余空间算；老数据会自动从 localStorage 迁过来，迁移后那份继续当冷备份。真正写不进去的情况只有隐私模式 / 浏览器被设成不保存数据 / 磁盘满
 - 导出 `.md` 这条路依赖图床：图片要能变成**公开网址**知乎才抓得到；极小的图（几百字节）知乎的抓图服务会判「上传失败」。用「存到草稿箱」则没有这两个问题
 - **公式跨行、`$` 配对异常的文件不会自动跨行配对**：导入时用占位符先保护 `$…$`，配不成对的 `$` 会留在正文里（看得见），不会静默吞掉后面的内容。自动跨行配对存在误配正文 `$` 的风险（例如把「原价 $100，现价 $60」吞成一个公式），故不实现
-- **动态壁纸**：Wallpaper Engine 场景的兼容性取决于具体壁纸（着色器、脚本、资源），不保证与原生一致；系统音频感应未接入；Live2D 只支持本地资源完整、普通脚本入口的项目
-- **桌面 / 原生壁纸模式**仅 Windows，首次运行需要 Node.js 22.12+ 下载 Electron 运行时
+- **桌面模式**仅 Windows，首次运行需要 Node.js 22.12+ 下载 Electron 运行时
 - 界面只针对 Windows + Edge 做过完整验证，Mac / Linux / 手机浏览器能打开但没有针对性适配
 
 ## 许可
