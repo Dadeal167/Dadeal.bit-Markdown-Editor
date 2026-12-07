@@ -9,7 +9,7 @@ import { loadWordExporter } from './loadWordExporter'
 import { projectImportedImages } from '../localMarkdownFile'
 import { resolveProjectAsset, type AssetScope } from '../workspace/documentAssets'
 import { exportDiagrams } from '../mermaidDiagrams'
-import { printPublicationCss, type PublicationLayout } from './publicationLayout'
+import { printWithPublicationLayout, type PublicationLayout } from './publicationLayout'
 import { exportZhihuMarkdown } from '../saveFormats'
 import { useEscapeClose } from '../useEscapeClose'
 import type { Typography } from '../typography'
@@ -28,7 +28,7 @@ export function EditionBlockPicker({ onPick, onClose }: { onPick(kind: EditionBl
   </div>
 }
 
-export interface EditionRequest { doc: PMNode; title: string; format?: EditionFormat; contents: boolean; assets?: AssetScope }
+export interface EditionRequest { doc: PMNode; title: string; format?: EditionFormat; contents: boolean; assets?: AssetScope; layout: PublicationLayout }
 
 async function preparePreview(html: string, scope?: AssetScope) {
   const template = document.createElement('template')
@@ -56,10 +56,7 @@ async function printEdition(title: string, filename: string, body: string, publi
   const content = document.createElement('div')
   content.className = 'zh-prose'
   content.innerHTML = body
-  const style = document.createElement('style')
-  style.media = 'print'
-  style.textContent = printPublicationCss(publication, title)
-  section.append(style, heading, content)
+  section.append(heading, content)
   const previousTitle = document.title
   document.body.append(section)
   try {
@@ -69,7 +66,7 @@ async function printEdition(title: string, filename: string, body: string, publi
     ])
     document.title = filename
     document.body.dataset.editionPrinting = 'true'
-    window.print()
+    printWithPublicationLayout(publication, title)
   } finally {
     delete document.body.dataset.editionPrinting
     document.title = previousTitle
@@ -84,8 +81,8 @@ const editionDescriptions = {
 }
 const formatLabels = { docx: 'Word（.docx）', pdf: 'PDF', plain: 'Markdown（.md）', zhihu: '知乎 Markdown（.md）' }
 
-export default function EditionModal({ editor, request, publication, typography, onClose, onFeedback }: {
-  editor: Editor; request: EditionRequest; publication: PublicationLayout; typography: Typography
+export default function EditionModal({ editor, request, typography, onClose, onFeedback }: {
+  editor: Editor; request: EditionRequest; typography: Typography
   onClose(): void; onFeedback(text: string, effect?: 'export'): void
 }) {
   const initialFormat = request.format ?? 'docx'
@@ -125,7 +122,7 @@ export default function EditionModal({ editor, request, publication, typography,
     setBusy(true)
     setError('')
     try {
-      if (format === 'pdf') await printEdition(title, filename, ready.body, publication)
+      if (format === 'pdf') await printEdition(title, filename, ready.body, request.layout)
       else if (format === 'plain') {
         downloadText(filename + '.md', projectImportedImages(getMarkdown(editor, doc), false), 'text/markdown;charset=utf-8')
         onFeedback(`已导出「${filename}.md」。`, 'export')
@@ -138,7 +135,7 @@ export default function EditionModal({ editor, request, publication, typography,
         const source = buildExportBody(editor, 'document', contentsTitle, doc)
         const { html, failed } = await exportDiagrams(source, 'docx')
         const scope = request.assets
-        const result = await word.buildWordDocument(title, html, scope ? (src) => resolveProjectAsset(scope, src) : undefined, publication)
+        const result = await word.buildWordDocument(title, html, scope ? (src) => resolveProjectAsset(scope, src) : undefined, request.layout)
         downloadBlob(filename + '.docx', result.blob)
         const notes = [result.missingImages && `${result.missingImages} 张图片未嵌入`,
           result.formulaWarnings && `${result.formulaWarnings} 个公式需核对`, failed && `${failed} 个图表保留源码`].filter(Boolean)

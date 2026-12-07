@@ -13,6 +13,11 @@ const INSERT_ACTIONS = [
   { icon: 'file', label: '链接', command: 'openLink', Icon: IconLink },
 ] as const
 
+function renderInsertIcon(key: string) {
+  const action = INSERT_ACTIONS.find(({ icon }) => icon === key)
+  return action ? <action.Icon /> : null
+}
+
 type InsertHandlers = Pick<ToolbarHandlers, (typeof INSERT_ACTIONS)[number]['command']>
 type Props = { handlers: InsertHandlers; theme: Theme; focusEditor(): void }
 
@@ -162,7 +167,7 @@ function InsertDock({ handlers, theme, focusEditor }: Props) {
     <div ref={dock} className="zh-mobile-insert" data-tone={tone} data-mode={animated ? 'liquid' : 'static'}
       onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault() }}
       onClick={runInsertAction} onKeyDown={navigate}>
-      {animated ? <LiquidStack tone={tone} open={open} onOpenChange={setOpen} /> : <>
+      {animated ? <LiquidStack tone={tone} open={open} onOpenChange={setOpen} renderActionIcon={renderInsertIcon} /> : <>
         {open && <div className="zh-mobile-insert__static-menu" role="menu" aria-label="快捷插入">
           {INSERT_ACTIONS.map(({ icon, label, Icon }) => (
             <button key={icon} type="button" role="menuitem" data-icon={icon}>

@@ -4,11 +4,12 @@ import './plotDialog.css'
 
 interface Props {
   initialState: string | null
+  expression?: string
   onApply(plot: SavedPlot): string | undefined
   onClose(): void
 }
 
-export default function PlotDialog({ initialState, onApply, onClose }: Props) {
+export default function PlotDialog({ initialState, expression, onApply, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [error, setError] = useState('')
@@ -28,7 +29,7 @@ export default function PlotDialog({ initialState, onApply, onClose }: Props) {
         ready = true
         window.clearTimeout(timer)
         setError('')
-        frame.current?.contentWindow?.postMessage({ type: 'dadealbit:plot:init', state: initialState }, location.origin)
+        frame.current?.contentWindow?.postMessage({ type: 'dadealbit:plot:init', state: initialState, expression }, location.origin)
       } else if (ready && message.type === 'dadealbit:plot:save') {
         const issue = isSavedPlot(message) ? onApply(message) : '无法读取这张图的作图数据。请重试。'
         if (issue) setError(issue)
@@ -43,7 +44,7 @@ export default function PlotDialog({ initialState, onApply, onClose }: Props) {
       window.removeEventListener('message', receive)
       modal?.close()
     }
-  }, [initialState, onApply, onClose])
+  }, [initialState, expression, onApply, onClose])
 
   return (
     <dialog ref={dialog} className="zh-modal zh-plot-dialog" aria-labelledby="zh-plot-title"

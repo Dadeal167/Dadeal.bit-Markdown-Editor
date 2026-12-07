@@ -56,3 +56,19 @@ export function printPublicationCss(layout: PublicationLayout, title: string) {
   }
   ${layout.chapterBreaks ? '.zh-prose > :is(h1,h2) ~ :is(h1,h2) { break-before: page; }' : ''}`
 }
+
+export function printWithPublicationLayout(layout: PublicationLayout, title: string) {
+  const preference = document.querySelector<HTMLStyleElement>('[data-publication-print-layout]')
+  const previousMedia = preference?.media
+  const style = document.createElement('style')
+  style.media = 'print'
+  style.textContent = printPublicationCss(layout, title)
+  if (preference) preference.media = 'not all'
+  document.head.append(style)
+  try {
+    window.print()
+  } finally {
+    style.remove()
+    if (preference && previousMedia !== undefined) preference.media = previousMedia
+  }
+}

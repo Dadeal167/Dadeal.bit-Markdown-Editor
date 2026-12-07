@@ -956,6 +956,45 @@ body {
   background: var(--zh-blue-soft);
 }
 
+.zh-docmenu__search {
+  display: block;
+  padding: 6px 8px 2px;
+}
+
+.zh-docmenu__search input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zh-text);
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.zh-docmenu__pin {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zh-secondary);
+  min-height: 32px;
+  padding-inline: 5px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zh-docmenu__pin:hover,
+.zh-docmenu__pin[aria-pressed='true'] {
+  background: var(--zh-blue-soft);
+  color: var(--zh-blue);
+}
+
+.zh-docmenu__item .zh-docmenu__title {
+  max-width: min(100%, 220px);
+}
+
 .zh-docmenu__open {
   flex: 1;
   min-width: 0;
@@ -2558,6 +2597,29 @@ textarea::placeholder {
   color: #1f7a33;
 }
 
+.zh-export-resume {
+  position: fixed;
+  inset-inline-end: 16px;
+  inset-block-end: calc(64px + env(safe-area-inset-bottom));
+  z-index: 18;
+  width: max-content;
+  margin: 0;
+  background: var(--zh-card);
+  border-color: var(--zh-line);
+  color: var(--zh-text);
+}
+
+@media (max-width: 600px) {
+  .zh-export-resume {
+    inset-inline-start: 12px;
+    inset-inline-end: auto;
+  }
+}
+
+@media print {
+  .zh-export-resume { display: none; }
+}
+
 .zh-fixbar__text {
   flex: 1 1 320px;
 }
@@ -3482,6 +3544,38 @@ textarea::placeholder {
   border-top: 1px solid var(--zh-line);
 }
 
+.zh-mathfooter__plot { margin-inline-end: auto; }
+
+.zh-formula-library {
+  flex: none;
+  max-height: 128px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--zh-line);
+  font-size: 12px;
+  color: var(--zh-secondary);
+}
+
+.zh-formula-library__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.zh-formula-library__formula {
+  max-width: min(100%, 240px);
+  min-width: 0;
+}
+
+.zh-formula-library__formula code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .zh-btn-cancel {
   width: 80px;
   justify-content: center;
@@ -3489,6 +3583,25 @@ textarea::placeholder {
 
 .zh-btn-confirm {
   width: 100px;
+}
+
+@media (max-width: 600px) {
+  .zh-mathoptions,
+  .zh-mathoptions .zh-optbar,
+  .zh-mathfooter {
+    flex-wrap: wrap;
+  }
+
+  .zh-mathsource,
+  .zh-mathpane--preview .zh-formula__preview {
+    min-height: 0;
+  }
+
+  .zh-mathfooter .zh-btn-cancel,
+  .zh-mathfooter .zh-btn-confirm {
+    width: auto;
+    min-width: 56px;
+  }
 }
 
 /* ============ 表格弹窗 ============ */

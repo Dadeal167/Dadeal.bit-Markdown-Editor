@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { FILL, ICONS, Spring, VERT, play, useOpen } from "./shared";
 import type { LiquidProps, Tone } from "./shared";
 import styles from "./liquid-plus.module.css";
@@ -62,7 +63,8 @@ void main() {
  * button, the next out of that one, and so on up, each held to the one below by a neck of the same liquid. Closed, the
  * top one is drawn back in first and each is swallowed by the one below.
  */
-export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp, onOpenChange }: LiquidProps) {
+export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp, onOpenChange, renderActionIcon }:
+  LiquidProps & { renderActionIcon?: (key: string) => ReactNode }) {
   const [open, setOpen, controlled] = useOpen(defaultOpen, openProp, onOpenChange);
   const [hover, setHover] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
@@ -71,8 +73,18 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
   const mark = useRef<HTMLSpanElement>(null);
   const press = useRef<HTMLButtonElement>(null);
   const state = useRef({ open, hover, down: false });
-  // The animation loop reads the latest state from here.
-  useLayoutEffect(() => { state.current.open = open; state.current.hover = hover; }, [open, hover]);
+  const wake = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => {
+    state.current.open = open;
+    state.current.hover = hover;
+    wake.current?.();
+  }, [open, hover]);
+
+  const setDown = (down: boolean) => {
+    if (state.current.down === down) return;
+    state.current.down = down;
+    wake.current?.();
+  };
 
   useEffect(() => {
     const cv = canvas.current!;
@@ -111,7 +123,8 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
     let wasOpen = o, clock = 0;
     const gapWas = STEP.map(() => (o ? GAP : -B));
     const later: { at: number; run: () => void }[] = [];
-    let last = performance.now(), raf = 0;
+    let last = performance.now();
+    let raf: number | null = null;
     const S = new Float32Array(3 * (N + 1)), NK = new Float32Array(3 * N);
 
     const step = (dt: number) => {
@@ -192,15 +205,33 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
     };
 
     const frame = (now: number) => {
-      let dt = Math.min(0.05, (now - last) / 1000);
+      let dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
       last = now;
-      while (dt > 1e-6) { const h = Math.min(dt, 1 / 240); step(h); dt -= h; }
+      do {
+        const h = Math.min(dt, 1 / 240);
+        step(h);
+        dt -= h;
+      } while (dt > 1e-6);
       paint();
+      raf = later.length || all.some(spring => !spring.still) ? requestAnimationFrame(frame) : null;
+    };
+    const wakeAnimation = () => {
+      if (raf !== null) return;
+      last = performance.now();
       raf = requestAnimationFrame(frame);
     };
+    const resize = new ResizeObserver(wakeAnimation);
+    resize.observe(cv);
+    window.addEventListener("resize", wakeAnimation);
+    wake.current = wakeAnimation;
     paint();
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    wakeAnimation();
+    return () => {
+      wake.current = null;
+      resize.disconnect();
+      window.removeEventListener("resize", wakeAnimation);
+      if (raf !== null) cancelAnimationFrame(raf);
+    };
   }, [tone, defaultOpen]);
 
   // A press anywhere else, or Escape, closes it (unless a parent holds the open state).
@@ -231,7 +262,10 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
             onPointerEnter={e => { setHover(i); play(e.currentTarget); }}
             onClick={() => { setHover(-1); setOpen(false); }}
           >
-            <svg className={styles.glyph} viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">{icon.glyph}</svg>
+            <span className={styles.glyph} aria-hidden="true">
+              {renderActionIcon?.(icon.label.toLowerCase()) ??
+                <svg viewBox="0 0 24 24" width="22" height="22">{icon.glyph}</svg>}
+            </span>
           </button>
         ))}
       </div>
@@ -242,9 +276,10 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
         style={{ left: C.x - R, top: C.y - R }}
         aria-label={open ? "Close" : "Add"}
         aria-expanded={open}
-        onPointerDown={() => { state.current.down = true; }}
-        onPointerUp={() => { state.current.down = false; }}
-        onPointerLeave={() => { state.current.down = false; }}
+        onPointerDown={() => setDown(true)}
+        onPointerUp={() => setDown(false)}
+        onPointerLeave={() => setDown(false)}
+        onPointerCancel={() => setDown(false)}
         onClick={() => setOpen(!open)}
       >
         <span ref={mark} className={styles.mark}>

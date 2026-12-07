@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { friendlyMathHint } from './editorActions'
 import { renderKatex } from './tiptap/MathNode'
-import { SYMBOL_CATEGORIES } from './math/symbolData'
+import { FORMULA_TEMPLATES, SYMBOL_CATEGORIES } from './math/symbolData'
 import SymbolPicker from './math/SymbolPicker'
 import { repairLatex, rendersOk } from './math/latexRepair'
 import { EMPTY_MACROS, type MathMacros } from './math/documentMacros'
+import { expandDocumentMacros } from './math/expandDocumentMacros'
+import { FAVORITE_FORMULA_LIMIT, RECENT_FORMULA_LIMIT, useFormulaLibrary } from './math/formulaLibrary'
 import { commandStart, suggestFor, type LatexSuggestion } from './math/latexSuggest'
 import { spokenFormula } from './math/spokenFormula'
 import { useEscapeClose } from './useEscapeClose'
@@ -24,6 +26,12 @@ const COLORS: { label: string; latex: string; css: string }[] = [
   { label: '紫罗兰 Violet', latex: 'violet', css: '#7b1fa2' },
   { label: '黄色 Yellow', latex: 'yellow', css: '#f9ab00' },
 ]
+
+function portableFormula(latex: string, display: boolean, macros: MathMacros): string {
+  if (!latex) return ''
+  const expanded = expandDocumentMacros(latex, macros)
+  return !expanded.unresolved && rendersOk(expanded.latex, display) ? expanded.latex : ''
+}
 
 /** 字体：都映射到 KaTeX 支持的命令（已实测） */
 const FONTS: { label: string; sample: string; open: string }[] = [
@@ -77,9 +85,10 @@ interface Props {
   macros?: MathMacros
   onClose(): void
   onConfirm(latex: string, display: boolean): void
+  onPlot?(latex: string, display: boolean, caret?: number): void
 }
 
-export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm }: Props) {
+export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm, onPlot }: Props) {
   useEscapeClose(open, onClose)
 
   const [display, setDisplay] = useState(initialDisplay)
@@ -89,6 +98,8 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const [inputFontSize, setInputFontSize] = useState(16)
   const [lastColor, setLastColor] = useState('#d93025')
   const [fullscreen, setFullscreen] = useState(false)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const { library, updateLibrary } = useFormulaLibrary()
   const taRef = useRef<HTMLTextAreaElement>(null)
 
   /* ---------- TeX 命令自动补全 ---------- */
@@ -182,6 +193,7 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
     setOpenCat(null)
     setDropdown(null)
     setFullscreen(false)
+    setLibraryOpen(false)
     const position = initialCaret ?? initialLatex.length
     setCaret(position)
     setAcIndex(0)
@@ -285,6 +297,18 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const formula = spoken ?? tex
   const repaired = useMemo(() => open ? repairLatex(formula, display, macros) : formula, [open, formula, display, macros])
   const hasRepair = repaired !== formula
+  const resolvedLatex = repaired.trim()
+  const favoriteLatex = open && libraryOpen ? portableFormula(resolvedLatex, display, macros) : ''
+  const matchesFavorite = (latex: string) => latex === resolvedLatex || latex === favoriteLatex
+  const isFavorite = library.favorites.some(matchesFavorite)
+  const favoritesFull = !isFavorite && library.favorites.length >= FAVORITE_FORMULA_LIMIT
+  const changeFavorite = () => {
+    updateLibrary((latest) => {
+      if (isFavorite) return { ...latest, favorites: latest.favorites.filter((latex) => !matchesFavorite(latex)) }
+      if (!favoriteLatex || latest.favorites.some(matchesFavorite) || latest.favorites.length >= FAVORITE_FORMULA_LIMIT) return latest
+      return { ...latest, favorites: [favoriteLatex, ...latest.favorites] }
+    })
+  }
   const hint = !open ? null : spoken ? '按 Enter 采用中文转写，或直接确认插入公式。' : hasRepair
     ? '已预览修复结果，确认时会采用这版公式。'
     : friendlyMathHint(tex) ?? (!rendersOk(tex, display, macros) ? '这条公式暂时无法解析。检查命令、括号或环境是否完整。' : null)
@@ -363,7 +387,41 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
               setOpenCat((current) => current === 'search' ? null : 'search')
               setDropdown(null)
             }}>找符号</button>
+          <button type="button" className={`zh-mathcat${libraryOpen ? ' zh-mathcat--active' : ''}`}
+            aria-expanded={libraryOpen} aria-controls="zh-formula-library" onClick={() => {
+              setLibraryOpen(!libraryOpen)
+              setOpenCat(null)
+              setDropdown(null)
+            }}>公式库</button>
         </div>
+
+        {libraryOpen && <div id="zh-formula-library" className="zh-formula-library">
+          <div className="zh-formula-library__row">
+            <span>模板</span>
+            {FORMULA_TEMPLATES.map(({ shortLabel, latex }) => (
+              <button key={shortLabel} type="button" className="zh-opt" onClick={() => insertLatex(latex)}>{shortLabel}</button>
+            ))}
+          </div>
+          <div className="zh-formula-library__row">
+            <span>收藏</span>
+            <button type="button" className="zh-opt" disabled={!isFavorite && (!favoriteLatex || favoritesFull)}
+              aria-pressed={isFavorite} onClick={changeFavorite}>
+              {isFavorite ? '取消当前收藏' : favoritesFull ? '收藏已满' : '收藏当前公式'}
+            </button>
+            {library.favorites.map((latex) => (
+              <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={latex}
+                aria-label={`插入收藏公式 ${latex}`} onClick={() => insertLatex(latex)}><code>{latex}</code></button>
+            ))}
+          </div>
+          <div className="zh-formula-library__row">
+            <span>最近</span>
+            {library.recent.length === 0 && <span>确认插入后显示</span>}
+            {library.recent.map((latex) => (
+              <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={latex}
+                aria-label={`插入最近公式 ${latex}`} onClick={() => insertLatex(latex)}><code>{latex}</code></button>
+            ))}
+          </div>
+        </div>}
 
         {/* 输入区 + 实时预览（分类面板浮在它们上面） */}
         <div className="zh-mathbody">
@@ -620,6 +678,8 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
 
         {/* 底部操作 */}
         <div className="zh-mathfooter">
+          {onPlot && <button type="button" className="zh-btn-plain zh-mathfooter__plot" disabled={!resolvedLatex}
+            onClick={() => onPlot(resolvedLatex, display, resolvedLatex === tex ? taRef.current?.selectionStart : undefined)}>生成坐标图</button>}
           <button type="button" className="zh-btn-plain zh-btn-cancel" onClick={onClose}>
             取消
           </button>
@@ -628,7 +688,11 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
             className="zh-btn-solid zh-btn-confirm"
             disabled={!tex.trim()}
             onClick={() => {
-              onConfirm(repaired.trim(), display)
+              onConfirm(resolvedLatex, display)
+              const entry = portableFormula(resolvedLatex, display, macros)
+              if (entry) updateLibrary((latest) => ({
+                ...latest, recent: [entry, ...latest.recent.filter((latex) => latex !== entry && latex !== resolvedLatex)].slice(0, RECENT_FORMULA_LIMIT),
+              }))
               onClose()
             }}
           >

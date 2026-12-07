@@ -50,7 +50,7 @@ import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedW
   workspaceBacklinks, workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
 import { parseWikiLink, wikiLinkEvent } from './tiptap/WikiLink'
 import { packMarkdownAssets, storeClipboardAsset } from './markdownAssets'
-import { loadPublicationLayout, printPublicationCss, savePublicationLayout, type PublicationLayout } from './publication/publicationLayout'
+import { loadPublicationLayout, printPublicationCss, printWithPublicationLayout, savePublicationLayout, type PublicationLayout } from './publication/publicationLayout'
 import { renderSourcePreview, reviewSource } from './workspace/sourceReview'
 import EquationToolsModal from './EquationToolsModal'
 import ChapterOutline, { PrintContents } from './ChapterOutline'
@@ -60,10 +60,12 @@ import VersionCompareModal, { type VersionComparison } from './workspace/Version
 import type { VersionChange } from './workspace/versionChanges'
 import { ScholarBibliography } from './tiptap/ScholarNodes'
 import ExportPreflightModal from './publication/ExportPreflightModal'
-import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
+import { checkExport, exportTargetNames, type ExportReview, type ExportTarget } from './publication/exportPreflight'
 import { gotoDocumentNode } from './tiptap/objectReferences'
 import { equationNumberingKey, gotoEquation, insertEquationReference } from './math/equationIndex'
 import { documentMacros, MACRO_LANGUAGE } from './math/documentMacros'
+import { equationMarkup, manualEquationTag } from './math/equationSyntax'
+import { expandDocumentMacros } from './math/expandDocumentMacros'
 import { QUANTITY_LANGUAGE, QUANTITY_SAMPLE } from './math/quantity'
 import { diagramsIn, exportDiagrams, loadDiagram, MERMAID_LANGUAGE, MERMAID_SAMPLE } from './mermaidDiagrams'
 import { writingFocusKey } from './tiptap/WritingFocus'
@@ -146,7 +148,17 @@ interface PlotSession {
   from: number
   to: number
   initialState: string | null
+  expression?: string
+  formula?: MathSeed & { pos: number }
 }
+
+type ExportReviewRequest = {
+  target: ExportTarget
+  resume?: 'docx' | 'pdf' | 'zhihu'
+  layout?: PublicationLayout
+}
+type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
+type PendingExportReview = (ExportReviewRequest | { target: ZhihuExportTarget; fromZhihuPanel: true }) & { id: string }
 
 export default function DadealbitEditor() {
   // 注意：必须用 useState 的惰性初始化。写成 useRef(loadStore()) 的话，
@@ -196,7 +208,8 @@ export default function DadealbitEditor() {
   const [scholarTab, setScholarTab] = useState<ScholarTab | null>(null)
   const [comparison, setComparison] = useState<VersionComparison | null>(null)
   const [compareFeedback, setCompareFeedback] = useState('')
-  const [exportReview, setExportReview] = useState<(ExportReview & { resume?: 'docx' | 'pdf' | 'zhihu' }) | null>(null)
+  const [exportReview, setExportReview] = useState<(ExportReview & ExportReviewRequest) | null>(null)
+  const [pendingExportReview, setPendingExportReview] = useState<PendingExportReview | null>(null)
   const [editionRequest, setEditionRequest] = useState<EditionRequest | null>(null)
   const [editionBlockPicker, setEditionBlockPicker] = useState(false)
   const [reading, setReading] = useState(false)
@@ -229,6 +242,7 @@ export default function DadealbitEditor() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [docsOpen, setDocsOpen] = useState(false)
   const [zhihuOpen, setZhihuOpen] = useState(false)
+  const [zhihuResume, setZhihuResume] = useState<ZhihuExportTarget>()
   const [zhihuUnlocked, setZhihuUnlocked] = useState(() => import.meta.env.MODE !== 'online' || circlePassSaved())
   const [typography, setTypography] = useState<Typography>(() => loadTypography())
   const [pageBackground, setPageBackground] = useState<PageBackground>(() => loadPageBackground())
@@ -473,7 +487,37 @@ export default function DadealbitEditor() {
     })
   }, [])
 
-  const closePlot = useCallback(() => setPlotSession(null), [])
+  const plotMath = useCallback((latex: string, display: boolean, caret?: number) => {
+    const instance = editorRef.current
+    const pos = mathSeed.pos
+    if (!PLOT_TOOLS || !instance?.isEditable || instance.isDestroyed || pos === null) return
+    const { doc } = instance.state
+    const formula = doc.nodeAt(pos)
+    if (!formula || !['mathInline', 'mathBlock'].includes(formula.type.name)) return
+    const insertion = formula.isInline ? doc.resolve(pos).after() : pos + formula.nodeSize
+    const { core } = equationMarkup(latex)
+    const tag = manualEquationTag(core)
+    const expression = tag ? core.slice(0, tag.from) + core.slice(tag.to) : core
+    setPlotSession({
+      id: currentIdRef.current, document: doc,
+      from: insertion, to: insertion, initialState: null,
+      expression: expandDocumentMacros(expression, documentMacros(doc).macros).latex.trim(),
+      formula: { pos, latex, display, caret },
+    })
+    setMathOpen(false)
+  }, [mathSeed.pos])
+
+  const closePlot = useCallback(() => {
+    const source = plotSession?.formula
+    if (source && plotSession.id === currentIdRef.current) {
+      const original = plotSession.document.nodeAt(source.pos)
+      const doc = editorRef.current?.state.doc
+      const current = doc && source.pos < doc.content.size ? doc.nodeAt(source.pos) : null
+      setMathSeed({ ...source, pos: current === original ? source.pos : null })
+      setMathOpen(true)
+    }
+    setPlotSession(null)
+  }, [plotSession])
 
   const applyPlot = useCallback(({ png, state }: SavedPlot) => {
     const editor = editorRef.current
@@ -481,20 +525,38 @@ export default function DadealbitEditor() {
         currentIdRef.current !== plotSession.id || editor.state.doc !== plotSession.document) {
       return '正文已在后台更新。请关闭绘图窗口后重新打开。'
     }
-    const { from, to, initialState } = plotSession
+    const { from, to, initialState, formula } = plotSession
     if (initialState) {
       const image = editor.state.doc.nodeAt(from)
       if (!image || image.type.name !== 'image' || image.attrs.plotState !== initialState) return '找不到原来的图形。'
       editor.view.dispatch(editor.state.tr.setNodeMarkup(from, undefined, { ...image.attrs, src: png, plotState: state }))
     } else {
-      const inserted = editor.commands.insertContentAt({ from, to }, {
+      const image = {
         type: 'image', attrs: { src: png, alt: '坐标图', align: 'center', plotState: state },
+      }
+      const inserted = editor.commands.command(({ tr, commands }) => {
+        let insertion = from
+        if (formula) {
+          const original = tr.doc.nodeAt(formula.pos)
+          const wasBlock = original?.type.name === 'mathBlock'
+          if (original?.attrs.latex !== formula.latex || wasBlock !== formula.display) {
+            if (!commands.updateMathAt(formula.pos, formula.latex, formula.display)) return false
+            insertion = tr.mapping.map(from)
+            // 行间公式并入另一段后，把图放在合并后的段落后面。
+            if (wasBlock && !formula.display && tr.selection.$from.parent.isTextblock) {
+              insertion = tr.selection.$from.after()
+            }
+          }
+        }
+        const inserted = commands.insertContentAt(formula ? insertion : { from, to }, image)
+        if (!inserted) tr.setMeta('preventDispatch', true)
+        return inserted
       })
       if (!inserted) return '当前位置无法插入图形。请选择正文位置后重试。'
     }
-    closePlot()
+    setPlotSession(null)
     flash(initialState ? '已更新正文里的图形。' : '已插入图形。双击可继续编辑。')
-  }, [closePlot, flash, plotSession])
+  }, [flash, plotSession])
 
   useEffect(() => {
     if (!LOCAL_FILE_EDITING) return
@@ -1806,7 +1868,8 @@ export default function DadealbitEditor() {
           await Promise.all([...ed.view.dom.querySelectorAll<HTMLImageElement>('.zh-diagram img')].map((img) => img.decode().catch(() => {})))
           if (ed.isDestroyed || editorRef.current !== ed || ed.state.doc !== snapshot) return
         }
-        window.print()
+        if (LOCAL_FILE_EDITING) printWithPublicationLayout(layout, titleRef.current)
+        else window.print()
         return
       }
       if (format === 'docx' && LOCAL_FILE_EDITING) {
@@ -1855,7 +1918,20 @@ export default function DadealbitEditor() {
 
   const reviewExport = useCallback((target: ExportTarget = 'docx') => {
     const instance = editorRef.current
-    if (instance && !instance.isDestroyed) setExportReview({ target, issues: checkExport(instance, target) })
+    if (!instance || instance.isDestroyed) return
+    const issues = checkExport(instance, target)
+    if (!issues.length) {
+      const id = currentIdRef.current
+      setPendingExportReview((pending) => pending?.id === id && pending.target === target &&
+        !('fromZhihuPanel' in pending) && !pending.resume ? null : pending)
+    }
+    setExportReview({ target, issues })
+  }, [])
+
+  const finishExportReview = useCallback((target: ExportTarget, fromZhihuPanel = false) => {
+    const id = currentIdRef.current
+    setPendingExportReview((pending) => pending?.id === id && pending.target === target &&
+      ('fromZhihuPanel' in pending) === fromZhihuPanel ? null : pending)
   }, [])
 
   const requestSave = useCallback((format: SaveFormat, layout?: PublicationLayout) => {
@@ -1868,24 +1944,35 @@ export default function DadealbitEditor() {
       ((format === 'docx' || format === 'pdf' || format === 'zhihu') && hasEditionBlocks(instance.state.doc)))) {
       setEditionRequest({
         doc: instance.state.doc, title: titleRef.current, format: format === 'editions' ? undefined : format,
-        contents: exportContentsTitle() !== undefined, assets: assetScope,
+        contents: exportContentsTitle() !== undefined, assets: assetScope, layout: layout ?? publication,
       })
+      if (format !== 'editions') finishExportReview(format)
       return
     }
-    if (LOCAL_FILE_EDITING && instance && (format === 'docx' || format === 'pdf' || format === 'zhihu')) {
+    if (LOCAL_FILE_EDITING && instance && !instance.isDestroyed && (format === 'docx' || format === 'pdf' || format === 'zhihu')) {
       const issues = checkExport(instance, format)
       if (issues.length) {
-        setExportReview({ target: format, issues, resume: format })
+        setExportReview({ target: format, issues, resume: format, layout: layout ?? publication })
         return
       }
+      finishExportReview(format)
     }
     void saveAs(format, layout)
-  }, [assetScope, exportContentsTitle, saveAs])
+  }, [assetScope, exportContentsTitle, finishExportReview, publication, saveAs])
 
   const chooseSaveFormat = useCallback((format: SaveFormat) => {
     if (LOCAL_FILE_EDITING && (format === 'docx' || format === 'pdf')) setPublicationFormat(format)
     else requestSave(format)
   }, [requestSave])
+
+  const recheckExport = () => {
+    if (pendingExportReview?.id !== currentIdRef.current) return
+    if ('fromZhihuPanel' in pendingExportReview) {
+      setZhihuResume(pendingExportReview.target)
+      setZhihuOpen(true)
+    } else if (pendingExportReview.resume) requestSave(pendingExportReview.resume, pendingExportReview.layout)
+    else reviewExport(pendingExportReview.target)
+  }
 
   const toggleReading = useCallback(() => {
     if (localOperation || (editorRef.current && !editorRef.current.isEditable && !reading)) return
@@ -2216,7 +2303,8 @@ export default function DadealbitEditor() {
       {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
       {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
       {reading && <button className="zh-reading-exit" type="button" onClick={toggleReading} title="退出阅读模式（Esc）">退出阅读模式</button>}
-      {LOCAL_FILE_EDITING && publication.preset !== 'default' && <style media="print">{printPublicationCss(publication, title)}</style>}
+      {LOCAL_FILE_EDITING && publication.preset !== 'default' &&
+        <style media="print" data-publication-print-layout>{printPublicationCss(publication, title)}</style>}
       <Toolbar
         api={api}
         handlers={handlers}
@@ -2231,6 +2319,7 @@ export default function DadealbitEditor() {
             docs={activeDocs}
             trashed={docs.filter((doc) => doc.trashedAt)}
             currentId={currentId}
+            currentTitle={title}
             open={docsOpen}
             onOpenChange={setDocsOpen}
             onSwitch={switchDoc}
@@ -2294,6 +2383,17 @@ export default function DadealbitEditor() {
       />
 
       {!reading && <MobileInsertTools handlers={handlers} theme={theme} focusEditor={api.focus} />}
+
+      {!reading && pendingExportReview?.id === currentId && (
+        <div className="zh-fixbar zh-export-resume">
+          <span>{exportTargetNames[pendingExportReview.target]}</span>
+          <button type="button" className="zh-pill zh-pill--primary" onClick={recheckExport}>
+            {'fromZhihuPanel' in pendingExportReview || pendingExportReview.resume ? '重新检查并继续导出' : '重新检查导出问题'}
+          </button>
+          <button type="button" className="zh-fixbar__close" aria-label="关闭导出复查提示"
+            onClick={() => setPendingExportReview(null)}>✕</button>
+        </div>
+      )}
 
       {/* 文档体检提示条：图片打不开 / 公式渲染不出来时自己浮出来 */}
       {fixNote ? (
@@ -2531,7 +2631,7 @@ export default function DadealbitEditor() {
         if (!insertEditionBlock(editor, kind)) flash('无法标记所选内容。请选择完整的正文段落。')
       }} />}
       {editionRequest && editor && <EditionModal editor={editor} request={editionRequest} typography={typography}
-        publication={publication} onFeedback={flash} onClose={() => setEditionRequest(null)} />}
+        onFeedback={flash} onClose={() => setEditionRequest(null)} />}
       {scholarTab && editor && <ScholarTools key={scholarTab} editor={editor} tab={scholarTab} onClose={() => setScholarTab(null)} />}
       {comparison && <VersionCompareModal comparison={comparison} feedback={compareFeedback}
         onRestore={restoreVersionChange} onClose={() => setComparison(null)} />}
@@ -2540,15 +2640,17 @@ export default function DadealbitEditor() {
         onTarget={exportReview.resume ? undefined : reviewExport}
         onClose={() => setExportReview(null)}
         onLocate={(pos) => {
+          setPendingExportReview({ id: currentId, target: exportReview.target, resume: exportReview.resume, layout: exportReview.layout })
           setExportReview(null)
           gotoDocumentNode(editor, pos)
         }}
         onContinue={exportReview.resume ? () => {
-          const format = exportReview.resume
+          const { resume: format, layout } = exportReview
           setExportReview(null)
           if (format) {
-            if (format === 'pdf') requestAnimationFrame(() => void saveAs(format))
-            else void saveAs(format)
+            finishExportReview(format)
+            if (format === 'pdf') requestAnimationFrame(() => void saveAs(format, layout))
+            else void saveAs(format, layout)
           }
         } : undefined} />}
 
@@ -2603,7 +2705,8 @@ export default function DadealbitEditor() {
         onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
         retryDocumentId={retryCloudId}
       />}
-      {plotSession && <PlotDialog initialState={plotSession.initialState} onApply={applyPlot} onClose={closePlot} />}
+      {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
+        onApply={applyPlot} onClose={closePlot} />}
       <MathModal
         open={mathOpen}
         macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}
@@ -2612,6 +2715,7 @@ export default function DadealbitEditor() {
         initialDisplay={mathSeed.display}
         onClose={() => setMathOpen(false)}
         onConfirm={confirmMath}
+        onPlot={PLOT_TOOLS && mathSeed.pos !== null ? plotMath : undefined}
       />
       <TableModal
         open={tableOpen}
@@ -2655,7 +2759,16 @@ export default function DadealbitEditor() {
         open={zhihuOpen && zhihuUnlocked}
         editor={editor}
         title={title}
+        resumeExport={zhihuResume}
+        onResumeHandled={() => setZhihuResume(undefined)}
+        onExportReady={(target) => finishExportReview(target, true)}
         onClose={() => setZhihuOpen(false)}
+        onLocateExport={(target, pos) => {
+          if (target !== 'zhihu' && target !== 'zhihu-draft') return
+          setPendingExportReview({ id: currentId, target, fromZhihuPanel: true })
+          setZhihuOpen(false)
+          if (editor) gotoDocumentNode(editor, pos)
+        }}
         onRepairImages={(done) => repairImages(true, done)}
       />
     </div>

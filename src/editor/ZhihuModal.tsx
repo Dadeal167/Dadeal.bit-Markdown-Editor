@@ -7,8 +7,9 @@ import { localImageBlockText, zhihuImageStats, type ZhihuImageStats } from './zh
 import { buildExportBody, renderMathml } from './editorActions'
 import { exportDiagrams } from './mermaidDiagrams'
 import ExportPreflightModal from './publication/ExportPreflightModal'
-import { checkExport, type ExportReview } from './publication/exportPreflight'
-import { gotoDocumentNode } from './tiptap/objectReferences'
+import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
+
+type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
 
 /** 默认图床仓库（用户自己的公开仓库，图片放这里换公开网址） */
 const DEFAULT_BED_REPO = 'Dadeal167/Dadeal.bit-ImageBed'
@@ -18,6 +19,10 @@ interface Props {
   editor: Editor | null
   title: string
   onClose(): void
+  resumeExport?: ZhihuExportTarget
+  onResumeHandled(): void
+  onExportReady(target: ZhihuExportTarget): void
+  onLocateExport(target: ExportTarget, pos: number): void
   /** 点「选图片文件夹修复」：父组件走修复流程（选文件夹 → 按文件名嵌进文档），完了回调 done() 让面板重新体检 */
   onRepairImages?: (done: () => void) => void
 }
@@ -108,7 +113,7 @@ function looksEmpty(html: string): boolean {
 }
 
 /** 「存到知乎草稿箱」：通过本机助手（scripts/zhihu-assistant.mjs）驱动你已登录的知乎写作页 */
-export default function ZhihuModal({ open, editor, title, onClose, onRepairImages }: Props) {
+export default function ZhihuModal({ open, editor, title, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
   /** 导出 .md 的反馈（和助手上传的 result 分开，互不干扰） */
   const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [addr, setAddr] = useState(() => loadAssistantConfig().address)
@@ -187,8 +192,6 @@ export default function ZhihuModal({ open, editor, title, onClose, onRepairImage
       abortRef.current?.abort()
     }
   }, [])
-
-  if (!open) return null
 
   const save = () => {
     if (managedConnection.current) return
@@ -430,7 +433,13 @@ export default function ZhihuModal({ open, editor, title, onClose, onRepairImage
     }
   }
 
-  const requestZhihuExport = (target: 'zhihu' | 'zhihu-draft') => {
+  const startZhihuExport = (target: ZhihuExportTarget) => {
+    onExportReady(target)
+    if (target === 'zhihu') void exportZhihuMd()
+    else void showDraftPreview()
+  }
+
+  const requestZhihuExport = (target: ZhihuExportTarget) => {
     if (__BUILD_MODE__ === 'effect' && editor) {
       const issues = checkExport(editor, target)
       if (issues.length) {
@@ -438,21 +447,28 @@ export default function ZhihuModal({ open, editor, title, onClose, onRepairImage
         return
       }
     }
-    if (target === 'zhihu') void exportZhihuMd()
-    else void showDraftPreview()
+    startZhihuExport(target)
   }
+
+  useEffect(() => {
+    if (!open || !resumeExport || !editor) return
+    onResumeHandled()
+    requestZhihuExport(resumeExport)
+    // Recheck once when returning from the editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, resumeExport, editor])
+
+  if (!open) return null
 
   if (exportReview && editor) return <ExportPreflightModal review={exportReview} backLabel="返回知乎面板"
     onClose={() => setExportReview(null)}
     onLocate={(pos) => {
       setExportReview(null)
-      onClose()
-      gotoDocumentNode(editor, pos)
+      onLocateExport(exportReview.target, pos)
     }}
     onContinue={() => {
       setExportReview(null)
-      if (exportReview.target === 'zhihu') void exportZhihuMd()
-      else void showDraftPreview()
+      startZhihuExport(exportReview.target === 'zhihu' ? 'zhihu' : 'zhihu-draft')
     }} />
 
   if (draftPreview) return <div className="zh-modal-mask">

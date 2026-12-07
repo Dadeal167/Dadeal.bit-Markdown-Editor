@@ -11,6 +11,7 @@ interface Props {
   docs: Doc[]
   trashed: Doc[]
   currentId: string
+  currentTitle: string
   /** 由外部控制开合，好让快捷键也能打开它 */
   open: boolean
   onOpenChange(open: boolean): void
@@ -30,6 +31,33 @@ interface Props {
   onCloudSync?(): void
 }
 
+const PINNED_DOCS_KEY = 'dadealbit.editor.pinnedDocs'
+const PINNED_DOC_KEY_PREFIX = PINNED_DOCS_KEY + ':'
+
+function readLegacyPinnedDocs(): Set<string> {
+  try {
+    const ids = JSON.parse(localStorage.getItem(PINNED_DOCS_KEY) ?? '[]')
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function readPinnedDocs(): Set<string> {
+  const pinned = readLegacyPinnedDocs()
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(PINNED_DOC_KEY_PREFIX)) continue
+      const id = key.slice(PINNED_DOC_KEY_PREFIX.length)
+      const value = localStorage.getItem(key)
+      if (value === '1') pinned.add(id)
+      if (value === '0') pinned.delete(id)
+    }
+  } catch { /* 保留已经读到的置顶状态。 */ }
+  return pinned
+}
+
 function relTime(at: number): string {
   const s = Math.max(1, Math.floor((Date.now() - at) / 1000))
   if (s < 60) return '刚刚'
@@ -45,6 +73,7 @@ export default function DocMenu({
   docs,
   trashed,
   currentId,
+  currentTitle,
   open,
   onOpenChange,
   onSwitch,
@@ -72,15 +101,57 @@ export default function DocMenu({
   const [section, setSection] = useState<'docs' | 'templates' | 'trash' | 'history'>('docs')
   const [selectedVersion, setSelectedVersion] = useState<DocVersion | null>(null)
   const [recentMoves, setRecentMoves] = useState<{ id: string; index: number }[]>([])
+  const [query, setQuery] = useState('')
+  const [pinned, setPinned] = useState(readPinnedDocs)
 
   useEffect(() => {
-    if (!open || section !== 'docs') setRecentMoves([])
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return
+      if (event.key === null || event.key === PINNED_DOCS_KEY || event.key.startsWith(PINNED_DOC_KEY_PREFIX)) {
+        setPinned(readPinnedDocs())
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!open || section !== 'docs') {
+      setQuery('')
+      setRecentMoves([])
+    }
   }, [open, section])
 
-  const visibleDocs = [...docs]
+  const keyword = query.trim().normalize('NFKC').toLowerCase()
+  const matches = docs.map((doc) => doc.id === currentId ? { ...doc, title: currentTitle } : doc)
+    .filter((doc) => docLabel(doc).normalize('NFKC').toLowerCase().includes(keyword))
+    .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)))
+  const visibleDocs = [...matches]
   for (const move of recentMoves) {
     const doc = trashed.find(({ id }) => id === move.id)
     if (doc) visibleDocs.splice(move.index, 0, doc)
+  }
+
+  const openDoc = (id: string) => {
+    if (id !== currentId) onSwitch(id)
+    onOpenChange(false)
+  }
+
+  const togglePinned = (id: string) => {
+    const shouldPin = !pinned.has(id)
+    const key = PINNED_DOC_KEY_PREFIX + id
+    try {
+      // Write only this document so another tab can change a different pin at the same time.
+      if (shouldPin) localStorage.setItem(key, '1')
+      else if (readLegacyPinnedDocs().has(id)) localStorage.setItem(key, '0')
+      else localStorage.removeItem(key)
+      setPinned(readPinnedDocs())
+    } catch {
+      const next = new Set(pinned)
+      if (shouldPin) next.add(id)
+      else next.delete(id)
+      setPinned(next)
+    }
   }
 
   const finishMove = (id: string) => {
@@ -175,7 +246,16 @@ export default function DocMenu({
             ))}
           </div>}
           {draftBackup.reminder && <p className="zh-docmenu__foot">草稿已经三天没有备份，可以导出一份到本地。</p>}
-          {section === 'docs' && <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
+          {section === 'docs' && <>
+            <label className="zh-docmenu__search">
+              <input type="search" aria-label="搜索文档标题" placeholder="搜索文档标题" value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && matches[0]) openDoc(matches[0].id)
+                }} />
+            </label>
+            <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
+            {visibleDocs.length === 0 && <div className="zh-docmenu__foot" role="status">没有符合条件的文档。</div>}
             {visibleDocs.map((d, index) => (
               <div key={d.id} data-doc-id={d.id} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
                 <button
@@ -183,16 +263,17 @@ export default function DocMenu({
                   className="zh-docmenu__open"
                   title="切换到此文档"
                   disabled={Boolean(d.trashedAt)}
-                  onClick={() => {
-                    if (d.id !== currentId) onSwitch(d.id)
-                    onOpenChange(false)
-                  }}
+                  onClick={() => openDoc(d.id)}
                 >
                   <span className="zh-docmenu__title" title={docLabel(d)}>{docLabel(d)}</span>
                   <span className="zh-docmenu__time">
                     {d.trashedAt ? '已移入回收站' : (d.id === currentId ? '正在编辑 · ' : '') + relTime(d.at)}
                   </span>
                 </button>
+                {!d.trashedAt && <button type="button" className="zh-docmenu__pin" aria-pressed={pinned.has(d.id)}
+                  aria-label={`置顶 ${docLabel(d)}`} onClick={() => togglePinned(d.id)}>
+                  {pinned.has(d.id) ? '已置顶' : '置顶'}
+                </button>}
                 <ConfirmMorph
                   className="zh-docmenu__delete"
                   icon={<IconTrash />}
@@ -232,7 +313,8 @@ export default function DocMenu({
                 </ConfirmMorph>
               </div>
             ))}
-          </div>}
+            </div>
+          </>}
 
           {section === 'trash' && <div className="zh-docmenu__list">
             {trashed.length === 0 && <div className="zh-docmenu__foot">回收站为空。</div>}

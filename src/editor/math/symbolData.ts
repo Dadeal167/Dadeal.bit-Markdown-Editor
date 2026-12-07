@@ -32,6 +32,12 @@ const tpl = (label: string, latex: string): SymbolItem => ({
   face: latex.replace(/\{\}/g, '{\\Box}'),
 })
 
+export const FORMULA_TEMPLATES = [
+  { ...tpl('圆括号矩阵', '\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'), shortLabel: '矩阵' },
+  { ...tpl('条件等式', '\\begin{cases}a,&x>0\\\\b,&x\\le 0\\end{cases}'), shortLabel: '分段函数' },
+  { ...tpl('多行对齐等式', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}'), shortLabel: '多行推导' },
+] as const
+
 export const SYMBOL_CATEGORIES: SymbolCategory[] = [
   {
     key: 'common',
@@ -628,13 +634,13 @@ export const SYMBOL_CATEGORIES: SymbolCategory[] = [
         items: [
           tpl('矩阵', '\\begin{matrix}a&b\\\\c&d\\end{matrix}'),
           tpl('方括号矩阵', '\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}'),
-          tpl('圆括号矩阵', '\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}'),
+          FORMULA_TEMPLATES[0],
           tpl('单竖线矩阵', '\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}'),
           tpl('双竖线矩阵', '\\begin{Vmatrix}a&b\\\\c&d\\end{Vmatrix}'),
           tpl('花括号矩阵', '\\begin{Bmatrix}a&b\\\\c&d\\end{Bmatrix}'),
           tpl('小矩阵', '\\begin{smallmatrix}a&b\\\\c&d\\end{smallmatrix}'),
-          tpl('条件等式', '\\begin{cases}a,&x>0\\\\b,&x\\le 0\\end{cases}'),
-          tpl('多行对齐等式', '\\begin{aligned}a&=b\\\\c&=d\\end{aligned}'),
+          FORMULA_TEMPLATES[1],
+          FORMULA_TEMPLATES[2],
           tpl('居中多行', '\\begin{gathered}a=b\\\\c=d\\end{gathered}'),
           tpl('数组', '\\begin{array}{cc}a&b\\\\c&d\\end{array}'),
         ],
