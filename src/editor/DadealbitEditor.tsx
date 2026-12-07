@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import Toolbar from './Toolbar'
+import MobileInsertTools from './toolbar/MobileInsertTools'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
 import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
@@ -22,6 +23,8 @@ import LinkModal from './LinkModal'
 import VideoModal from './VideoModal'
 import HelpModal from './HelpModal'
 import FeedbackModal from './FeedbackModal'
+import ExportFeedback, { type ExportEffect } from './ExportFeedback'
+import './interfaceEffects.css'
 import SearchBox from './SearchBox'
 import MarkdownSourceModal from './workspace/MarkdownSourceModal'
 import PublicationLayoutModal from './publication/PublicationLayoutModal'
@@ -250,7 +253,8 @@ export default function DadealbitEditor() {
   const [issues, setIssues] = useState({ images: 0, math: 0, mathHard: 0, raw: 0 })
   const [issuesHidden, setIssuesHidden] = useState(false)
   /** 修复完的一句反馈（绿条，几秒后自己消失） */
-  const [fixNote, setFixNote] = useState<string | null>(null)
+  const [fixNote, setFixNote] = useState<{ text: string; effect?: ExportEffect; id: number } | null>(null)
+  const noticeId = useRef(0)
   const fixNoteTimer = useRef<number | null>(null)
 
   /* ---------- 启动时把用户装的字体重新注册（存在 IndexedDB，关掉再打开还在） ---------- */
@@ -446,8 +450,8 @@ export default function DadealbitEditor() {
   }, [persistDraft])
 
   /* ---------- 文档体检：图片打不开 / 公式渲染不出来 ---------- */
-  const flash = useCallback((text: string) => {
-    setFixNote(text)
+  const flash = useCallback((text: string, effect?: ExportEffect) => {
+    setFixNote({ text, effect, id: ++noticeId.current })
     if (fixNoteTimer.current !== null) window.clearTimeout(fixNoteTimer.current)
     fixNoteTimer.current = window.setTimeout(() => setFixNote(null), 9000)
   }, [])
@@ -539,8 +543,8 @@ export default function DadealbitEditor() {
     const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
     actions.downloadText('Dadealbit-文档备份-' + day + '.json', serializeDocumentBackup(docs), 'application/json;charset=utf-8')
     draftBackup.markBackup()
-    return '已导出 ' + docs.length + ' 篇文档，包含历史版本和回收站。'
-  }, [draftBackup.markBackup, snapshotDocuments])
+    flash('已导出 ' + docs.length + ' 篇文档，包含历史版本和回收站。', docs.length > 1 ? 'batch' : 'export')
+  }, [draftBackup.markBackup, flash, snapshotDocuments])
 
   const saveBeforeFolderBackup = useCallback(async () => {
     const docs = snapshotDocuments()
@@ -790,16 +794,17 @@ export default function DadealbitEditor() {
   /** 回收站与文档保存在同一条记录中，移动和恢复都只需要一次写入。 */
   const deleteDocument = useCallback(
     (id: string) => {
-      if (isDocStoreLoading()) { flash('文档库正在加载。请稍后重试。'); return }
+      if (isDocStoreLoading()) { flash('文档库正在加载。请稍后重试。'); return false }
       const wasCurrent = id === currentIdRef.current
       const snapshot = snapshotDocuments()
+      if (!snapshot.some((doc) => doc.id === id && !doc.trashedAt)) return false
       const target = snapshot.find((doc) => doc.id !== id && !doc.trashedAt) ?? createDoc()
       const nextDocs = snapshot.map((doc) => doc.id === id ? { ...doc, trashedAt: Date.now() } : doc)
       if (wasCurrent && !nextDocs.some((doc) => doc.id === target.id)) nextDocs.unshift(target)
       const nextId = wasCurrent ? target.id : currentIdRef.current
       if (!writeStore(nextDocs, nextId)) {
         flash('无法移入回收站。请检查浏览器存储。')
-        return
+        return false
       }
       closeDocumentView(id)
       if (wasCurrent) {
@@ -814,15 +819,18 @@ export default function DadealbitEditor() {
           scanIssues()
         }
       }
+      return true
     },
     [closeDocumentView, flash, scanIssues, snapshotDocuments, writeStore],
   )
 
   const restoreTrashedDocument = useCallback((id: string) => {
-    if (isDocStoreLoading()) return '文档库正在加载。请稍后重试。'
+    if (isDocStoreLoading()) return { ok: false, text: '文档库正在加载。请稍后重试。' }
     const snapshot = snapshotDocuments()
+    if (!snapshot.some((doc) => doc.id === id && doc.trashedAt)) return { ok: false, text: '回收站里没有这篇文档。' }
     const next = snapshot.map((doc) => doc.id === id ? { ...doc, trashedAt: undefined } : doc)
-    return writeStore(next, currentIdRef.current) ? '文档已恢复。' : '恢复失败。请检查浏览器存储。'
+    const ok = writeStore(next, currentIdRef.current)
+    return { ok, text: ok ? '文档已恢复。' : '恢复失败。请检查浏览器存储。' }
   }, [snapshotDocuments, writeStore])
 
   const saveVersion = useCallback(() => {
@@ -1565,7 +1573,7 @@ export default function DadealbitEditor() {
     actions.downloadText(name, LOCAL_FILE_EDITING ? includeSourceFrontMatter(archive, localFiles.get(currentIdRef.current)) : archive,
       'text/markdown;charset=utf-8')
     persistDraft(md)
-    flash(`已存一份「${name}」（图片内嵌，自己看 / 备份用）。要发知乎请用「保存 → 导出知乎用 .md」。`)
+    flash(`已存一份「${name}」（图片内嵌，自己看 / 备份用）。要发知乎请用「保存 → 导出知乎用 .md」。`, 'export')
   }, [currentMarkdown, flash, localFiles, persistDraft])
 
   const runLocalFileAction = useCallback(async (id: string, action: () => Promise<void>, failure: string) => {
@@ -1676,7 +1684,7 @@ export default function DadealbitEditor() {
         actions.downloadBlob(name, new Blob([content], { type: 'text/markdown;charset=utf-8' }))
       }
       setLocalConflict((conflict) => conflict === id ? null : conflict)
-      if (currentIdRef.current === id) flash(target ? `已另存「${target.name}」。` : '已下载 Markdown 副本。')
+      if (currentIdRef.current === id) flash(target ? `已另存「${target.name}」。` : '已下载 Markdown 副本。', 'export')
     }, '无法另存 Markdown 副本。请检查保存位置和写入权限。')
   }, [currentMarkdown, flash, localConflict, localFiles, runLocalFileAction])
 
@@ -1744,14 +1752,14 @@ export default function DadealbitEditor() {
       'text/html;charset=utf-8',
     )
     if (projected.failed) {
-      flash(`已导出「${name}」。${projected.failed} 个图表以源码保留。`)
+      flash(`已导出「${name}」。${projected.failed} 个图表以源码保留。`, 'export')
     } else if (font.skipped === 'too-big') {
       flash(
         `已存「${name}」。注意：你装的字体「${font.name}」有 ${formatSize(font.size)}，太大了没嵌进这份网页 —— ` +
-          `在没装这个字体的电脑上会显示成默认字体。`,
+          `在没装这个字体的电脑上会显示成默认字体。`, 'export',
       )
     } else {
-      flash(font.name ? `已存「${name}」（把你装的字体「${font.name}」也嵌进去了）` : `已存「${name}」`)
+      flash(font.name ? `已存「${name}」（把你装的字体「${font.name}」也嵌进去了）` : `已存「${name}」`, 'export')
     }
   }, [typography, pageBackground, flash, exportContentsTitle, assetScope])
 
@@ -1776,7 +1784,7 @@ export default function DadealbitEditor() {
           actions.downloadBlob(name, blob)
           flash('已导出「' + name + '」。' +
             (missing ? missing + ' 张本地图片未找到，已保留原路径。' : '') +
-            (online ? online + ' 张图片仍需联网，详见包内「联网图片.txt」。' : ''))
+            (online ? online + ' 张图片仍需联网，详见包内「联网图片.txt」。' : ''), 'export')
         } catch { flash('无法生成 Markdown 资源包。') }
         return
       }
@@ -1820,7 +1828,7 @@ export default function DadealbitEditor() {
             result.videos && `${result.videos} 个视频以链接导出`,
             failed && `${failed} 个图表以源码保留`,
           ].filter(Boolean)
-          flash(`已导出「${name}」${notices.length ? '。' + notices.join('，') : ''}。`)
+          flash(`已导出「${name}」${notices.length ? '。' + notices.join('，') : ''}。`, 'export')
         } catch {
           flash('无法生成 Word 文档。请重试。')
         } finally {
@@ -1836,7 +1844,7 @@ export default function DadealbitEditor() {
       flash('正在准备知乎 Markdown 文件…')
       try {
         const out = await exportZhihuMarkdown(ed, titleRef.current, { onPhase: (t) => t && flash(t) })
-        flash(out.text)
+        flash(out.text, out.ok ? 'export' : undefined)
         if (out.ok) scheduleSave()
       } catch (e) {
         flash('导出出错：' + String(e).slice(0, 120))
@@ -2285,10 +2293,13 @@ export default function DadealbitEditor() {
           })} /> : undefined}
       />
 
+      {!reading && <MobileInsertTools handlers={handlers} theme={theme} focusEditor={api.focus} />}
+
       {/* 文档体检提示条：图片打不开 / 公式渲染不出来时自己浮出来 */}
       {fixNote ? (
         <div className="zh-fixbar zh-fixbar--ok">
-          <span className="zh-fixbar__text" role="status">{fixNote}</span>
+          {fixNote.effect && <ExportFeedback key={fixNote.id} effect={fixNote.effect} />}
+          <span className="zh-fixbar__text" role="status">{fixNote.text}</span>
           <span className="zh-fixbar__spacer" />
           <button type="button" className="zh-fixbar__close" title="关闭提示" onClick={() => setFixNote(null)}>
             ✕

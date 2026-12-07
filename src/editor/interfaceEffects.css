@@ -1,0 +1,100 @@
+.zh-docmenu__delete {
+  --ul-font: var(--zh-font, system-ui);
+  flex: none;
+  margin-inline-end: 2px;
+}
+
+.zh-docmenu__delete[data-state="idle"] button {
+  justify-content: center;
+  min-inline-size: 36px;
+  padding-inline: 8px;
+}
+
+.zh-docmenu__delete-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.zh-docmenu__item .zh-docmenu__title { max-inline-size: 100%; }
+.zh-docmenu__item .zh-docmenu__open:disabled { cursor: default; }
+.zh-docmenu__item .zh-docmenu__open:disabled:hover { background: none; }
+
+.zh-fixbar--ok:has(.zh-export-badge) {
+  position: relative;
+  flex-wrap: nowrap;
+}
+
+.zh-fixbar--ok:has(.zh-export-badge) .zh-fixbar__text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.zh-fixbar--ok:has(.zh-export-badge) .zh-fixbar__spacer { display: none; }
+
+.zh-export-badge {
+  position: relative;
+  display: grid;
+  flex: 0 0 25px;
+  place-items: center;
+  inline-size: 25px;
+  block-size: 25px;
+  overflow: hidden;
+  border: 1px solid #4a8c755e;
+  border-radius: 9px 9px 9px 4px;
+  color: #155945;
+  background: linear-gradient(137deg, #cef1db, #ccedfa 53%, #e9defa);
+}
+
+.zh-export-confetti {
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: 50%;
+  inset-block-end: 0;
+  inline-size: min(100%, 26rem);
+  block-size: 96px;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(button:hover, button:focus-visible, .zh-command-search:focus-within) [data-sketch-stroke] {
+    animation: zh-sketch-stroke 360ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  :is(button:hover, button:focus-visible) [data-sketch-part="lid"] {
+    transform-box: fill-box;
+    transform-origin: right bottom;
+    animation: zh-sketch-lid 330ms cubic-bezier(.22, 1, .36, 1) both;
+  }
+
+  .zh-export-badge::after {
+    position: absolute;
+    inset: -25%;
+    background: linear-gradient(112deg, transparent 30%, #fffc 50%, transparent 70%);
+    animation: zh-export-sheen 650ms ease-out both;
+    content: "";
+  }
+
+  @keyframes zh-sketch-stroke {
+    from { stroke-dasharray: 1; stroke-dashoffset: .78; }
+    to { stroke-dasharray: 1; stroke-dashoffset: 0; }
+  }
+  @keyframes zh-sketch-lid {
+    35% { transform: translateY(-1.1px) rotate(9deg); }
+  }
+  @keyframes zh-export-sheen {
+    from { transform: translateX(-80%); }
+    to { transform: translateX(80%); }
+  }
+}
+
+@media print {
+  .zh-export-confetti, .zh-export-badge { display: none; }
+}
+
+.zh-variant__export-status { position: relative; display: flex; align-items: center; gap: .5rem; }

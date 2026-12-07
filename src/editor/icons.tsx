@@ -94,7 +94,7 @@ export const IconImage = () => (
   <svg {...base}>
     <rect x="3.5" y="5" width="17" height="14" rx="2" />
     <circle cx="9" cy="10" r="1.6" />
-    <path d="m5.5 17 4.5-4.5 3 3 2.5-2.5 3 4" />
+    <path d="m5.5 17 4.5-4.5 3 3 2.5-2.5 3 4" pathLength="1" data-sketch-stroke="" />
   </svg>
 )
 
@@ -124,7 +124,7 @@ export const IconFormula = () => (
     >
       ∑
     </text>
-    <path d="M17 5.5h-4v13h4" opacity="0.5" />
+    <path d="M17 5.5h-4v13h4" opacity="0.5" pathLength="1" data-sketch-stroke="" />
   </svg>
 )
 
@@ -153,7 +153,14 @@ export const IconInfo = () => (
 export const IconOpen = () => (
   <svg {...base}>
     <path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h3.6l1.6 2H19a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 19 18H5a1.5 1.5 0 0 1-1.5-1.5z" />
-    <path d="M3.5 11h17" opacity="0.5" />
+    <path d="M3.5 11h17" opacity="0.5" pathLength="1" data-sketch-stroke="" />
+  </svg>
+)
+
+export const IconTrash = () => (
+  <svg {...base} aria-hidden="true">
+    <path d="m6 8 1 11h10l1-11M10 11v5m4-5v5" />
+    <path d="M4.5 7h15M9 7V4.5h6V7" data-sketch-part="lid" />
   </svg>
 )
 
@@ -233,7 +240,7 @@ export const IconSpark = () => (
 
 export const IconSearch = () => (
   <svg {...base}>
-    <circle cx="11" cy="11" r="6.5" />
+    <circle cx="11" cy="11" r="6.5" pathLength="1" data-sketch-stroke="" />
     <path d="M16 16l4.5 4.5" />
   </svg>
 )

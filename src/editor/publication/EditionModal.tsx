@@ -86,7 +86,7 @@ const formatLabels = { docx: 'Word（.docx）', pdf: 'PDF', plain: 'Markdown（.
 
 export default function EditionModal({ editor, request, publication, typography, onClose, onFeedback }: {
   editor: Editor; request: EditionRequest; publication: PublicationLayout; typography: Typography
-  onClose(): void; onFeedback(text: string): void
+  onClose(): void; onFeedback(text: string, effect?: 'export'): void
 }) {
   const initialFormat = request.format ?? 'docx'
   const [edition, setEdition] = useState<Edition>(initialFormat === 'zhihu' ? 'zhihu' : 'student')
@@ -128,10 +128,10 @@ export default function EditionModal({ editor, request, publication, typography,
       if (format === 'pdf') await printEdition(title, filename, ready.body, publication)
       else if (format === 'plain') {
         downloadText(filename + '.md', projectImportedImages(getMarkdown(editor, doc), false), 'text/markdown;charset=utf-8')
-        onFeedback(`已导出「${filename}.md」。`)
+        onFeedback(`已导出「${filename}.md」。`, 'export')
       } else if (format === 'zhihu') {
         const result = await exportZhihuMarkdown(editor, title, { doc, filename, onPhase: (text) => { if (text) onFeedback(text) } })
-        onFeedback(result.text)
+        onFeedback(result.text, result.ok ? 'export' : undefined)
       } else {
         const word = await loadWordExporter()
         if ('error' in word) { setError(word.error); return }
@@ -142,7 +142,7 @@ export default function EditionModal({ editor, request, publication, typography,
         downloadBlob(filename + '.docx', result.blob)
         const notes = [result.missingImages && `${result.missingImages} 张图片未嵌入`,
           result.formulaWarnings && `${result.formulaWarnings} 个公式需核对`, failed && `${failed} 个图表保留源码`].filter(Boolean)
-        onFeedback(`已导出「${filename}.docx」。${notes.length ? notes.join('，') + '。' : ''}`)
+        onFeedback(`已导出「${filename}.docx」。${notes.length ? notes.join('，') + '。' : ''}`, 'export')
       }
       onClose()
     } catch (reason) {

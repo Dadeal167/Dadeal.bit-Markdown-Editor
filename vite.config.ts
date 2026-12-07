@@ -8,6 +8,16 @@ import { buildWallpaperSceneRuntime } from './scripts/wallpaperSceneRuntime.mjs'
 
 const EDITOR_NAME = 'Dadealbit Markdown 编辑器.html'
 
+function uiLibraryNotice(): Plugin {
+  const root = import.meta.dirname ?? process.cwd()
+  const notice = readFileSync(resolve(root, 'src/editor/toolbar/ui-library/LICENSE'), 'utf8')
+  return {
+    name: 'ui-library-notice',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace('</head>', () => `<!--\n${notice.trim()}\n-->\n</head>`),
+  }
+}
+
 function wallpaperSceneRuntime(): Plugin {
   const moduleId = 'virtual:wallpaper-scene-runtime'
   return {
@@ -100,6 +110,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      uiLibraryNotice(),
       wallpaperSceneRuntime(),
       singleFile && singleFilePlugin(spine, !online),
       online && {

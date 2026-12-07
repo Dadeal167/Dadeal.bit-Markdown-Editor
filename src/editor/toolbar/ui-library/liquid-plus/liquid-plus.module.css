@@ -1,0 +1,133 @@
+.root, .root *, .root *::before, .root *::after { box-sizing: border-box; }
+.root {
+  --lp-fill: #111113;
+  --lp-ink: rgb(255 255 255 / .92);
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
+}
+.root[data-tone="light"] { --lp-fill: #ececef; --lp-ink: #111113; }
+
+.canvas { position: absolute; top: 0; left: 0; max-width: none; pointer-events: none; }
+
+/* The + button: transparent, over the drawn circle, which it scales with. */
+.button {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--lp-ink);
+  cursor: pointer;
+  outline: none;
+}
+.button:focus-visible { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--lp-fill); }
+.mark { display: grid; place-items: center; width: 100%; height: 100%; }
+.mark svg, .glyph { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.mark svg { stroke-width: 2.1; }
+
+/* The pill's contents, centred on the pill and moved with it. */
+.layer { position: absolute; top: 0; left: 0; width: 0; height: 0; pointer-events: none; }
+.layer[data-shown] { pointer-events: auto; }
+.item {
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.item {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lp-ink);
+  cursor: pointer;
+  outline: none;
+}
+.item:focus-visible { box-shadow: inset 0 0 0 2px var(--lp-ink); }
+.glyph { stroke-width: 1.75; }
+
+/* Each icon grows in out of a blur, the outer two a moment after the inner two; they all leave at once, faster. */
+.item .glyph {
+  opacity: 0;
+  filter: blur(6px);
+  scale: .55;
+  translate: 0 5px;
+  transition: opacity .12s ease, filter .14s ease, scale .16s cubic-bezier(.4, 0, 1, 1), translate .16s ease;
+}
+.layer[data-shown] .item .glyph {
+  opacity: 1;
+  filter: blur(0);
+  scale: 1;
+  translate: 0 0;
+  transition: opacity .26s ease var(--d), filter .3s ease var(--d), scale .46s cubic-bezier(.34, 1.45, .5, 1) var(--d), translate .4s cubic-bezier(.22, 1, .36, 1) var(--d);
+}
+.item:active .glyph { scale: .88; transition-duration: .08s; }
+.layer[data-shown] .item .glyph { opacity: .78; }
+.layer[data-shown] .item[data-hover] .glyph { opacity: 1; }
+
+
+/* The stack: one bubble per icon, moved with its bubble. The icon grows in out of a blur as its bubble comes out, and
+   leaves at once, faster, as it goes back. Hovered, its bubble swells and the icon brightens. */
+.bubble {
+  position: absolute;
+  top: -24px;
+  left: -24px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--lp-ink);
+  cursor: pointer;
+  outline: none;
+  pointer-events: none;
+}
+.bubble[data-shown] { pointer-events: auto; }
+.bubble:focus-visible { box-shadow: inset 0 0 0 2px var(--lp-ink); }
+.bubble .glyph {
+  opacity: 0;
+  filter: blur(6px);
+  scale: .5;
+  translate: 0 6px;
+  transition: opacity .1s ease, filter .12s ease, scale .14s cubic-bezier(.4, 0, 1, 1), translate .14s ease;
+}
+.bubble[data-shown] .glyph {
+  opacity: .78;
+  filter: blur(0);
+  scale: 1;
+  translate: 0 0;
+  transition: opacity .24s ease, filter .28s ease, scale .44s cubic-bezier(.34, 1.45, .5, 1), translate .38s cubic-bezier(.22, 1, .36, 1);
+}
+.bubble[data-shown][data-hover] .glyph { opacity: 1; scale: 1.08; }
+.bubble[data-shown]:active .glyph { scale: .88; transition-duration: .08s; }
+
+
+/* Each icon's own little animation, played once when the pointer arrives on it. */
+.root [data-part] { transform-box: fill-box; transform-origin: center; }
+.root [data-part="wave"] { opacity: 0; transform-box: view-box; transform-origin: 12px 11px; }
+.root [data-part="flash"] { fill: transparent; }
+.root [data-play][data-icon="camera"] [data-part="body"] { animation: lp-press .46s cubic-bezier(.3, .7, .4, 1); }
+.root [data-play][data-icon="camera"] [data-part="lens"] { animation: lp-shutter .54s cubic-bezier(.3, .7, .4, 1); }
+.root [data-play][data-icon="camera"] [data-part="flash"] { animation: lp-flash .5s ease-out; }
+.root [data-play][data-icon="photo"] [data-part="sun"] { animation: lp-rise .62s cubic-bezier(.22, 1, .36, 1); }
+.root [data-play][data-icon="photo"] [data-part="hill"] { stroke-dasharray: 1 1; animation: lp-draw .56s cubic-bezier(.45, 0, .2, 1); }
+.root [data-play][data-icon="voice"] [data-part="head"] { transform-origin: 50% 100%; animation: lp-wiggle .64s ease-in-out; }
+.root [data-play][data-icon="voice"] [data-part="wave"] { animation: lp-wave .7s ease-out; }
+.root [data-play][data-icon="file"] [data-part="clip"] { stroke-dasharray: 1 1; transform-box: view-box; transform-origin: 16px 6px; animation: lp-draw .6s cubic-bezier(.45, 0, .2, 1), lp-swing .7s cubic-bezier(.3, .7, .4, 1); }
+
+@keyframes lp-press { 0% { transform: scale(1); } 28% { transform: scale(.9); } 62% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes lp-shutter { 0% { transform: scale(1); } 30% { transform: scale(.4); } 66% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes lp-flash { 0% { fill: transparent; transform: scale(1); } 22% { fill: currentColor; transform: scale(2.4); } 100% { fill: transparent; transform: scale(1); } }
+@keyframes lp-rise { 0% { opacity: 0; transform: translateY(4px); } 55% { opacity: 1; transform: translateY(-1.4px); } 100% { opacity: 1; transform: translateY(0); } }
+@keyframes lp-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes lp-wiggle { 0% { transform: rotate(0); } 20% { transform: rotate(-13deg); } 45% { transform: rotate(10deg); } 70% { transform: rotate(-5deg); } 100% { transform: rotate(0); } }
+@keyframes lp-wave { 0% { opacity: 0; transform: scale(.6); } 30% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1.3); } }
+@keyframes lp-swing { 0% { transform: rotate(-16deg); } 55% { transform: rotate(7deg); } 80% { transform: rotate(-2deg); } 100% { transform: rotate(0); } }

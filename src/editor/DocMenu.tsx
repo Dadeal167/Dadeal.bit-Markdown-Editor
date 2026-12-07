@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { Doc, DocVersion } from './documents'
 import { docLabel } from './documents'
 import { useAnchoredMenu } from './useAnchoredMenu'
+import { ConfirmMorph } from './toolbar/ui-library/confirm-morph/confirm-morph'
+import { IconOpen, IconTrash } from './icons'
 import { documentTemplates, type DocumentTemplate } from './documentTemplates'
 import type { useDraftBackup } from './workspace/useDraftBackup'
 
@@ -18,12 +20,12 @@ interface Props {
   showTemplatesFirst: boolean
   draftBackup: ReturnType<typeof useDraftBackup>
   onSaveBeforeBackup(): Promise<void>
-  onDelete(id: string): void
-  onRestoreTrashed(id: string): string
+  onDelete(id: string): boolean
+  onRestoreTrashed(id: string): { ok: boolean; text: string }
   onSaveVersion(): string
   onRestoreVersion(version: DocVersion): string
   onCompareVersion?(version: DocVersion): void
-  onBackup(): string
+  onBackup(): void
   onRestore(file: File): Promise<string>
   onCloudSync?(): void
 }
@@ -62,16 +64,34 @@ export default function DocMenu({
 }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const menu = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
   useAnchoredMenu(open, ref, menu)
   const backupInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [section, setSection] = useState<'docs' | 'templates' | 'trash' | 'history'>('docs')
   const [selectedVersion, setSelectedVersion] = useState<DocVersion | null>(null)
+  const [recentMoves, setRecentMoves] = useState<{ id: string; index: number }[]>([])
+
+  useEffect(() => {
+    if (!open || section !== 'docs') setRecentMoves([])
+  }, [open, section])
+
+  const visibleDocs = [...docs]
+  for (const move of recentMoves) {
+    const doc = trashed.find(({ id }) => id === move.id)
+    if (doc) visibleDocs.splice(move.index, 0, doc)
+  }
+
+  const finishMove = (id: string) => {
+    setRecentMoves((moves) => moves.filter((move) => move.id !== id))
+  }
+
 
   const backup = () => {
     try {
-      setFeedback(onBackup())
+      onBackup()
+      setFeedback('')
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : '备份导出失败。')
     }
@@ -117,9 +137,7 @@ export default function DocMenu({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => { setSection('docs'); setSelectedVersion(null); setFeedback(''); onOpenChange(!open) }}
       >
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H9l1.5 2h8A1.5 1.5 0 0 1 20 7.5v11A1.5 1.5 0 0 1 18.5 20h-13A1.5 1.5 0 0 1 4 18.5z" />
-        </svg>
+        <IconOpen />
         <span className="zh-btn__label">文档</span>
       </button>
 
@@ -157,35 +175,61 @@ export default function DocMenu({
             ))}
           </div>}
           {draftBackup.reminder && <p className="zh-docmenu__foot">草稿已经三天没有备份，可以导出一份到本地。</p>}
-          {section === 'docs' && <div className="zh-docmenu__list">
-            {docs.map((d) => (
-              <div key={d.id} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
+          {section === 'docs' && <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
+            {visibleDocs.map((d, index) => (
+              <div key={d.id} data-doc-id={d.id} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
                 <button
                   type="button"
                   className="zh-docmenu__open"
                   title="切换到此文档"
+                  disabled={Boolean(d.trashedAt)}
                   onClick={() => {
                     if (d.id !== currentId) onSwitch(d.id)
                     onOpenChange(false)
                   }}
                 >
-                  <span className="zh-docmenu__title">{docLabel(d)}</span>
+                  <span className="zh-docmenu__title" title={docLabel(d)}>{docLabel(d)}</span>
                   <span className="zh-docmenu__time">
-                    {d.id === currentId ? '正在编辑 · ' : ''}
-                    {relTime(d.at)}
+                    {d.trashedAt ? '已移入回收站' : (d.id === currentId ? '正在编辑 · ' : '') + relTime(d.at)}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="zh-docmenu__del"
-                  title="移入回收站"
-                  onClick={() => {
-                    const name = docLabel(d)
-                    if (window.confirm('将「' + name + '」移入回收站？')) onDelete(d.id)
+                <ConfirmMorph
+                  className="zh-docmenu__delete"
+                  icon={<IconTrash />}
+                  prompt="移入回收站？"
+                  confirmLabel="移入"
+                  cancelLabel="取消"
+                  pendingLabel="正在移动"
+                  doneLabel="已移入回收站"
+                  undoLabel="撤销"
+                  undoingLabel="正在恢复"
+                  failedLabel="移动失败"
+                  retryLabel="重试"
+                  timeout={0}
+                  onConfirm={() => {
+                    // Switching the current editor content can flush React before the action returns.
+                    setRecentMoves((moves) => [...moves, { id: d.id, index }])
+                    try {
+                      if (!onDelete(d.id)) throw new Error('无法移入回收站。')
+                    } catch (error) {
+                      finishMove(d.id)
+                      throw error
+                    }
+                  }}
+                  onUndo={() => {
+                    const result = onRestoreTrashed(d.id)
+                    if (!result.ok) { setFeedback(result.text); throw new Error(result.text) }
+                    finishMove(d.id)
+                  }}
+                  onCommit={() => {
+                    if (document.activeElement?.closest<HTMLElement>('[data-doc-id]')?.dataset.docId === d.id) {
+                      list.current?.focus({ preventScroll: true })
+                    }
+                    finishMove(d.id)
                   }}
                 >
-                  ✕
-                </button>
+                  <span className="zh-docmenu__delete-label">移入回收站：{docLabel(d)}</span>
+                </ConfirmMorph>
               </div>
             ))}
           </div>}
@@ -198,7 +242,7 @@ export default function DocMenu({
                   <span className="zh-docmenu__title">{docLabel(doc)}</span>
                   <span className="zh-docmenu__time">{new Date(doc.trashedAt ?? doc.at).toLocaleString()}</span>
                 </div>
-                <button type="button" className="zh-docmenu__new" onClick={() => setFeedback(onRestoreTrashed(doc.id))}>恢复</button>
+                <button type="button" className="zh-docmenu__new" onClick={() => setFeedback(onRestoreTrashed(doc.id).text)}>恢复</button>
               </div>
             ))}
           </div>}

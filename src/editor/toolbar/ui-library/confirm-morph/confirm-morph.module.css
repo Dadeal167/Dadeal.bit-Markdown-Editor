@@ -1,0 +1,254 @@
+.root {
+  --cm-fg: oklch(15% 0 0);
+  --cm-fg-2: oklch(46% 0 0);
+  --cm-fg-3: oklch(59% 0 0);
+  --cm-surface: #fff;
+  --cm-edge: oklch(93.5% 0 0);
+  --cm-edge-soft: oklch(96.5% 0 0);
+  --cm-danger: oklch(53% .18 10);
+  --cm-success: oklch(50% .12 162);
+  --cm-line: oklch(62% 0 0);
+  --cm-ease: cubic-bezier(.22, 1, .36, 1);
+  /* Springs with no bounce, sampled. The pill grows on the slow one (0.28 s to the eye) and shrinks on the faster (0.24 s). */
+  --cm-grow: linear(0, 0.0311, 0.1043, 0.1978, 0.2976, 0.3955, 0.4867, 0.5688, 0.641, 0.7032, 0.7562, 0.8009, 0.8381, 0.8688, 0.8942, 0.9149, 0.9317, 0.9454, 0.9564, 0.9653, 0.9724, 0.9781, 0.9826, 0.9863, 0.9892, 0.9914, 0.9933, 0.9947, 0.9958, 0.9967, 0.9974, 0.998, 0.9984, 0.9988, 0.999, 0.9992, 0.9994, 0.9995, 0.9996, 0.9997, 0.9998, 0.9998, 0.9999, 0.9999, 1);
+  --cm-grow-ms: 642ms;
+  --cm-shrink: linear(0, 0.0311, 0.1043, 0.1978, 0.2976, 0.3955, 0.4867, 0.5688, 0.641, 0.7032, 0.7562, 0.8009, 0.8381, 0.8688, 0.8942, 0.9149, 0.9317, 0.9454, 0.9564, 0.9653, 0.9724, 0.9781, 0.9826, 0.9863, 0.9892, 0.9914, 0.9933, 0.9947, 0.9958, 0.9967, 0.9974, 0.998, 0.9984, 0.9988, 0.999, 0.9992, 0.9994, 0.9995, 0.9996, 0.9997, 0.9998, 0.9998, 0.9999, 0.9999, 1);
+  --cm-shrink-ms: 550ms;
+  /* Quicker still (0.2 s): the check's disc, and a hold let go early. */
+  --cm-quick: linear(0, 0.0446, 0.1443, 0.2642, 0.3849, 0.4963, 0.594, 0.6768, 0.7452, 0.8009, 0.8454, 0.8807, 0.9084, 0.93, 0.9467, 0.9596, 0.9694, 0.9769, 0.9826, 0.987, 0.9902, 0.9927, 0.9946, 0.9959, 0.997, 0.9978, 0.9983, 0.9988, 0.9991, 0.9993, 0.9995, 0.9996, 0.9997, 0.9998, 0.9999, 0.9999, 1);
+  --cm-quick-ms: 458ms;
+  /* The close onto a result lands a hair past its width and settles back. */
+  --cm-bounce: linear(0, 0.0183, 0.066, 0.1338, 0.2142, 0.3009, 0.3895, 0.4762, 0.5586, 0.6348, 0.704, 0.7654, 0.819, 0.8649, 0.9036, 0.9356, 0.9614, 0.9819, 0.9977, 1.0094, 1.0178, 1.0233, 1.0266, 1.0282, 1.0283, 1.0274, 1.0258, 1.0237, 1.0213, 1.0188, 1.0163, 1.0139, 1.0116, 1.0096, 1.0077, 1.006, 1.0046, 1.0034, 1.0024, 1.0015, 1.0008, 1.0003, 0.9999, 0.9996, 1);
+  /* A change made by a press starts counting at the press, one frame before the browser first draws it. */
+  --cm-lead: 0ms;
+  --cm-press: -16.667ms;
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+  color: var(--cm-fg);
+  font-family: var(--font-inter, var(--ul-font));
+  font-size: 13px;
+  letter-spacing: -.01em;
+  line-height: 20px;
+  -webkit-tap-highlight-color: transparent;
+}
+/* On a dark page: a raised dark pill, light words, and a danger and a success bright enough to read on it. */
+:global(:root[data-theme="dark"]) .root { --cm-fg: oklch(95% 0 0); --cm-fg-2: oklch(74% 0 0); --cm-fg-3: oklch(56% 0 0); --cm-surface: #2b2b2e; --cm-edge: oklch(34% 0 0); --cm-edge-soft: oklch(29% 0 0); --cm-danger: oklch(72% .17 15); --cm-success: oklch(74% .14 162); --cm-line: oklch(64% 0 0); }
+.root[data-lead] { --cm-lead: -16.667ms; }
+.root, .root :focus { outline: none; }
+
+/* One pill for every state. Only its width changes, and the faces swap inside it. */
+.surface {
+  position: relative;
+  display: flex;
+  height: 32px;
+  max-width: 100%;
+  justify-content: flex-start;
+  overflow: clip;
+  border-radius: 999px;
+  background: var(--cm-surface);
+  box-shadow: 0 1px 2px oklch(0% 0 0 / .035);
+  transition: width var(--cm-shrink-ms) var(--cm-shrink) var(--cm-lead), transform .15s var(--cm-ease), box-shadow .2s var(--cm-ease);
+}
+.surface[data-grow] { transition-duration: var(--cm-grow-ms), .15s, .2s; transition-timing-function: var(--cm-grow), var(--cm-ease), var(--cm-ease); }
+.root[data-state="done"] .surface { transition-duration: 466ms, .15s, .2s; transition-timing-function: var(--cm-bounce), var(--cm-ease), var(--cm-ease); }
+.surface::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--cm-edge);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color .2s var(--cm-ease);
+}
+.root[data-disabled][data-state="idle"] .surface { box-shadow: none; }
+.root[data-disabled][data-state="idle"] .surface::after { border-color: var(--cm-edge-soft); }
+
+.face {
+  display: flex;
+  flex: none;
+  height: 100%;
+  align-items: center;
+  gap: 2px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+.face[data-face="idle"] { padding: 0; }
+/* The old face steps out of the flow and fades at once. */
+.face[data-leaving] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  animation: cm-out 100ms var(--cm-ease) var(--cm-lead) both;
+}
+/* The new one's parts come out of a slight blur just behind it. Once in, nothing is left running on them, so the
+   face at rest is drawn exactly as the first one was. */
+.face[data-enter] .part { animation: cm-in 180ms cubic-bezier(.16, 1, .3, 1) calc(30ms + var(--cm-lead)) backwards; }
+@keyframes cm-out { to { opacity: 0; } }
+@keyframes cm-in { from { opacity: 0; filter: blur(2px); } }
+
+/* Closing on a result: the question blurs away as it shrinks, and the result comes up out of the blur behind the width. */
+.root[data-state="done"] .face[data-leaving] { animation: cm-out .12s ease-in var(--cm-lead) both, cm-blur-out .14s ease-in var(--cm-lead) both, cm-shrink-out .16s ease-in var(--cm-lead) both; }
+.face[data-face="done"][data-enter] { animation: cm-settle .24s cubic-bezier(.45, 0, .55, 1) calc(90ms + var(--cm-lead)) backwards, cm-slide .3s var(--cm-ease) calc(90ms + var(--cm-lead)) backwards; }
+.face[data-face="done"][data-enter] .part { animation: cm-rise .2s var(--cm-ease) var(--cm-lead) backwards; }
+@keyframes cm-blur-out { to { filter: blur(6px); } }
+@keyframes cm-shrink-out { to { scale: .94; translate: 6px 0; } }
+@keyframes cm-settle { from { opacity: 0; filter: blur(6px); scale: .94; } }
+@keyframes cm-slide { from { translate: -6px 0; } }
+@keyframes cm-rise { from { opacity: 0; filter: blur(6px); translate: 0 5px; } }
+
+.part, .trigger { display: inline-flex; height: 100%; align-items: center; }
+/* Each part keeps its own layer at rest too, so a tint under the pointer blends the same before, during and after a change. */
+.part { filter: blur(0); }
+.trigger {
+  gap: 8px;
+  padding: 0 16px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cm-fg);
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: inherit;
+  cursor: pointer;
+  transition: background-color .15s var(--cm-ease), color .15s var(--cm-ease);
+}
+.trigger:active:not(:disabled) { background: color-mix(in oklab, var(--cm-fg) 9%, transparent); transition-duration: 0s; }
+.trigger:focus-visible { background: color-mix(in oklab, var(--cm-fg) 6%, transparent); }
+.trigger:disabled { color: var(--cm-fg-3); cursor: not-allowed; }
+.icon { display: grid; width: 16px; height: 16px; place-items: center; color: var(--cm-fg-2); }
+.icon > svg { width: 16px; height: 16px; }
+.trigger:disabled .icon { color: inherit; opacity: .7; }
+
+.prompt { position: relative; max-width: 16rem; overflow: hidden; padding: 0 8px 0 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.prompt > span { overflow: hidden; text-overflow: ellipsis; }
+.prompt[data-failed] { color: var(--cm-danger); }
+/* The timer is drawn along the pill's own bottom edge, under the question: both ends fade over a few pixels,
+   no more. The line slides out to the left as time runs down, so that soft end keeps its length. */
+.countdown {
+  position: absolute;
+  left: 10px;
+  right: 8px;
+  bottom: 1px;
+  height: 2px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 5px);
+  transition: opacity .15s var(--cm-ease);
+}
+.countdown::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 1px;
+  background: linear-gradient(90deg, var(--cm-line) calc(100% - 5px), transparent);
+  animation: cm-countdown var(--cm-timeout) linear forwards;
+}
+.countdown[data-paused]::before { animation-play-state: paused; }
+.countdown[data-off] { opacity: 0; }
+@keyframes cm-countdown { to { transform: translateX(-100%); } }
+
+.confirm, .secondary {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  height: 24px;
+  place-items: center;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .15s var(--cm-ease), color .15s var(--cm-ease), transform .15s var(--cm-ease);
+}
+.secondary { background: transparent; color: var(--cm-fg-2); }
+.face[data-face="done"] .secondary { color: var(--cm-fg); }
+.secondary:focus-visible { background: color-mix(in oklab, var(--cm-fg) 8%, transparent); color: var(--cm-fg); }
+.secondary:disabled { opacity: .45; cursor: not-allowed; }
+.secondary:active:not(:disabled) { background: color-mix(in oklab, var(--cm-fg) 11%, transparent); color: var(--cm-fg); transition-duration: 0s, 0s, .15s; }
+.confirm { overflow: clip; background: color-mix(in oklab, var(--cm-danger) 13%, transparent); color: var(--cm-danger); }
+.confirm:focus-visible { background: color-mix(in oklab, var(--cm-danger) 20%, transparent); }
+.confirm:active:not([data-busy]), .confirm[data-holding] { background: color-mix(in oklab, var(--cm-danger) 22%, transparent); transition-duration: 0s, 0s, .15s; }
+.confirm[data-busy] { cursor: progress; }
+
+/* While the action runs the button's label gives way to a spinner, in whichever color the button is by then. */
+.confirmLabel { grid-area: 1 / 1; transition: opacity .15s var(--cm-ease), scale .2s var(--cm-ease); }
+.working {
+  grid-area: 1 / 1;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0;
+  scale: .6;
+  transition: opacity .15s var(--cm-ease), scale var(--cm-quick-ms) var(--cm-quick);
+}
+.confirm[data-busy] .confirmLabel { opacity: 0; scale: .94; }
+.confirm[data-busy] .working { opacity: 1; scale: 1; animation: cm-spin .7s linear infinite; }
+.root[data-mode="hold"] .confirm { user-select: none; }
+
+/* Held down, the button fills from the left at an even pace. Let go early and the fill springs back from where it stood.
+   Both are animations: a transition back would be cut short, as browsers shorten one that reverses. */
+.fill {
+  position: absolute;
+  inset: 0;
+  display: inline-grid;
+  place-items: center;
+  background: var(--cm-danger);
+  color: var(--cm-surface);
+  pointer-events: none;
+  clip-path: inset(0 100% 0 0 round 999px);
+}
+.confirm[data-holding] .fill { animation: cm-hold var(--cm-hold) linear var(--cm-press) both; }
+.confirm[data-releasing] .fill { animation: cm-release var(--cm-quick-ms) var(--cm-quick) var(--cm-press) backwards; }
+@keyframes cm-hold { to { clip-path: inset(0 0 0 0 round 999px); } }
+@keyframes cm-release { from { clip-path: inset(0 var(--cm-held, 100%) 0 0 round 999px); } }
+
+.status { gap: 8px; padding: 0 10px 0 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.status > svg { flex: none; }
+.face[data-face="pending"] .status { padding-inline: 12px 16px; color: var(--cm-fg-2); }
+.face[data-face="done"]:not(:has(.secondary)) .status { padding-right: 14px; }
+.spinner { animation: cm-spin .7s linear infinite; }
+@keyframes cm-spin { to { rotate: 360deg; } }
+
+/* The check: its disc swells in, then the tick is drawn. */
+.check { width: 18px; height: 18px; }
+.checkDisc { fill: var(--cm-success); transform-box: fill-box; transform-origin: 50% 50%; }
+.checkTick { stroke: var(--cm-surface); stroke-dasharray: 1 1; }
+.face[data-enter] .checkDisc { animation: cm-disc-fade 100ms ease-out var(--cm-lead) backwards, cm-disc-grow var(--cm-quick-ms) var(--cm-quick) var(--cm-lead) backwards; }
+.face[data-enter] .checkTick { animation: cm-tick 200ms cubic-bezier(.16, 1, .3, 1) calc(60ms + var(--cm-lead)) backwards; }
+@keyframes cm-disc-fade { from { opacity: 0; } }
+@keyframes cm-disc-grow { from { transform: scale(.7); } }
+@keyframes cm-tick { from { stroke-dasharray: 0 1; } }
+
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (hover: hover) and (pointer: fine) {
+  .trigger:hover:not(:disabled):not(:active) { background: color-mix(in oklab, var(--cm-fg) 5%, transparent); }
+  .secondary:hover:not(:active):not(:disabled) { background: color-mix(in oklab, var(--cm-fg) 7%, transparent); color: var(--cm-fg); }
+  .confirm:hover:not(:active):not([data-holding]):not([data-busy]) { background: color-mix(in oklab, var(--cm-danger) 18%, transparent); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .root[data-state="idle"]:has(.trigger:active:not(:disabled)) .surface { transform: scale(.97); }
+  .confirm:active:not([data-busy]), .confirm[data-holding]:not([data-busy]), .secondary:active:not(:disabled) { transform: scale(.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confirm, .secondary, .surface, .surface::after, .trigger { transition-duration: 0s; }
+  .face[data-enter] .part, .face[data-leaving], .face[data-enter] .checkDisc, .face[data-enter] .checkTick, .confirm[data-releasing] .fill, .root[data-state="done"] .face[data-leaving], .face[data-face="done"][data-enter] { animation-duration: 0s; animation-delay: 0s; }
+  .confirmLabel, .working { transition-duration: 0s; }
+  /* The line still times the question out; it just is not drawn. */
+  .countdown { opacity: 0; }
+  /* A hold still takes its time; only the sweep is dropped, and the button fills at the end. */
+  .confirm[data-holding] .fill { animation-timing-function: step-end; }
+  .spinner { animation-duration: 1.6s; }
+}
+@media (prefers-contrast: more) {
+  .surface::after { border-color: oklch(70% 0 0); }
+  .confirm { background: color-mix(in oklab, var(--cm-danger) 22%, transparent); }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { buildStandaloneHtml, downloadBlob } from '../editorActions'
+import ExportFeedback from '../ExportFeedback'
 import { useEscapeClose } from '../useEscapeClose'
 import { renderSourcePreview } from '../workspace/sourceReview'
 import { createInteractiveWidget, initializeHandoutWidgets, parsePlot, PLOT_LANGUAGE, projectInteractiveHandout } from './interactiveHandout'
@@ -34,7 +35,7 @@ export default function VariantTools({ editor, title, onClose }: { editor: Edito
   const [teacher, setTeacher] = useState(false)
   const [format, setFormat] = useState<'md' | 'html'>('html')
   const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState<{ text: string; exported?: boolean } | null>(null)
   const { papers, issues } = useMemo(() => organizeVariantPapers(sourceBlocks(editor), (source) => Boolean(parsePlot(source))), [editor])
   useEscapeClose(!busy, onClose)
   const paper = papers[selected]
@@ -51,7 +52,7 @@ export default function VariantTools({ editor, title, onClose }: { editor: Edito
   const exportPapers = async () => {
     if (!papers.length || busy) return
     setBusy(true)
-    setStatus('')
+    setStatus(null)
     try {
       const files: Record<string, Uint8Array> = {}
       const encoder = new TextEncoder()
@@ -75,9 +76,9 @@ export default function VariantTools({ editor, title, onClose }: { editor: Edito
       const zip = zipSync(files, { level: 6 })
       const basename = title.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/^[ .]+|[ .]+$/g, '').slice(0, 80) || '练习'
       downloadBlob(basename + '-参数试卷.zip', new Blob([new Uint8Array(zip)], { type: 'application/zip' }))
-      setStatus('已导出 ' + papers.length + ' 套试卷及对应教师答案。')
+      setStatus({ text: '已导出 ' + papers.length + ' 套试卷及对应教师答案。', exported: true })
     } catch {
-      setStatus('无法导出试卷。请检查模板后重试。')
+      setStatus({ text: '无法导出试卷。请检查模板后重试。' })
     } finally {
       setBusy(false)
     }
@@ -118,7 +119,10 @@ export default function VariantTools({ editor, title, onClose }: { editor: Edito
             </li>)}
           </ol>
         </>}
-        <p role="status">{status}</p>
+        <div className="zh-variant__export-status">
+          {status?.exported && <ExportFeedback effect="batch" />}
+          <span role="status">{status?.text}</span>
+        </div>
       </div>
       <div className="zh-modal__footer">
         <button className="zh-btn-plain" type="button" disabled={busy} onClick={insertSample}>插入参数题模板</button>

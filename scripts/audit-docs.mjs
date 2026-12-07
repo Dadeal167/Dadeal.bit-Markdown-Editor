@@ -74,7 +74,13 @@ const md = () => page.evaluate(() => window.__MD__?.() ?? '')
 const store = () =>
   page.evaluate((k) => {
     const raw = localStorage.getItem(k)
-    return raw ? JSON.parse(raw) : null
+    if (!raw) return null
+    const stored = JSON.parse(raw)
+    return {
+      ...stored,
+      docs: stored.docs.filter((doc) => !doc.trashedAt),
+      trashed: stored.docs.filter((doc) => doc.trashedAt),
+    }
   }, DOCS_KEY)
 const openMenu = async () => {
   // 幂等：已经开着就别再点（再点会把它收起来）
@@ -85,6 +91,11 @@ const openMenu = async () => {
 const closeMenu = async () => {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(200)
+}
+const moveToTrash = async (row) => {
+  await row.getByRole('button', { name: /^移入回收站：/ }).click()
+  await row.getByRole('button', { name: '移入', exact: true }).click()
+  await row.getByRole('button', { name: '撤销', exact: true }).waitFor()
 }
 
 await page.goto(BASE, { waitUntil: 'load', timeout: 60000 })
@@ -137,9 +148,15 @@ record(
 const importedFile = resolve(tmpdir(), 'multi-doc-import.md')
 writeFileSync(importedFile, '# 导入的文档\n\n来自外部文件。$a^2+b^2=c^2$\n', 'utf-8')
 const countBeforeImport = (await store()).docs.length
+const openChoices = page.getByRole('button', { name: '打开方式', exact: true })
+let importButton = page.getByTitle('打开', { exact: true })
+if (await openChoices.isVisible()) {
+  await openChoices.click()
+  importButton = page.getByRole('button', { name: '导入为浏览器草稿', exact: true })
+}
 const [chooser] = await Promise.all([
   page.waitForEvent('filechooser', { timeout: 6000 }),
-  page.locator('.zh-btn[title="打开"]').click(),
+  importButton.click(),
 ])
 await chooser.setFiles(importedFile)
 await page.waitForTimeout(1200)
@@ -155,19 +172,26 @@ record(
   afterImport.docs.some((d) => d.title === '函数笔记' && d.md.includes('新文档里的内容')),
 )
 
-/* ---------- 7. 删除文档 ---------- */
+/* ---------- 7. 移入回收站，验证撤销与刷新后的状态 ---------- */
 await openMenu()
 const beforeDel = await store()
 const target = beforeDel.docs.find((doc) => doc.id !== beforeDel.currentId)
 const countBeforeDel = beforeDel.docs.length
-page.once('dialog', (d) => d.accept())
-await page.locator('.zh-docmenu__item', { hasText: 'multi-doc-import' }).locator('.zh-docmenu__del').click()
+const importedRow = page.locator('.zh-docmenu__item', { hasText: 'multi-doc-import' })
+await moveToTrash(importedRow)
+await importedRow.getByRole('button', { name: '撤销', exact: true }).click()
+await importedRow.getByRole('button', { name: /^移入回收站：/ }).waitFor()
+await page.waitForTimeout(700)
+record('撤销后文档回到列表', (await store()).docs.some((doc) => doc.id === beforeDel.currentId))
+await importedRow.locator('.zh-docmenu__open').click()
+await openMenu()
+await moveToTrash(importedRow)
 await page.waitForTimeout(800)
 const afterDel = await store()
 record(
-  '删除文档：数量 -1 并自动切到别的文档',
+  '移入回收站：活动文档数量 -1 并自动切到别的文档',
   afterDel.docs.length === countBeforeDel - 1 && afterDel.currentId === target.id &&
-    afterDel.docs.every((doc) => doc.id !== beforeDel.currentId),
+    afterDel.trashed.some((doc) => doc.id === beforeDel.currentId),
   `${countBeforeDel} → ${afterDel.docs.length} 篇`,
 )
 const matchesTarget = async () =>
@@ -177,11 +201,10 @@ await page.reload({ waitUntil: 'load', timeout: 60000 })
 await ready()
 record('刷新后仍是目标文档，旧正文没有被写进去', await matchesTarget())
 
-/* ---------- 8. 只剩一篇时不允许再删（全程走 UI，不直接改存储） ---------- */
+/* ---------- 8. 移走最后一篇时，打开新的空草稿 ---------- */
 let guard = 0
 while ((await store()).docs.length > 1 && guard < 6) {
   await openMenu()
-  page.once('dialog', (d) => d.accept())
   // 删非当前那一篇，避免切文档干扰
   const current = (await store()).currentId
   const items = page.locator('.zh-docmenu__item')
@@ -190,8 +213,8 @@ while ((await store()).docs.length > 1 && guard < 6) {
   for (let i = 0; i < total; i += 1) {
     const row = items.nth(i)
     const isActive = (await row.getAttribute('class'))?.includes('--active')
-    if (!isActive) {
-      await row.locator('.zh-docmenu__del').click()
+    if (!isActive && await row.locator('.zh-docmenu__open').isEnabled()) {
+      await moveToTrash(row)
       clicked = true
       break
     }
@@ -204,17 +227,14 @@ const leftCount = (await store()).docs.length
 record('可以一路删到只剩一篇', leftCount === 1, `剩 ${leftCount} 篇（当前 ${(await store()).currentId}）`)
 
 await openMenu()
-let alerted = ''
-page.once('dialog', (d) => {
-  alerted = d.message()
-  d.accept()
-})
-await page.locator('.zh-docmenu__del').first().click()
+const last = (await store()).currentId
+await moveToTrash(page.locator(`[data-doc-id=${JSON.stringify(last)}]`))
 await page.waitForTimeout(600)
+const emptied = await store()
 record(
-  '只剩一篇时拦下删除',
-  (await store()).docs.length === 1 && alerted.includes('至少要留一篇'),
-  `alert="${alerted}"`,
+  '移走最后一篇后保留原稿并打开一篇空草稿',
+  emptied.docs.length === 1 && emptied.currentId !== last && emptied.trashed.some((doc) => doc.id === last) &&
+    (await page.locator('.zh-title').inputValue()) === '',
 )
 await closeMenu()
 

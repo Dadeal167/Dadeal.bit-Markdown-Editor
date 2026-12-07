@@ -1,0 +1,95 @@
+.zh-mobile-insert {
+  --zh-mobile-insert-ink: #fff;
+  --zh-mobile-insert-fill: #111113;
+  position: fixed;
+  inset-inline-end: max(0px, env(safe-area-inset-right, 0px));
+  inset-block-end: max(46px + env(safe-area-inset-bottom, 0px), var(--zh-mobile-keyboard-offset, 0px));
+  z-index: 21;
+  pointer-events: none;
+}
+
+.zh-mobile-insert[data-tone='light'] {
+  --zh-mobile-insert-ink: #111113;
+  --zh-mobile-insert-fill: #ececef;
+}
+
+.zh-mobile-insert button[aria-expanded],
+.zh-mobile-insert__static-menu button {
+  pointer-events: auto;
+}
+
+.zh-mobile-insert button[data-insert-label][data-shown]::after {
+  position: absolute;
+  inset-inline-end: calc(100% + 6px);
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  padding: 4px 8px;
+  border: 1px solid var(--zh-line);
+  border-radius: 999px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font: 500 13px / 1.4 var(--zh-font);
+  white-space: nowrap;
+  content: attr(data-insert-label);
+}
+
+.zh-mobile-insert[data-mode='static'] {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  inset-inline-end: max(32px, env(safe-area-inset-right, 0px));
+  inset-block-end: max(56px + env(safe-area-inset-bottom, 0px), var(--zh-mobile-keyboard-offset, 0px) + 10px);
+}
+
+.zh-mobile-insert__static-menu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(65px, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--zh-line);
+  border-radius: 14px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  box-shadow: 0 2px 12px #0002;
+}
+
+.zh-mobile-insert__static-menu button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 44px;
+  padding-inline: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: 500 13px / 1 var(--zh-font);
+  cursor: pointer;
+}
+
+.zh-mobile-insert__static-menu button span { display: flex; }
+.zh-mobile-insert__static-menu button svg { width: 18px; height: 18px; }
+.zh-mobile-insert__static-menu button:hover { background: var(--zh-hover); }
+
+.zh-mobile-insert__static-trigger {
+  display: grid;
+  place-items: center;
+  inline-size: 56px;
+  block-size: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--zh-mobile-insert-fill);
+  color: var(--zh-mobile-insert-ink);
+  font: 400 27px / 1 var(--zh-font);
+  cursor: pointer;
+}
+
+.zh-mobile-insert[data-mode='static'] button:focus-visible {
+  outline: 2px solid var(--zh-blue);
+  outline-offset: 2px;
+}
+
+@media print {
+  .zh-mobile-insert { display: none !important; }
+}

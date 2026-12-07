@@ -998,21 +998,6 @@ body {
   color: var(--zh-secondary);
 }
 
-.zh-docmenu__del {
-  border: none;
-  background: none;
-  color: var(--zh-secondary);
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.zh-docmenu__del:hover {
-  background: #fdecea;
-  color: #d93025;
-}
-
 .zh-docmenu__foot {
   padding: 6px 10px;
   border-top: 1px solid var(--zh-line);

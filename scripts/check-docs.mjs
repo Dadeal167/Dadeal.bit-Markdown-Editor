@@ -41,7 +41,7 @@ try {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 
-  assert.ok(readme.includes('工具 → 动态壁纸与鼠标特效 → 背景'), 'README 应给出动态壁纸的新入口。')
+  assert.ok(!readme.includes('docs/screenshots/wallpaper'), 'README 不应恢复已移除的壁纸展示。')
   await page.getByTitle('更多', { exact: true }).click()
   assert.equal(await page.getByRole('button', { name: '时钟显示秒数', exact: true }).count(), 0)
   assert.match(await page.locator('.zh-statusbar__clock-digits').innerText(), /^\d{2}:\d{2}$/)

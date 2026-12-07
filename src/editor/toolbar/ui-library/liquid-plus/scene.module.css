@@ -1,0 +1,8 @@
+.stage { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; background: #fff; }
+.row { display: flex; gap: 64px; align-items: center; }
+
+/* Two pairs in the same place; the one not shown fades out and lets the pointer through. Bottoms aligned, so the two
+   + buttons sit level. */
+.show { display: grid; }
+.layer { grid-area: 1 / 1; display: flex; align-items: flex-end; gap: 74px; transition: opacity .5s ease; }
+.layer[data-off] { opacity: 0; pointer-events: none; }
