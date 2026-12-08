@@ -9,6 +9,8 @@ import MobileInsertTools from './toolbar/MobileInsertTools'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
 import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
+import { zhihuImportUrl } from './zhihuImport'
+import EditorContextMenu from './EditorContextMenu'
 import { desktopZhihuConnection } from './zhihuDesktop'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
 import { useDocumentTabs } from './useDocumentTabs'
@@ -175,7 +177,7 @@ export default function DadealbitEditor() {
   const [currentId, setCurrentId] = useState(bootDoc.id)
   const [localFiles, setLocalFiles] = useState(() => new Map<string, LocalMarkdownFile>())
   const [localFilesReady, setLocalFilesReady] = useState(!LOCAL_FILE_EDITING)
-  const [zhihuImportOpen, setZhihuImportOpen] = useState(false)
+  const [zhihuImport, setZhihuImport] = useState<{ url?: string; pasteLink?(): void }>()
   const [cloudOpen, setCloudOpen] = useState(() => Boolean(cloudConfig && new URLSearchParams(location.search).has('code')))
   const [cloudSaveStatus, setCloudSaveStatus] = useState<{ id: string; value: 'saving' | 'failed' | 'saved' }>()
   const [retryCloudId, setRetryCloudId] = useState<string>()
@@ -1046,6 +1048,24 @@ export default function DadealbitEditor() {
   /* ---------- 内核 ---------- */
   const editor = useMarkdownEditor({
     initialMarkdown: mdRef.current,    markdownInput,
+    onPasteLink: LOCAL_FILE_EDITING ? (instance, text, label) => {
+      const url = zhihuImportUrl(text)
+      if (!url || !instance.isEditable) return false
+      const { doc, selection } = instance.state
+      const id = currentIdRef.current
+      setZhihuImport({ url, pasteLink: () => {
+        if (instance.isDestroyed || !instance.isEditable || currentIdRef.current !== id || instance.state.doc !== doc) {
+          flash('文档已变更，请在目标位置重新粘贴链接。')
+          return
+        }
+        const address = text.trim()
+        const link = instance.schema.marks.link.create({ href: address })
+        instance.view.dispatch(instance.state.tr.setSelection(selection)
+          .replaceSelectionWith(instance.schema.text(label || address, [link]), false).scrollIntoView())
+        instance.view.focus()
+      } })
+      return true
+    } : undefined,
     captureImageTarget: LOCAL_FILE_EDITING ? () => {
       const id = currentIdRef.current
       const directory = localFiles.get(id)?.directory
@@ -2224,7 +2244,7 @@ export default function DadealbitEditor() {
       openPlot: PLOT_TOOLS ? () => openPlot() : undefined,
       checkDocument,
       importMarkdownDraft: LOCAL_FILE_EDITING ? () => void openMarkdownFile(false) : undefined,
-      importZhihuLink: LOCAL_FILE_EDITING && location.protocol === 'file:' ? () => setZhihuImportOpen(true) : undefined,
+      importZhihuLink: LOCAL_FILE_EDITING ? () => setZhihuImport({}) : undefined,
       openOriginalMarkdown: LOCAL_FILE_EDITING &&
         localFilePickers().showOpenFilePicker && window.crypto?.subtle ? () => void openMarkdownFile(true) : undefined,
       openDocumentFolder: LOCAL_FILE_EDITING && localFilePickers().showDirectoryPicker ? () => openDocumentFolder() : undefined,
@@ -2525,6 +2545,8 @@ export default function DadealbitEditor() {
         {/* 光标进表格时，表格上方浮出加行 / 加列 / 删除等操作 */}
         {!reading && <TableMenu editor={editor} />}
         {!reading && <ImageMenu editor={editor} onEditPlot={PLOT_TOOLS ? openPlot : undefined} />}
+        {!reading && editor && LOCAL_FILE_EDITING && <EditorContextMenu key={currentId} editor={editor}
+          openFormula={handlers.openFormula} openLink={handlers.openLink} feedback={flash} />}
 
         {outlineOpen && LOCAL_FILE_EDITING && editor && <ChapterOutline editor={editor} includeContents={includeContents}
           onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={() => setOutlineOpen(false)} />}
@@ -2585,7 +2607,8 @@ export default function DadealbitEditor() {
         })
       }} />}
 
-      {zhihuImportOpen && <ZhihuImportModal onClose={() => setZhihuImportOpen(false)}
+      {zhihuImport && <ZhihuImportModal initialAddress={zhihuImport.url} onPasteLink={zhihuImport.pasteLink}
+        onClose={() => setZhihuImport(undefined)}
         onImport={(article) => {
           const opened = loadMarkdownFile(article.title + '.md', article.markdown)
           if (!opened) return false

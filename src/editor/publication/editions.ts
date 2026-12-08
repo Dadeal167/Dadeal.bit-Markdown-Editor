@@ -1,10 +1,10 @@
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 
-export const editionBlockLabels = { hint: '提示', answer: '答案', solution: '解析' } as const
+export const editionBlockLabels = { question: '题目', hint: '提示', answer: '答案', solution: '解析' } as const
 export type EditionBlockKind = keyof typeof editionBlockLabels
 
 export function editionBlockKind(value: unknown): EditionBlockKind {
-  return value === 'hint' || value === 'answer' ? value : 'solution'
+  return value === 'question' || value === 'hint' || value === 'answer' ? value : 'solution'
 }
 
 export const editionLabels = { student: '学生版', teacher: '教师版', zhihu: '知乎版' } as const
@@ -24,13 +24,17 @@ export function hasEditionBlocks(doc: PMNode): boolean {
 export function editionDocument(doc: PMNode, edition: Edition): PMNode {
   const { schema } = doc.type
   const project = (node: PMNode): PMNode[] => {
-    const marked = node.type.name === 'editionBlock'
-    if (marked && edition === 'student') return []
+    const kind = node.type.name === 'editionBlock' ? editionBlockKind(node.attrs.kind) : undefined
+    if (kind && kind !== 'question' && edition === 'student') return []
     if (node.isLeaf) return [node]
     const children: PMNode[] = []
     node.forEach((child) => children.push(...project(child)))
-    if (marked) {
-      const label = schema.text(editionBlockLabels[editionBlockKind(node.attrs.kind)], [schema.marks.bold.create()])
+    if (kind === 'question') {
+      const quote = schema.nodes.blockquote.createAndFill(null, Fragment.fromArray(children))
+      return quote ? [quote] : children
+    }
+    if (kind) {
+      const label = schema.text(editionBlockLabels[kind], [schema.marks.bold.create()])
       return [schema.nodes.paragraph.create(null, label), ...children]
     }
     const content = Fragment.fromArray(children)

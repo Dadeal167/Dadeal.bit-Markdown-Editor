@@ -219,7 +219,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         ] : []),
         ...(handlers.insertQuantityBlock ? [{ key: 'quantity-block', label: '插入单位计算', keywords: '物理 单位 量纲 计算', onClick: handlers.insertQuantityBlock }] : []),
         ...(handlers.toggleScratchPad ? [{ key: 'scratch-pad', label: '草稿纸', keywords: '手绘 涂画 打草稿', onClick: handlers.toggleScratchPad }] : []),
-        ...(handlers.markEditionBlock ? [{ key: 'edition-block', label: '标记提示、答案或解析', keywords: '分版 学生版 试题', onClick: handlers.markEditionBlock }] : []),
+        ...(handlers.markEditionBlock ? [{ key: 'edition-block', label: '标记题目、提示、答案或解析', keywords: '分版 学生版 试题', onClick: handlers.markEditionBlock }] : []),
         ...(handlers.openEquationTools ? [{ key: 'equation-tools', label: '公式编号与引用', keywords: '交叉引用 编号 标签', onClick: handlers.openEquationTools }] : []),
         ...(handlers.openMacroDefinitions ? [{ key: 'latex-macros', label: 'LaTeX 宏定义', onClick: handlers.openMacroDefinitions }] : []),
         ...(handlers.insertMermaidDiagram ? [{ key: 'mermaid-diagram', label: '插入 Mermaid 图表', keywords: '流程图', onClick: handlers.insertMermaidDiagram }] : []),

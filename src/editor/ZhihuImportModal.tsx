@@ -3,12 +3,14 @@ import type { FormEvent } from 'react'
 import { requestZhihuArticle, zhihuImportUrl, type ZhihuImportedArticle } from './zhihuImport'
 
 interface Props {
+  initialAddress?: string
+  onPasteLink?(): void
   onImport(article: ZhihuImportedArticle): boolean
   onClose(): void
 }
 
-export default function ZhihuImportModal({ onImport, onClose }: Props) {
-  const [address, setAddress] = useState('')
+export default function ZhihuImportModal({ initialAddress = '', onPasteLink, onImport, onClose }: Props) {
+  const [address, setAddress] = useState(initialAddress)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const request = useRef<AbortController>(null)
@@ -56,12 +58,17 @@ export default function ZhihuImportModal({ onImport, onClose }: Props) {
         <input id={inputId} className="zh-input" type="text" inputMode="url" autoFocus autoComplete="off"
           aria-describedby={helpId} value={address} placeholder="https://zhuanlan.zhihu.com/p/…"
           readOnly={Boolean(notice)} onChange={(event) => { setAddress(event.target.value); setError('') }} />
-        <p className="zh-modal__hint" id={helpId}>从桌面提取器或浏览器扩展读取正文，导入为新的浏览器草稿。</p>
+        <p className="zh-modal__hint" id={helpId}>{location.protocol === 'file:'
+          ? '通过桌面提取器或浏览器扩展读取正文，导入为新草稿。'
+          : '通过支持在线编辑器的知乎提取器扩展读取正文，导入为新草稿。'}</p>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="zh-modal__footer">
         <button type="button" className="zh-btn-plain" onClick={onClose}>取消</button>
+        {onPasteLink && <button className="zh-btn-plain" type="button" onClick={() => { onClose(); onPasteLink() }}>
+          仅粘贴链接
+        </button>}
         <button type="submit" className="zh-btn-solid" disabled={Boolean(notice)}>导入知乎内容</button>
       </div>
     </form>

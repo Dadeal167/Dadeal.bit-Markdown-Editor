@@ -19,7 +19,7 @@ export function EditionBlockPicker({ onPick, onClose }: { onPick(kind: EditionBl
   return <div className="zh-modal-mask">
     <section className="zh-modal" role="dialog" aria-modal="true" aria-label="标记分版内容">
       <div className="zh-modal__head">标记分版内容<button className="zh-modal__close" type="button" aria-label="关闭" onClick={onClose}>✕</button></div>
-      <div className="zh-modal__body"><p>选中正文时标记所选段落。光标未选中文字时，在当前位置之后插入空块。</p></div>
+      <div className="zh-modal__body"><p>选中题干和选项后标为题目。答案、解析和提示可以分别标记，学生版会保留题目。仅放置光标时会插入空块。</p></div>
       <div className="zh-modal__footer">
         {(Object.keys(editionBlockLabels) as EditionBlockKind[]).map((kind) => <button key={kind} type="button"
           className="zh-btn-plain" onClick={() => onPick(kind)}>标记为{editionBlockLabels[kind]}</button>)}

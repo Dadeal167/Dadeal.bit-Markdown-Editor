@@ -53,7 +53,8 @@ try {
   const chooseEdition = (value) => edition.getByLabel('版本', { exact: true }).selectOption(value)
   const chooseFormat = (value) => edition.getByLabel('格式', { exact: true }).selectOption(value)
   const materials = [
-    '## 练习题', '', '这道题应始终保留。', '',
+    '## 练习题', '', '<!-- dadealbit:edition question -->', '', '这道题应始终保留。', '',
+    '<!-- /dadealbit:edition -->', '',
     '$$\na=1\\label{eq:first}\n$$', '', '可用因式分解。', '',
     '<!-- dadealbit:edition answer -->', '', '唯一答案是四十二。', '', '<!-- /dadealbit:edition -->', '',
     '<!-- dadealbit:edition solution -->', '', '这里写完整推导。', '', '$$', 'b=42\\label{eq:hidden}', '$$', '',
@@ -65,7 +66,7 @@ try {
   await page.locator('.zh-title').fill('分版练习')
   await setSource(materials)
   const blocks = page.locator('.ProseMirror .zh-edition-block')
-  assert.equal(await blocks.count(), 2)
+  assert.equal(await blocks.count(), 3)
   await page.evaluate(() => {
     const editor = window.__EDITOR__
     editor.state.doc.descendants((node, pos) => {
@@ -74,33 +75,33 @@ try {
       }
     })
   })
-  await more('标记提示、答案或解析')
+  await more('标记题目、提示、答案或解析')
   await page.getByRole('button', { name: '标记为提示', exact: true }).click()
-  assert.equal(await blocks.count(), 3)
+  assert.equal(await blocks.count(), 4)
   const hint = blocks.filter({ hasText: '可用因式分解。' })
   assert.equal(await hint.getByLabel('分版块类型').inputValue(), 'hint')
   await hint.getByLabel('分版块类型').selectOption('answer')
   await hint.getByRole('button', { name: '转为正文' }).click()
-  assert.equal(await blocks.count(), 2)
-  await page.keyboard.press('Control+z')
   assert.equal(await blocks.count(), 3)
+  await page.keyboard.press('Control+z')
+  assert.equal(await blocks.count(), 4)
   await hint.getByLabel('分版块类型').selectOption('hint')
 
   const archive = await downloaded(() => saveFormat('plain'))
   const master = archive.data.toString('utf8')
-  for (const key of ['hint', 'answer', 'solution']) assert.match(master, new RegExp(`<!-- dadealbit:edition ${key} -->`))
+  for (const key of ['question', 'hint', 'answer', 'solution']) assert.match(master, new RegExp(`<!-- dadealbit:edition ${key} -->`))
   assert.match(master, /\\\|x\\\|/)
   await setSource(master)
-  assert.equal(await blocks.count(), 3)
+  assert.equal(await blocks.count(), 4)
   await page.locator('.zh-statusbar__save-state').getByText('已保存到本机', { exact: true }).waitFor()
   await page.reload()
   await waitReady()
-  assert.equal(await blocks.count(), 3)
+  assert.equal(await blocks.count(), 4)
   const current = () => page.evaluate(() => window.__EDITOR__.getJSON())
   const original = await current()
 
   await saveFormat('docx')
-  await studentPreview.getByText('这道题应始终保留。').waitFor()
+  await studentPreview.locator('blockquote').getByText('这道题应始终保留。').waitFor()
   assert.equal(await studentPreview.getByText(/因式分解|四十二|完整推导/).count(), 0)
   assert.match(await studentPreview.innerText(), /见 \(2\)/)
   await chooseEdition('teacher')

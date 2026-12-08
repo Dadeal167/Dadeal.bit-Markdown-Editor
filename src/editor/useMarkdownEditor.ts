@@ -100,6 +100,7 @@ interface Options {
   onUpdate(markdown: string): void
   onReady?(editor: Editor): void
   captureImageTarget?(): { isCurrent(): boolean; save?(dataUrl: string): Promise<string | undefined> }
+  onPasteLink?(editor: Editor, address: string, label?: string): boolean
 }
 
 /**
@@ -147,7 +148,19 @@ function bumpSerializeCount(): void {
   }
 }
 
-export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, onReady, captureImageTarget }: Options) {
+function singleClipboardLink(html: string) {
+  if (!/<a\s/i.test(html)) return undefined
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const links = template.content.querySelectorAll('a[href]')
+  const label = links[0]?.textContent?.trim()
+  if (links.length !== 1 || !label || label !== template.content.textContent?.trim()
+      || template.content.querySelector('img, svg, math, table, video, audio, iframe, canvas')) return undefined
+  const address = links[0].getAttribute('href')
+  return address ? { address, label } : undefined
+}
+
+export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, onReady, captureImageTarget, onPasteLink }: Options) {
   const editorRef = useRef<Editor | null>(null)
   /* 界面的 onUpdate 是每次渲染新建的闭包，而编辑器只建一次 —— 存进 ref 里拿最新的，
      否则会一直调用第一次渲染时那个（它捕获的 state 可能早就过期了） */
@@ -155,6 +168,8 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
   onUpdateRef.current = onUpdate
   const imageTargetRef = useRef(captureImageTarget)
   imageTargetRef.current = captureImageTarget
+  const pasteLinkRef = useRef(onPasteLink)
+  pasteLinkRef.current = onPasteLink
   /** 待办的那次"交 Markdown"；null = 没有待办 */
   const pendingTimer = useRef<number | null>(null)
   /** 这一轮"脏"是从什么时候开始的（用来算最大等待） */
@@ -339,6 +354,15 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
           event.preventDefault()
           void insertImageFiles(files)
           return true
+        }
+
+        if (!files.length && pasteLinkRef.current && !instance.state.selection.$from.parent.type.spec.code) {
+          const link = html ? singleClipboardLink(html) : undefined
+          const address = html ? link?.address : text
+          if (address && pasteLinkRef.current(instance, address, link?.label)) {
+            event.preventDefault()
+            return true
+          }
         }
 
         /* ---- 1) 纯文本粘贴（从记事本 / 别的编辑器复制 Markdown 源码）----

@@ -270,9 +270,9 @@ export function projectInteractiveHandout(html: string): InteractiveHandout {
   template.innerHTML = html
   for (const block of template.content.querySelectorAll('div[data-edition-kind]')) {
     const kind = editionBlockKind(block.getAttribute('data-edition-kind'))
-    const details = createDisclosure(document, editionBlockLabels[kind])
-    details.append(...block.childNodes)
-    block.replaceWith(details)
+    const replacement = kind === 'question' ? document.createElement('blockquote') : createDisclosure(document, editionBlockLabels[kind])
+    replacement.append(...block.childNodes)
+    block.replaceWith(replacement)
   }
   for (const block of template.content.querySelectorAll(`pre > code.language-${QUIZ_LANGUAGE},pre > code.language-${PLOT_LANGUAGE}`)) {
     const language = block.classList.contains(`language-${QUIZ_LANGUAGE}`) ? QUIZ_LANGUAGE : PLOT_LANGUAGE

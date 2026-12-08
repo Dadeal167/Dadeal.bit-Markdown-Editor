@@ -8,7 +8,7 @@ import { parseQuiz, QUIZ_LANGUAGE } from './interactiveHandout'
 interface CardContent {
   label: string
   question: PMNode[]
-  boxes: Record<EditionBlockKind, PMNode[]>
+  boxes: Record<Exclude<EditionBlockKind, 'question'>, PMNode[]>
   key?: string
 }
 
@@ -58,8 +58,11 @@ export function buildPracticeCards(editor: Editor, doc: PMNode) {
 
   function split(child: PMNode, boxes: CardContent['boxes']): PMNode[] {
     if (child.type.name === 'editionBlock') {
-      child.forEach((part) => boxes[editionBlockKind(child.attrs.kind)].push(part))
-      return []
+      const kind = editionBlockKind(child.attrs.kind)
+      const question: PMNode[] = []
+      if (kind === 'question') child.forEach((part) => question.push(...split(part, boxes)))
+      else child.forEach((part) => boxes[kind].push(part))
+      return question
     }
     if (isQuiz(child)) {
       const quiz = parseQuiz(child.textContent)
@@ -82,6 +85,11 @@ export function buildPracticeCards(editor: Editor, doc: PMNode) {
         section = practiceHeading.test(node.textContent.trim())
         current = section ? { label: node.textContent.trim(), question: [], boxes: makeBoxes() } : undefined
         if (current) content.push(current)
+      } else if (node.type.name === 'editionBlock' && editionBlockKind(node.attrs.kind) === 'question') {
+        section = false
+        const boxes = makeBoxes()
+        current = { label: '', question: split(node, boxes), boxes }
+        content.push(current)
       } else if (isExample(node)) {
         section = false
         const example = { label: String(node.attrs.title ?? '').trim(), question: [] as PMNode[], boxes: makeBoxes(),

@@ -1,7 +1,7 @@
 import { Node, type Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
-import { Selection } from '@tiptap/pm/state'
+import { NodeSelection, Selection } from '@tiptap/pm/state'
 import { findWrapping } from '@tiptap/pm/transform'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { editionBlockLabels, editionBlockKind, type EditionBlockKind } from '../publication/editions'
@@ -11,10 +11,7 @@ function EditionBlockView({ editor, node, getPos, updateAttributes }: NodeViewPr
   const kind = editionBlockKind(node.attrs.kind)
   const unwrap = () => {
     const pos = getPos()
-    if (pos === undefined) return
-    const tr = editor.state.tr.replaceWith(pos, pos + node.nodeSize, node.content)
-    editor.view.dispatch(closeHistory(tr.setSelection(Selection.near(tr.doc.resolve(pos), 1)).scrollIntoView()))
-    editor.view.focus()
+    if (pos !== undefined) removeEditionBlock(editor, pos)
   }
   return <NodeViewWrapper className="zh-edition-block" data-edition-kind={kind}>
     <div className="zh-edition-block__head" contentEditable={false}>
@@ -37,7 +34,7 @@ function parseEditionBlocks(root: HTMLElement) {
     const parent = marker.parentNode
     if (!parent) continue
     const text = marker.data.trim()
-    const start = /^dadealbit:edition (hint|answer|solution)$/u.exec(text)
+    const start = /^dadealbit:edition (question|hint|answer|solution)$/u.exec(text)
     if (start) {
       const stack = open.get(parent) ?? []
       stack.push({ marker, kind: start[1] })
@@ -75,18 +72,42 @@ export const EditionBlock = Node.create({
   },
 })
 
-export function insertEditionBlock(editor: Editor, kind: EditionBlockKind) {
+export function selectedEditionBlock(editor: Editor) {
   const { selection, schema } = editor.state
   const { $from, $to } = selection
   for (let depth = $from.depth; depth > 0; depth--) {
-    if ($from.node(depth).type !== schema.nodes.editionBlock || $to.pos > $from.end(depth)) continue
-    const pos = $from.before(depth)
-    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { kind }))
+    if ($from.node(depth).type === schema.nodes.editionBlock && $to.pos <= $from.end(depth)) return $from.before(depth)
+  }
+  if (selection instanceof NodeSelection && selection.node.type === schema.nodes.editionBlock) return $from.pos
+}
+
+export function removeEditionBlock(editor: Editor, pos = selectedEditionBlock(editor)) {
+  if (!editor.isEditable || pos === undefined) return false
+  const { doc, schema } = editor.state
+  const block = doc.nodeAt(pos)
+  if (!block || block.type !== schema.nodes.editionBlock) return false
+  const $pos = doc.resolve(pos)
+  const index = $pos.index()
+  if (!$pos.parent.canReplace(index, index + 1, block.content)) return false
+  const tr = editor.state.tr.replaceWith(pos, pos + block.nodeSize, block.content)
+  editor.view.dispatch(closeHistory(tr.setSelection(Selection.near(tr.doc.resolve(pos), 1)).scrollIntoView()))
+  editor.view.focus()
+  return true
+}
+
+export function insertEditionBlock(editor: Editor, kind: EditionBlockKind, markCurrent = false) {
+  if (!editor.isEditable) return false
+  const { selection, schema } = editor.state
+  const { $from, $to } = selection
+  const existing = selectedEditionBlock(editor)
+  if (existing !== undefined) {
+    editor.view.dispatch(closeHistory(editor.state.tr.setNodeMarkup(existing, undefined, { kind })))
     editor.view.focus()
     return true
   }
   const range = $from.blockRange($to, (parent) => parent === editor.state.doc)
-  if (!selection.empty && range) {
+  if (!selection.empty || markCurrent) {
+    if (!range) return false
     const wrapping = findWrapping(range, schema.nodes.editionBlock, { kind })
     if (!wrapping) return false
     editor.view.dispatch(closeHistory(editor.state.tr.wrap(range, wrapping).scrollIntoView()))

@@ -109,14 +109,56 @@ body {
 .zh-reading-exit:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .zh-edition-block {
-  margin-block: 1em;
-  padding: .35em .8em;
-  border-inline-start: 3px solid var(--zh-blue);
-  background: color-mix(in srgb, var(--paper-block) 70%, transparent);
+  margin-block: .9em;
 }
-.zh-edition-block__head { display: flex; align-items: center; gap: 10px; font-size: .85em; }
-.zh-edition-block__head select { width: auto; }
+.zh-edition-block[data-edition-kind="question"] {
+  padding: .1em .75em;
+  border-inline-start: 3px solid var(--zh-line);
+}
+.zh-edition-block__head { display: flex; align-items: center; gap: .55em; font-size: .85em; }
+.zh-edition-block__head select {
+  width: auto;
+  min-height: 1.8rem;
+  padding: .1em .4em;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+}
 .zh-edition-block__label { display: none; font-weight: 600; }
+.zh-edition-block [data-node-view-content] > :first-child { margin-block-start: .25em; }
+.zh-edition-block [data-node-view-content] > :last-child { margin-block-end: 0; }
+.zh-editor-context {
+  position: fixed;
+  z-index: 100;
+  box-sizing: border-box;
+  min-width: min(10.5rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: .3rem;
+  border: 1px solid var(--zh-line);
+  border-radius: .65rem;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  box-shadow: 0 .35rem 1.4rem rgb(0 0 0 / 18%);
+}
+.zh-editor-context button {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2rem;
+  padding: .22rem .55rem;
+  border: 0;
+  border-radius: .3rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .875rem;
+  text-align: start;
+}
+.zh-editor-context button:disabled { opacity: .48; }
+.zh-editor-context button:enabled:hover { background: var(--paper-block); }
+.zh-editor-context button:focus-visible { outline: 2px solid var(--zh-blue); outline-offset: -2px; }
+.zh-editor-context hr { margin: .2rem .35rem; border: 0; border-top: 1px solid var(--zh-line); }
 .zh-edition-options { display: flex; flex-wrap: wrap; gap: 12px; }
 .zh-edition-options label { display: flex; align-items: center; gap: 6px; }
 .zh-edition-options select { width: auto; }

@@ -85,8 +85,10 @@ function requestExtension<T>(request: { url: string } | { images: string[] }, si
     }
     const channel = new MessageChannel()
     const port = channel.port1
-    let timer = window.setTimeout(() => timeout(
-      '未连接知乎提取器。请从桌面提取器点击「连接 Markdown 编辑器」，也可启用新版浏览器扩展。'), connectionMs)
+    const isLocal = location.protocol === 'file:'
+    let timer = window.setTimeout(() => timeout(isLocal
+      ? '未连接知乎提取器。请从桌面提取器点击「连接 Markdown 编辑器」，也可启用新版浏览器扩展。'
+      : '未连接知乎提取器扩展。请更新并启用扩展，刷新在线编辑器后重试。'), connectionMs)
     function finish(settle: () => void) {
       window.clearTimeout(timer)
       signal.removeEventListener('abort', cancel)
@@ -117,6 +119,6 @@ function requestExtension<T>(request: { url: string } | { images: string[] }, si
       }
     }
     // A file:// document has an opaque origin. The transferred port carries replies to this request only.
-    window.postMessage({ type: CHANNEL, ...request }, '*', [channel.port2])
+    window.postMessage({ type: CHANNEL, ...request }, isLocal ? '*' : location.origin, [channel.port2])
   })
 }
