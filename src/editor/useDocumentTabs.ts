@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
-import { history } from '@tiptap/pm/history'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { Selection } from '@tiptap/pm/state'
 import type { Doc } from './documents'
+import { documentHistory, restoreDocumentHistoryKey } from './tiptap/DocumentUndoRedo'
 
 const SESSION_KEY = 'dadealbit-document-tabs'
-const historyKey = history().spec.key
 
 function readTabs(): string[] {
   try {
@@ -17,6 +17,8 @@ function readTabs(): string[] {
 interface DocumentView {
   top: number
   selection: ReturnType<Selection['toJSON']>
+  doc: PMNode
+  history: unknown
 }
 
 export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string) {
@@ -41,29 +43,31 @@ export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string
 
   const capture = useCallback((id: string, editor: Editor | null) => {
     if (!enabled || !editor?.isInitialized || editor.isDestroyed) return
-    views.current.set(id, { top: window.scrollY, selection: editor.state.selection.toJSON() })
+    const { state } = editor
+    views.current.set(id, {
+      top: window.scrollY, selection: state.selection.toJSON(), doc: state.doc, history: documentHistory(state),
+    })
   }, [enabled])
 
   const restore = useCallback((id: string, editor: Editor) => {
     if (!enabled || editor.isDestroyed) return
     const { state } = editor
-    const undo = historyKey?.get(state)
-    if (undo) {
-      // Reset the history plugin at the document boundary so undo cannot restore another document.
-      editor.view.updateState(state.reconfigure({ plugins: state.plugins.filter((plugin) => plugin !== undo) })
-        .reconfigure({ plugins: state.plugins }))
-    }
     const view = views.current.get(id)
+    // Only use stored steps when the restored document has the same structure and content.
+    const history = view?.doc.eq(state.doc) ? view.history : undefined
+    const transaction = state.tr.setMeta(restoreDocumentHistoryKey, { history }).setMeta('addToHistory', false)
     if (view && editor.isInitialized) {
       let selection: Selection
-      try { selection = Selection.fromJSON(editor.state.doc, view.selection) }
-      catch { selection = Selection.atStart(editor.state.doc) }
-      editor.view.dispatch(editor.state.tr.setSelection(selection))
+      try { selection = Selection.fromJSON(state.doc, view.selection) }
+      catch { selection = Selection.atStart(state.doc) }
+      transaction.setSelection(selection)
     }
+    editor.view.dispatch(transaction)
     window.scrollTo({ top: view?.top ?? 0, behavior: 'instant' })
   }, [enabled])
 
   const close = useCallback((id: string) => {
+    views.current.delete(id)
     setOpenIds((open) => open.filter((item) => item !== id))
   }, [])
 

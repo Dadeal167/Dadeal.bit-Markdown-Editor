@@ -30,6 +30,7 @@ import { repairLatex } from './math/latexRepair'
 import { documentMacros, markdownMacros, MACRO_LANGUAGE } from './math/documentMacros'
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
 import { CaptionedTableView, MarkdownTable } from './tiptap/tableMarkdown'
+import { DocumentUndoRedo } from './tiptap/DocumentUndoRedo'
 import { MAX_IMAGE_FILE, getMarkdown, prepareImageDataUrl, setMarkdown } from './editorActions'
 import { clipboardGifLink, clipboardGifSource, restoreClipboardGifSources } from './imageClipboard'
 import { WikiLink } from './tiptap/WikiLink'
@@ -233,11 +234,13 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
     extensions: [
       (__BUILD_MODE__ === 'effect' ? StarterKitWithTasks : StarterKit).configure({
         codeBlock: false,
+        undoRedo: false,
         heading: { levels: __BUILD_MODE__ === 'effect' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3] },
         // 链接要能直接点开（用户反馈"输出的网址点不动"）；
         // 想改文字就点到链接旁边用方向键，或再点「链接」按钮
         link: { openOnClick: true, autolink: true, linkOnPaste: true },
       }),
+      DocumentUndoRedo,
       Placeholder.configure({ placeholder: '请输入正文' }),
       CharacterCount,
       // table 用我们自己的（修过"整格只有公式/图片时导出会丢"的序列化问题）

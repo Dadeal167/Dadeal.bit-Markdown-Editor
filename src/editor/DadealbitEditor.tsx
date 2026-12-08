@@ -127,6 +127,7 @@ import {
   onStoreReloaded,
   onStoreWriteFailed,
   onStoreWriteOk,
+  preserveDraftsOnExit,
   saveStore,
   storeBytes,
 } from './documents'
@@ -411,7 +412,7 @@ export default function DadealbitEditor() {
 
   /** 把当前编辑器内容写回当前文档并落盘 */
   const persistDraft = useCallback(
-    (md?: string) => {
+    (md?: string, exiting = false): boolean => {
       /* 要落盘的内容一律**现取**，不用 mdRef 里那份可能是旧的：
          useMarkdownEditor 现在把"整篇序列化"攒到打字停下之后才做（那是打字卡顿的根源，
          见那边的实测数据），所以 mdRef 最多可能落后 300ms。定时自动保存（scheduleSave）
@@ -428,6 +429,7 @@ export default function DadealbitEditor() {
       const next = withCurrentContent(value, at)
       const bytes = storeBytes({ docs: next, currentId: currentIdRef.current })
       const draftId = currentIdRef.current
+      const preserved = !exiting || preserveDraftsOnExit(next, draftId)
       if (!writeStore(next, draftId, (ok) => {
         if (ok && currentIdRef.current === draftId) setSavedAt(at)
       })) {
@@ -436,18 +438,19 @@ export default function DadealbitEditor() {
           saveFailedRef.current = true
           setSaveFailed(true)
           const tooBig = bytes > 4.5 * 1024 * 1024
-          window.alert(
+          if (!exiting) window.alert(
             tooBig
               ? '保存失败：浏览器存储写不进去了（可能是磁盘空间不够，或者浏览器被设成不保存数据）。建议先「保存 .md」把这篇导出，再删掉一些大图片。'
               : '保存失败：浏览器存储不可用（可能是隐私模式或存储被禁用）。建议用「保存 .md」保存到文件。',
           )
         }
-        return
+        return false
       }
       if (saveFailedRef.current) {
         saveFailedRef.current = false
         setSaveFailed(false)
       }
+      return preserved
     },
     [withCurrentContent, writeStore],
   )
@@ -1158,12 +1161,21 @@ export default function DadealbitEditor() {
   useEffect(() => {
     const flush = () => {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
-      const ed = editorRef.current
-      persistDraft(ed ? actions.getMarkdown(ed) : mdRef.current)
+      return persistDraft(undefined, true)
     }
-    window.addEventListener('beforeunload', flush)
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (flush()) return
+      event.preventDefault()
+      event.returnValue = true
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) flush()
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
-      window.removeEventListener('beforeunload', flush)
+      window.removeEventListener('beforeunload', beforeUnload)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     }
   }, [persistDraft])

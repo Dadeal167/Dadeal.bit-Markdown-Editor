@@ -3,7 +3,6 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import katex from 'katex'
 import { explainVideoInput, toEmbedUrl, videoPageUrl } from './tiptap/VideoNode'
-import { escapeTablePipes } from './tiptap/tableMarkdown'
 import {
   codeMask,
   finalizeMarkdown,
@@ -53,11 +52,9 @@ export function getMarkdown(editor: Editor, doc = editor.state.doc): string {
     markdown?: { serializer?: { serialize(document: typeof doc): string } }
   }
   const raw = storage.markdown?.serializer?.serialize(doc) ?? ''
-  // 1) 表格单元格里的竖线必须转义，否则存盘再打开会把表格切坏
-  // 2) 公式标记换回 $…$，其余字面 $ 转义成 \$（否则"原价 $100，现价 $60"会被当成公式）
-  // 3) 存之前把"渲染不出来"的公式按修好的写法写出去 —— 否则界面上显示是好的、
+  // 公式标记换回 $…$，其余字面 $ 转义。存之前把"渲染不出来"的公式按修好的写法写出去，
   //    存下来还是坏写法，拿别的软件打开就是 Invalid Mathematical Formula（实测用户踩到过）
-  const body = finalizeMarkdown(escapeTablePipes(editor, repairMathInMarkdown(raw, documentMacros(doc).macros), doc))
+  const body = finalizeMarkdown(repairMathInMarkdown(raw, documentMacros(doc).macros))
   let header = ''
   if (editor.schema.nodes.markdownFrontMatter) {
     doc.forEach((node) => {

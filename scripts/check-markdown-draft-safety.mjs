@@ -64,6 +64,27 @@ try {
         await importMarkdown('往返检查', plain)
         assert.equal(await tasks.count(), 3)
         await first.locator('.zh-prose blockquote[data-github-alert="TIP"]').waitFor()
+        await importMarkdown('表格往返', [
+          '~~~text', '| 代码里的竖线 |', '~~~', '',
+          '| 表头左 | 表头右 |', '| --- | --- |', '| a\\|b | 正文右侧 |',
+        ].join('\n'))
+        const cells = first.locator('.ProseMirror table tr').nth(1).locator('td')
+        assert.deepEqual(await cells.allTextContents(), ['a|b', '正文右侧'])
+        await importMarkdown('竖线往返', (await download('plain')).toString())
+        assert.deepEqual(await cells.allTextContents(), ['a|b', '正文右侧'])
+        await first.locator('.ProseMirror th').first().click()
+        await first.evaluate(() => {
+          const editor = window.__EDITOR__
+          const headers = []
+          editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableHeader') headers.push(pos) })
+          if (!editor.commands.setCellSelection({ anchorCell: headers[0], headCell: headers[1] })) {
+            throw new Error('无法选中测试表头')
+          }
+        })
+        await first.getByTitle('合并选中的多个单元格', { exact: true }).click()
+        await importMarkdown('合并表头往返', (await download('plain')).toString())
+        assert.equal(await first.locator('.ProseMirror th').first().getAttribute('colspan'), '2')
+        assert.deepEqual(await cells.allTextContents(), ['a|b', '正文右侧'])
         await importMarkdown('草稿回归', '编辑前正文。')
       }
 
@@ -105,12 +126,41 @@ try {
       assert.equal(await copy.count(), 1)
       await copy.click()
       assert.match(await reopened.locator('.ProseMirror').innerText(), /第一标签页的修改。/)
+      if (backend === 'indexeddb') {
+        const image = await first.evaluate(() => {
+          const canvas = document.createElement('canvas')
+          canvas.width = canvas.height = 900
+          const context = canvas.getContext('2d')
+          const pixels = context.createImageData(900, 900)
+          let seed = 839582
+          for (let i = 0; i < pixels.data.length; i += 4) {
+            seed ^= seed << 13
+            seed ^= seed >>> 17
+            seed ^= seed << 5
+            pixels.data[i] = seed & 255
+            pixels.data[i + 1] = (seed >>> 8) & 255
+            pixels.data[i + 2] = (seed >>> 16) & 255
+            pixels.data[i + 3] = 255
+          }
+          context.putImageData(pixels, 0, 0)
+          return canvas.toDataURL('image/png')
+        })
+        assert.ok(image.length > 2 * 1024 * 1024)
+        await importMarkdown('大图草稿', '![图片](' + image + ')\n\n原文。')
+        const pending = first.getByRole('tab', { name: '大图草稿' }).locator('.zh-document-tab__pending')
+        await pending.waitFor()
+        await pending.waitFor({ state: 'hidden' })
+        await first.locator('.ProseMirror').press('Control+End')
+        await first.keyboard.insertText('刷新前最后输入。')
+        await first.reload()
+        await first.waitForFunction(() => document.querySelector('.ProseMirror')?.textContent.includes('刷新前最后输入。'))
+      }
       console.log(`PASS: ${backend} 冲突提示、两份内容持久化、单标签页继续写入。`)
     } finally {
       await context.close()
     }
   }
-  console.log('PASS: YAML、混合任务清单、GitHub 提示块、公式及 Markdown/ZIP 导出往返。')
+  console.log('PASS: YAML、任务清单、提示块、公式、表格、Markdown/ZIP 往返和大图草稿刷新恢复。')
 } finally {
   await browser.close()
 }

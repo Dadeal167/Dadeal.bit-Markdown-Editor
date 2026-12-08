@@ -12,6 +12,7 @@
  * 键名一律不许改：改了用户已有的文档就全丢了（这条从第一版就写在这儿了）。
  */
 import { idbLoadAll, idbMigrateIfEmpty, idbSaveChanged } from './docStore'
+import { clearCommittedRecovery, discardStagedDrafts, recoverStagedDrafts, stageDraftRecovery } from './draftRecovery'
 import type { CloudDocumentBinding } from './sync/cloudDocuments'
 
 export interface Doc {
@@ -72,6 +73,7 @@ let pendingRemoved = new Set<string>()
 /** 启动超时后显示的备份，用于区分备份中的旧数据和用户刚做的改动。 */
 let fallbackBase: DocStore | null = null
 const confirmedDocs = new Map<string, Doc>()
+const pendingStores = new Set<DocStore>()
 let saveQueue: Promise<void> = Promise.resolve()
 let onConflict: ((copies: Doc[]) => void) | null = null
 export function onStoreConflict(callback: typeof onConflict): void {
@@ -245,13 +247,16 @@ export async function initDocStore(): Promise<DocStore> {
   const base = fallbackBase
   const local = cache
   const live = base ? readLiveDoc?.() : undefined
-  const merged = base && local ? mergeStartupChanges(fromIdb, base, local, live) : fromIdb
+  const recovered = recoverStagedDrafts(fromIdb)
+  const merged = base && local ? mergeStartupChanges(recovered.store, base, local, live) : recovered.store
   fallbackBase = null
   cache = fromIdb
   for (const doc of fromIdb.docs) confirmedDocs.set(doc.id, doc)
   idbOk = true
   backend = 'indexeddb'
-  if (merged !== fromIdb) saveStore(merged)
+  if (merged !== fromIdb) {
+    saveStore(merged, (ok) => { if (ok) discardStagedDrafts(recovered.consumed) })
+  } else discardStagedDrafts(recovered.consumed)
   expose()
   if (base) onReloaded?.(merged, live)
   return merged
@@ -323,6 +328,27 @@ export function isDocStoreLoading(): boolean {
   return fallbackBase !== null
 }
 
+/** Unloading can interrupt IndexedDB, so preserve unfinished writes synchronously. */
+export function preserveDraftsOnExit(docs: readonly Doc[], currentId: string): boolean {
+  if (!idbOk) return true
+  const pendingById = new Map<string, Doc[]>()
+  for (const store of pendingStores) {
+    for (const doc of store.docs) {
+      const pending = pendingById.get(doc.id)
+      if (pending) pending.push(doc)
+      else pendingById.set(doc.id, [doc])
+    }
+  }
+  let preserved = true
+  for (const doc of docs) {
+    if (doc.trashedAt) continue
+    if (!stageDraftRecovery(doc, confirmedDocs.get(doc.id), pendingById.get(doc.id) ?? [], doc.id === currentId)) {
+      preserved = false
+    }
+  }
+  return preserved
+}
+
 /**
  * 写文档库；返回 false 表示"这次真的没存住"（界面据此提示保存失败）。
  * IndexedDB 可用时：只把变化的那几篇写进去（异步排队），并顺手留一份小的 localStorage 冷备份。
@@ -340,6 +366,7 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
     }).map((d) => d.id))
     const nextIds = new Set(store.docs.map((d) => d.id))
     const removedIds = (prev?.docs ?? []).filter((d) => !nextIds.has(d.id)).map((d) => d.id)
+    pendingStores.add(store)
     saveQueue = saveQueue.then(async () => {
       // 轮到这次保存时，上一笔事务的提交结果与待重试项目都已确定。
       const changed = store.docs.filter((d) => changedIds.has(d.id) || dirtyIds.has(d.id))
@@ -357,6 +384,7 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
         dirtyIds.delete(d.id)
         pendingRemoved.delete(d.id)
         confirmedDocs.set(d.id, d)
+        clearCommittedRecovery(d)
       }
       for (const id of removed) {
         pendingRemoved.delete(id)
@@ -375,7 +403,7 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
       }
       expose()
       onSaved?.(true)
-    })
+    }).finally(() => pendingStores.delete(store))
     // 冷备份：整库还小就再写一份到 localStorage（图个安心）；大了跳过，免得又撞上限
     backupToLocal(store)
     /* 返回值只说"这次调用有没有同步地失败"。
