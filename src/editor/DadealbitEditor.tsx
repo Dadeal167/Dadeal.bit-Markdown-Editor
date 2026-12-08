@@ -20,6 +20,8 @@ import TableModal from './TableModal'
 import TableMenu from './TableMenu'
 import ImageMenu from './ImageMenu'
 import PlotDialog from './plots/PlotDialog'
+import { ArtworkDialog, ArtworkPreview, useIncomingArtwork } from './artwork/ArtworkDialog'
+import type { ArtworkImage } from './artwork/artworkTransfer'
 import type { SavedPlot } from './plots/plotState'
 import LinkModal from './LinkModal'
 import VideoModal from './VideoModal'
@@ -155,6 +157,12 @@ interface PlotSession {
   formula?: MathSeed & { pos: number }
 }
 
+interface ArtworkTarget {
+  id: string
+  document: ProseMirrorNode
+  position: number
+}
+
 type ExportReviewRequest = {
   target: ExportTarget
   resume?: 'docx' | 'pdf' | 'zhihu'
@@ -234,6 +242,8 @@ export default function DadealbitEditor() {
   const [mathOpen, setMathOpen] = useState(false)
   const [mathSeed, setMathSeed] = useState<MathSeed>({ latex: '', display: false, pos: null })
   const [plotSession, setPlotSession] = useState<PlotSession | null>(null)
+  const [artworkTarget, setArtworkTarget] = useState<ArtworkTarget | null>(null)
+  const [incomingArtwork, setIncomingArtwork] = useIncomingArtwork(PLOT_TOOLS)
   const [tableOpen, setTableOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
   const [videoOpen, setVideoOpen] = useState(false)
@@ -475,6 +485,35 @@ export default function DadealbitEditor() {
     fixNoteTimer.current = window.setTimeout(() => setFixNote(null), 9000)
   }, [])
   const draftBackup = useDraftBackup(docs.some((doc) => doc.title || (doc.md && doc.md !== DEMO_MD)), savedAt, flash)
+
+  const openArtwork = useCallback(() => {
+    const instance = editorRef.current
+    if (!instance?.isEditable || instance.isDestroyed) return
+    const { doc, selection } = instance.state
+    setArtworkTarget({ id: currentIdRef.current, document: doc, position: selection.to })
+  }, [])
+
+  const closeArtwork = useCallback(() => setArtworkTarget(null), [])
+
+  const applyArtwork = useCallback(({ png, alt }: ArtworkImage) => {
+    if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
+    const instance = editorRef.current
+    if (!instance?.isEditable || instance.isDestroyed) return '当前稿件无法编辑。'
+    if (artworkTarget && (currentIdRef.current !== artworkTarget.id || instance.state.doc !== artworkTarget.document)) {
+      return '正文已在后台更新。请保留或导出这张图，再重新选择插入位置。'
+    }
+    const position = artworkTarget?.position ?? instance.state.selection.to
+    const inserted = instance.commands.insertContentAt(position, {
+      type: 'image', attrs: { src: png, alt, align: 'center' },
+    })
+    if (!inserted) return '当前位置无法插入图片。'
+    setArtworkTarget(null)
+    setIncomingArtwork(null)
+    flash('图片转公式配图已插入。')
+    requestAnimationFrame(() => {
+      if (!instance.isDestroyed) instance.commands.focus()
+    })
+  }, [artworkTarget, flash, setIncomingArtwork])
 
   const openPlot = useCallback((at?: number) => {
     const editor = editorRef.current
@@ -2242,6 +2281,7 @@ export default function DadealbitEditor() {
       toggleDerivationCheck,
       pickImage: () => api.pickImage(),
       openPlot: PLOT_TOOLS ? () => openPlot() : undefined,
+      openArtwork: PLOT_TOOLS ? openArtwork : undefined,
       checkDocument,
       importMarkdownDraft: LOCAL_FILE_EDITING ? () => void openMarkdownFile(false) : undefined,
       importZhihuLink: LOCAL_FILE_EDITING ? () => setZhihuImport({}) : undefined,
@@ -2742,6 +2782,9 @@ export default function DadealbitEditor() {
       />}
       {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
         onApply={applyPlot} onClose={closePlot} />}
+      {artworkTarget && <ArtworkDialog onApply={applyArtwork} onClose={closeArtwork} />}
+      {!artworkTarget && incomingArtwork && <ArtworkPreview artwork={incomingArtwork} documentTitle={title}
+        onApply={applyArtwork} onClose={() => setIncomingArtwork(null)} />}
       <MathModal
         open={mathOpen}
         macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}

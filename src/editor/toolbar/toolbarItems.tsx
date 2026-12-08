@@ -40,6 +40,7 @@ export interface ToolbarHandlers {
   toggleDerivationCheck(): void
   pickImage(): void
   openPlot?: () => void
+  openArtwork?: () => void
   /** 体检当前文档：图片打不开 / 公式渲染不出来 */
   checkDocument(): void
   importMarkdownDraft?: () => void
@@ -136,6 +137,10 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     { key: 'video', label: '视频', keywords: '插入视频 bilibili YouTube', icon: <IconVideo />, onClick: handlers.openVideo },
     { key: 'hr', label: '分割线', icon: <IconHr />, onClick: () => api.insertHr() },
   ]
+  const artwork: ToolbarItem[] = handlers.openArtwork ? [
+    { key: 'image-to-formula', label: '图片转公式', keywords: '插图 描图 数学 Desmos',
+      icon: <IconPlot />, onClick: handlers.openArtwork },
+  ] : []
   const plot: ToolbarItem[] = handlers.openPlot ? [
     { key: 'coordinate-plot', label: '坐标绘图', keywords: '数学 函数 几何 图像', icon: <IconPlot />,
       onClick: handlers.openPlot },
@@ -273,7 +278,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     ],
     [
       ...insert.slice(0, 2), ...topBar('desktop', insert[2]), ...topBar('wide', insert[3], insert[4]),
-      { key: 'insert', label: '插入', icon: <span className="zh-glyph">＋</span>, menu: [...plot, ...insert.slice(2)] },
+      { key: 'insert', label: '插入', icon: <span className="zh-glyph">＋</span>, menu: [...plot, ...artwork, ...insert.slice(2)] },
     ],
     [searchDocument, ...topBar('desktop', outline), ...topBar('wide', ...readingMode)],
     [more, ...effects],
@@ -283,7 +288,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     [...undoActions, blockFormats[2]],
     [headingMenu, ...inlineFormats, ...typography],
     [listMenu, blockFormats[0], insert[5], blockFormats[1]],
-    [insert[0], insert[4], insert[3], insert[1], ...plot, insert[2]],
+    [insert[0], insert[4], insert[3], insert[1], ...plot, ...artwork, insert[2]],
     [outline, searchDocument, appearance, ...effects, more],
   ]
   return __BUILD_MODE__ === 'effect' ? compactGroups : pureGroups
