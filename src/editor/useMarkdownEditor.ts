@@ -358,7 +358,7 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
 
         if (!files.length && pasteLinkRef.current && !instance.state.selection.$from.parent.type.spec.code) {
           const link = html ? singleClipboardLink(html) : undefined
-          const address = html ? link?.address : text
+          const address = link?.address ?? text
           if (address && pasteLinkRef.current(instance, address, link?.label)) {
             event.preventDefault()
             return true

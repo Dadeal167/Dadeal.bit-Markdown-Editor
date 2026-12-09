@@ -100,6 +100,7 @@ async function run(origin, browser) {
     const html = await readFile(await (await htmlPending).path(), 'utf8')
     assert.match(html, /<img[^>]+data:image\/png;base64,/)
     assert.ok(html.includes(baseline))
+    assert.doesNotMatch(html, /dadealbit-artwork:/)
 
     await reloaded.getByTitle('保存', { exact: true }).click()
     const wordPending = reloaded.waitForEvent('download', { timeout: 30000 })
@@ -107,6 +108,32 @@ async function run(origin, browser) {
     const word = unzipSync(new Uint8Array(await readFile(await (await wordPending).path())))
     assert.ok(Object.entries(word).some(([name, entry]) => name.startsWith('word/media/') && entry.length > 1000))
     console.log('PASS HTML and Word export include the inserted artwork.')
+
+    const originalPreview = await image(reloaded).first().getAttribute('src')
+    await image(reloaded).first().dblclick()
+    const reopen = reloaded.frameLocator('iframe[title="图片转公式工作台"]')
+    await reopen.locator('#insert-artwork:enabled').waitFor({ timeout: 25000 })
+    assert.equal(await reopen.locator('#colors').inputValue(), '24')
+    await reopen.locator('#resolution').evaluate(input => {
+      input.value = '384'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await reopen.locator('#colors').evaluate(input => {
+      input.value = '8'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await reopen.getByRole('button', { name: '更新稿件配图' }).click({ timeout: 25000 })
+    await reloaded.getByRole('dialog', { name: '图片转公式', exact: true }).waitFor({ state: 'hidden' })
+    assert.equal(await image(reloaded).count(), 1)
+    assert.ok((await image(reloaded).first().getAttribute('src')) !== originalPreview, 'Preview must change')
+    await waitSaved(reloaded)
+    await reloaded.reload()
+    await image(reloaded).first().dblclick()
+    await reopen.locator('#insert-artwork:enabled').waitFor({ timeout: 25000 })
+    assert.equal(await reopen.locator('#colors').inputValue(), '8')
+    assert.equal(await reopen.locator('#resolution').inputValue(), '384')
+    await reloaded.getByRole('button', { name: '关闭', exact: true }).click()
+    console.log('PASS reopening restores source and settings; re-edit replaces the same image and persists.')
 
     const stale = await openWorkbench(reloaded)
     await reloaded.evaluate(() => window.__EDITOR__.commands.insertContentAt(1, '后台更新'))
@@ -127,7 +154,10 @@ async function run(origin, browser) {
     await waitEditor(popup)
     const preview = popup.getByRole('dialog', { name: '插入生成的配图' })
     await preview.getByRole('button', { name: '插入当前稿件' }).waitFor({ timeout: 22000 })
-    await preview.getByText(/图片转公式联动验收/).waitFor({ timeout: 15000 })
+    const target = preview.getByLabel('目标稿件')
+    const oldDraft = await target.locator('option', { hasText: title }).getAttribute('value')
+    assert.ok(oldDraft)
+    assert.equal(await target.inputValue(), oldDraft)
     assert.equal(await preview.locator('img').evaluate(el => el.naturalWidth > 0), true)
     assert.equal(await image(popup).count(), 1)
     await preview.getByRole('button', { name: '插入当前稿件' }).click()
@@ -136,8 +166,54 @@ async function run(origin, browser) {
     await waitSaved(popup)
     await popup.reload()
     await popup.waitForFunction(() => document.querySelectorAll('.ProseMirror img[src^="data:image/png;base64,"]').length === 2)
+    const createPopup = workbench.waitForEvent('popup', { timeout: 25000 })
+    await workbench.getByRole('button', { name: '插入编辑器', exact: true }).click()
+    const created = await createPopup
+    await waitEditor(created)
+    const createPreview = created.getByRole('dialog', { name: '插入生成的配图' })
+    await createPreview.getByLabel('目标稿件').selectOption('')
+    await createPreview.getByRole('button', { name: '新建稿件并插入' }).click()
+    await image(created).first().waitFor()
+    assert.equal(await image(created).count(), 1)
+    assert.equal(await created.locator('.zh-title').inputValue(), '')
+    await waitSaved(created)
+
+    const choosePopup = workbench.waitForEvent('popup', { timeout: 25000 })
+    await workbench.getByRole('button', { name: '插入编辑器', exact: true }).click()
+    const chosen = await choosePopup
+    await waitEditor(chosen)
+    const choosePreview = chosen.getByRole('dialog', { name: '插入生成的配图' })
+    await choosePreview.getByLabel('目标稿件').selectOption(oldDraft)
+    await choosePreview.getByRole('button', { name: '插入所选稿件' }).click()
+    await chosen.waitForFunction(() => document.querySelectorAll('.ProseMirror img[src^="data:image/png;base64,"]').length === 3)
+    assert.equal(await chosen.locator('.zh-title').inputValue(), title)
+    assert.equal(await image(created).count(), 1)
+    console.log('PASS standalone transfer supports the current draft, another saved draft, and a new draft.')
+
+    await chosen.evaluate(() => {
+      window.addEventListener('message', event => {
+        if (event.source !== window || event.data?.type !== 'dadealbit.zhihu-import.v1') return
+        window.__zhihuRequestedUrl = event.data.url
+        const reply = event.ports[0]
+        reply.postMessage({ type: 'ready' })
+        reply.postMessage({
+          type: 'result', url: event.data.url, title: '知乎分享验收',
+          markdown: '分享正文，含公式 $x^2+1$。', linkedImages: 0,
+        })
+      })
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', '【手机端分享标题】 - 知乎\nhttps://zhuanlan.zhihu.com/p/1234567890?source=share')
+      window.__EDITOR__.view.dom.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    })
+    const zhihu = chosen.getByRole('dialog', { name: '从知乎链接导入' })
+    await zhihu.getByText('识别到「手机端分享标题」').waitFor()
+    assert.equal(await chosen.evaluate(() => window.__zhihuRequestedUrl), undefined)
+    await zhihu.getByRole('button', { name: '导入知乎内容' }).click()
+    await chosen.getByRole('tab', { name: '知乎分享验收', selected: true }).waitFor()
+    assert.equal(await chosen.evaluate(() => window.__zhihuRequestedUrl), 'https://zhuanlan.zhihu.com/p/1234567890')
+    assert.match(await chosen.evaluate(() => window.__MD__()), /\$x\^2\+1\$/)
     assert.deepEqual(errors, [])
-    console.log('PASS narrow standalone workbench transfers artwork, previews the target draft, and inserts exactly once on confirmation.')
+    console.log('PASS Zhihu share text previews its title and imports only the confirmed, canonical link.')
   } finally {
     await context.close()
   }

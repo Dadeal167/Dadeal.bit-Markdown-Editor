@@ -24,6 +24,23 @@ export function zhihuImportUrl(value: string): string | null {
   return null
 }
 
+export function readZhihuShare(value: string): { url: string; title?: string } | null {
+  const text = value.trim()
+  const direct = zhihuImportUrl(text)
+  if (direct) return { url: direct }
+  if (text.length > 1500 || text.split(/\r?\n/).filter(line => line.trim()).length > 4) return null
+  const links = [...text.matchAll(/https?:\/\/[^\s<>"'《》【】「」（），。！？；、]+/g)]
+  if (links.length !== 1) return null
+  const [link] = links
+  const url = zhihuImportUrl(link[0].replace(/[).,;!?\]]+$/, ''))
+  if (!url) return null
+  const title = text.slice(0, link.index).trim()
+    .replace(/(?:\s*[—–-]\s*知乎|[\s:：(\[])+$/u, '')
+    .replace(/^[「『【《"“]+|[」』】》"”]+$/gu, '').trim()
+  if (title.length > 150) return null
+  return { url, title: title || undefined }
+}
+
 export function requestZhihuArticle(url: string, signal: AbortSignal, progress: (message: string) => void) {
   const desktop = desktopZhihuConnection()
   if (desktop) {

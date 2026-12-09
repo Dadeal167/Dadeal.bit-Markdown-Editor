@@ -6,6 +6,7 @@ import * as actions from './editorActions'
 interface Props {
   editor: Editor | null
   onEditPlot?(at: number): void
+  onEditArtwork?(at: number): void
 }
 
 interface MenuTarget {
@@ -42,7 +43,7 @@ const TARGET_CLASS = 'zh-img--target'
  * 还会把它改回去。所以改成**以被点的那个元素为准**：点的时候立刻记下"哪张图、在哪个位置"，
  * 之后定位和改属性都只用这份记录 —— 跟 PM 的选区语义完全解耦。
  */
-export default function ImageMenu({ editor, onEditPlot }: Props) {
+export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) {
   const [target, setTarget] = useState<MenuTarget | null>(null)
   /* 说明输入框里的草稿：跟着图片位置走（换一张图就换成那张图的说明） */
   const [draft, setDraft] = useState('')
@@ -119,22 +120,28 @@ export default function ImageMenu({ editor, onEditPlot }: Props) {
       })
     }
 
+    const editGraphic = (at: number) => {
+      const image = editor.state.doc.nodeAt(at)
+      if (image?.type.name !== 'image') return false
+      const edit = image.attrs.artworkProject ? onEditArtwork : image.attrs.plotState ? onEditPlot : undefined
+      if (!edit) return false
+      edit(at)
+      setTarget(null)
+      return true
+    }
+
     const onDoubleClick = (event: MouseEvent) => {
-      if (!onEditPlot) return
       const image = (event.target as HTMLElement | null)?.closest?.('img')
       const at = image && dom.contains(image) ? posOf(image) : null
-      if (at == null || !editor.state.doc.nodeAt(at)?.attrs.plotState) return
-      event.preventDefault()
-      onEditPlot(at)
+      if (at !== null && editGraphic(at)) event.preventDefault()
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!onEditPlot || event.key !== 'Enter' || event.isComposing) return
+      if (event.key !== 'Enter' || event.isComposing) return
       const { selection } = editor.state
-      if (!(selection instanceof NodeSelection) || !selection.node.attrs.plotState) return
+      if (!(selection instanceof NodeSelection) || !editGraphic(selection.from)) return
       event.preventDefault()
       event.stopPropagation()
-      onEditPlot(selection.from)
     }
 
     /** 位置会变（滚动 / 缩放 / 窗口大小 / 改说明导致 DOM 重建）—— 按位置重新量一次 */
@@ -181,7 +188,7 @@ export default function ImageMenu({ editor, onEditPlot }: Props) {
       window.removeEventListener('scroll', reposition, true)
       window.removeEventListener('resize', reposition)
     }
-  }, [editor, onEditPlot])
+  }, [editor, onEditPlot, onEditArtwork])
 
   /* 记住当前目标（给 reposition 用），并给图片加/摘高亮。
      高亮也按位置解析 —— 因为改说明会让 DOM 重建，旧元素上的类会跟着被丢掉。 */
@@ -208,8 +215,8 @@ export default function ImageMenu({ editor, onEditPlot }: Props) {
   }, [target, editor])
 
   if (!editor || !target) return null
-  const editablePlot = Boolean(onEditPlot && target.at < editor.state.doc.content.size &&
-    editor.state.doc.nodeAt(target.at)?.attrs.plotState)
+  const image = target.at < editor.state.doc.content.size ? editor.state.doc.nodeAt(target.at) : null
+  const editGraphic = image?.attrs.artworkProject ? onEditArtwork : image?.attrs.plotState ? onEditPlot : undefined
 
   const buttons: { key: MenuTarget['align']; label: string; title: string }[] = [
     { key: 'left', label: '左', title: '靠左（默认，跟文字一起排）' },
@@ -219,7 +226,7 @@ export default function ImageMenu({ editor, onEditPlot }: Props) {
 
   return (
     <div
-      className={editablePlot ? 'zh-imgmenu zh-imgmenu--plot' : 'zh-imgmenu'}
+      className={editGraphic ? 'zh-imgmenu zh-imgmenu--plot' : 'zh-imgmenu'}
       style={{ left: target.left, top: target.top }}
       /* 点按钮时不丢编辑器里的选区 —— 但**不能连输入框一起挡**：
          在容器上统一 preventDefault，输入框就拿不到焦点（用户："说明文字没法改"，
@@ -230,8 +237,8 @@ export default function ImageMenu({ editor, onEditPlot }: Props) {
         e.preventDefault()
       }}
     >
-      {editablePlot && <button type="button" className="zh-imgmenu__btn zh-imgmenu__plot"
-        onClick={() => { onEditPlot?.(target.at); setTarget(null) }}>编辑图形</button>}
+      {editGraphic && <button type="button" className="zh-imgmenu__btn zh-imgmenu__plot"
+        onClick={() => { editGraphic(target.at); setTarget(null) }}>编辑图形</button>}
       <span className="zh-imgmenu__label">图片位置</span>
       {buttons.map((b) => (
         <button

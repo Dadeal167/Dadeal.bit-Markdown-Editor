@@ -9,7 +9,7 @@ import MobileInsertTools from './toolbar/MobileInsertTools'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
 import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
-import { zhihuImportUrl } from './zhihuImport'
+import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
 import { desktopZhihuConnection } from './zhihuDesktop'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
@@ -21,7 +21,7 @@ import TableMenu from './TableMenu'
 import ImageMenu from './ImageMenu'
 import PlotDialog from './plots/PlotDialog'
 import { ArtworkDialog, ArtworkPreview, useIncomingArtwork } from './artwork/ArtworkDialog'
-import type { ArtworkImage } from './artwork/artworkTransfer'
+import { readArtworkProject, type ArtworkImage, type ArtworkProject } from './artwork/artworkTransfer'
 import type { SavedPlot } from './plots/plotState'
 import LinkModal from './LinkModal'
 import VideoModal from './VideoModal'
@@ -161,6 +161,7 @@ interface ArtworkTarget {
   id: string
   document: ProseMirrorNode
   position: number
+  project?: ArtworkProject
 }
 
 type ExportReviewRequest = {
@@ -185,7 +186,7 @@ export default function DadealbitEditor() {
   const [currentId, setCurrentId] = useState(bootDoc.id)
   const [localFiles, setLocalFiles] = useState(() => new Map<string, LocalMarkdownFile>())
   const [localFilesReady, setLocalFilesReady] = useState(!LOCAL_FILE_EDITING)
-  const [zhihuImport, setZhihuImport] = useState<{ url?: string; pasteLink?(): void }>()
+  const [zhihuImport, setZhihuImport] = useState<{ address?: string; title?: string; pasteLink?(): void }>()
   const [cloudOpen, setCloudOpen] = useState(() => Boolean(cloudConfig && new URLSearchParams(location.search).has('code')))
   const [cloudSaveStatus, setCloudSaveStatus] = useState<{ id: string; value: 'saving' | 'failed' | 'saved' }>()
   const [retryCloudId, setRetryCloudId] = useState<string>()
@@ -486,16 +487,19 @@ export default function DadealbitEditor() {
   }, [])
   const draftBackup = useDraftBackup(docs.some((doc) => doc.title || (doc.md && doc.md !== DEMO_MD)), savedAt, flash)
 
-  const openArtwork = useCallback(() => {
+  const openArtwork = useCallback((position?: number) => {
     const instance = editorRef.current
     if (!instance?.isEditable || instance.isDestroyed) return
     const { doc, selection } = instance.state
-    setArtworkTarget({ id: currentIdRef.current, document: doc, position: selection.to })
+    const image = position === undefined ? null : doc.nodeAt(position)
+    const project = image?.type.name === 'image' ? readArtworkProject(image.attrs.artworkProject) : undefined
+    if (position !== undefined && !project) return
+    setArtworkTarget({ id: currentIdRef.current, document: doc, position: position ?? selection.to, project })
   }, [])
 
   const closeArtwork = useCallback(() => setArtworkTarget(null), [])
 
-  const applyArtwork = useCallback(({ png, alt }: ArtworkImage) => {
+  const applyArtwork = useCallback(({ png, alt, project }: ArtworkImage) => {
     if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
     const instance = editorRef.current
     if (!instance?.isEditable || instance.isDestroyed) return '当前稿件无法编辑。'
@@ -503,13 +507,21 @@ export default function DadealbitEditor() {
       return '正文已在后台更新。请保留或导出这张图，再重新选择插入位置。'
     }
     const position = artworkTarget?.position ?? instance.state.selection.to
-    const inserted = instance.commands.insertContentAt(position, {
-      type: 'image', attrs: { src: png, alt, align: 'center' },
-    })
-    if (!inserted) return '当前位置无法插入图片。'
+    if (artworkTarget?.project) {
+      const image = instance.state.doc.nodeAt(position)
+      if (!image || image.type.name !== 'image' || !project) return '无法更新原有配图。'
+      instance.view.dispatch(instance.state.tr.setNodeMarkup(position, undefined, {
+        ...image.attrs, src: png, artworkProject: project,
+      }))
+    } else {
+      const inserted = instance.commands.insertContentAt(position, {
+        type: 'image', attrs: { src: png, alt, align: 'center', artworkProject: project ?? null },
+      })
+      if (!inserted) return '当前位置无法插入图片。'
+    }
     setArtworkTarget(null)
     setIncomingArtwork(null)
-    flash('图片转公式配图已插入。')
+    flash(artworkTarget?.project ? '稿件里的配图已更新。' : '图片转公式配图已插入。')
     requestAnimationFrame(() => {
       if (!instance.isDestroyed) instance.commands.focus()
     })
@@ -883,7 +895,7 @@ export default function DadealbitEditor() {
     const fresh = createDoc('', '')
     if (!writeStore([fresh, ...saved], fresh.id)) {
       window.alert('新建失败：浏览器无法保存文档，请检查可用存储空间。')
-      return
+      return false
     }
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     titleRef.current = ''
@@ -895,7 +907,19 @@ export default function DadealbitEditor() {
       scanIssues()
     }
     requestAnimationFrame(() => editorRef.current?.commands.focus('start'))
+    return true
   }, [scanIssues, withCurrentContent, writeStore])
+
+  const applyArtworkToDraft = useCallback((artwork: ArtworkImage, targetId: string) => {
+    if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
+    const instance = editorRef.current
+    if (!instance?.isEditable || instance.isDestroyed) return '当前稿件无法编辑。'
+    if (targetId !== currentIdRef.current) {
+      if (!(targetId ? switchDoc(targetId) : createDocument())) return '无法打开目标稿件。'
+      instance.commands.focus('end')
+    }
+    return applyArtwork(artwork)
+  }, [applyArtwork, createDocument, switchDoc])
 
   /** 回收站与文档保存在同一条记录中，移动和恢复都只需要一次写入。 */
   const deleteDocument = useCallback(
@@ -1088,19 +1112,19 @@ export default function DadealbitEditor() {
   const editor = useMarkdownEditor({
     initialMarkdown: mdRef.current,    markdownInput,
     onPasteLink: LOCAL_FILE_EDITING ? (instance, text, label) => {
-      const url = zhihuImportUrl(text)
-      if (!url || !instance.isEditable) return false
+      const share = readZhihuShare(text)
+      if (!share || !instance.isEditable) return false
       const { doc, selection } = instance.state
       const id = currentIdRef.current
-      setZhihuImport({ url, pasteLink: () => {
+      setZhihuImport({ address: text, title: label || share.title, pasteLink: () => {
         if (instance.isDestroyed || !instance.isEditable || currentIdRef.current !== id || instance.state.doc !== doc) {
           flash('文档已变更，请在目标位置重新粘贴链接。')
           return
         }
-        const address = text.trim()
+        const address = zhihuImportUrl(text) ? text.trim() : share.url
         const link = instance.schema.marks.link.create({ href: address })
         instance.view.dispatch(instance.state.tr.setSelection(selection)
-          .replaceSelectionWith(instance.schema.text(label || address, [link]), false).scrollIntoView())
+          .replaceSelectionWith(instance.schema.text(label || share.title || address, [link]), false).scrollIntoView())
         instance.view.focus()
       } })
       return true
@@ -2281,7 +2305,7 @@ export default function DadealbitEditor() {
       toggleDerivationCheck,
       pickImage: () => api.pickImage(),
       openPlot: PLOT_TOOLS ? () => openPlot() : undefined,
-      openArtwork: PLOT_TOOLS ? openArtwork : undefined,
+      openArtwork: PLOT_TOOLS ? () => openArtwork() : undefined,
       checkDocument,
       importMarkdownDraft: LOCAL_FILE_EDITING ? () => void openMarkdownFile(false) : undefined,
       importZhihuLink: LOCAL_FILE_EDITING ? () => setZhihuImport({}) : undefined,
@@ -2584,7 +2608,8 @@ export default function DadealbitEditor() {
 
         {/* 光标进表格时，表格上方浮出加行 / 加列 / 删除等操作 */}
         {!reading && <TableMenu editor={editor} />}
-        {!reading && <ImageMenu editor={editor} onEditPlot={PLOT_TOOLS ? openPlot : undefined} />}
+        {!reading && <ImageMenu editor={editor} onEditPlot={PLOT_TOOLS ? openPlot : undefined}
+          onEditArtwork={PLOT_TOOLS ? openArtwork : undefined} />}
         {!reading && editor && LOCAL_FILE_EDITING && <EditorContextMenu key={currentId} editor={editor}
           openFormula={handlers.openFormula} openLink={handlers.openLink} feedback={flash} />}
 
@@ -2647,7 +2672,7 @@ export default function DadealbitEditor() {
         })
       }} />}
 
-      {zhihuImport && <ZhihuImportModal initialAddress={zhihuImport.url} onPasteLink={zhihuImport.pasteLink}
+      {zhihuImport && <ZhihuImportModal initialAddress={zhihuImport.address} initialTitle={zhihuImport.title} onPasteLink={zhihuImport.pasteLink}
         onClose={() => setZhihuImport(undefined)}
         onImport={(article) => {
           const opened = loadMarkdownFile(article.title + '.md', article.markdown)
@@ -2782,9 +2807,12 @@ export default function DadealbitEditor() {
       />}
       {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
         onApply={applyPlot} onClose={closePlot} />}
-      {artworkTarget && <ArtworkDialog onApply={applyArtwork} onClose={closeArtwork} />}
-      {!artworkTarget && incomingArtwork && <ArtworkPreview artwork={incomingArtwork} documentTitle={title}
-        onApply={applyArtwork} onClose={() => setIncomingArtwork(null)} />}
+      {artworkTarget && <ArtworkDialog project={artworkTarget.project} onApply={applyArtwork} onClose={closeArtwork} />}
+      {!artworkTarget && incomingArtwork && <ArtworkPreview artwork={incomingArtwork} currentId={currentId}
+        drafts={activeDocs.map(doc => ({
+          id: doc.id, title: doc.id === currentId ? title : doc.title, open: openDocumentIds.includes(doc.id),
+        }))}
+        onApply={applyArtworkToDraft} onClose={() => setIncomingArtwork(null)} />}
       <MathModal
         open={mathOpen}
         macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}

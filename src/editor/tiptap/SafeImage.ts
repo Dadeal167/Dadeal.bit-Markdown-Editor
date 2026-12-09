@@ -1,6 +1,7 @@
 import { mergeAttributes } from '@tiptap/core'
 import { Image } from '@tiptap/extension-image'
 import { decodePlotTitle } from '../plots/plotState'
+import { decodeArtworkTitle } from '../artwork/artworkTransfer'
 import { decodeObjectCaption, figureMarker, objectId } from './objectMarkup'
 
 /**
@@ -30,6 +31,8 @@ const ALIGN_RIGHT = '=r'
 const LOCAL_ASSET = /^\[dadealbit-asset:([^\]\s]+)\](?: )?/
 const PLOT = /^\[dadealbit-plot:([^\]\s]+)\](?: )?/
 
+const ARTWORK = /^\[dadealbit-artwork:([^\]\s]+)\](?: )?/
+
 function readImageTitle(value: string | null) {
   let title = value ?? ''
   let source = ''
@@ -44,8 +47,10 @@ function readImageTitle(value: string | null) {
   const id = objectId(figure?.[1], 'fig')
   if (figure && id) title = title.slice(figure[0].length)
   const plot = PLOT.exec(title)
+  if (plot) title = title.slice(plot[0].length)
+  const artwork = ARTWORK.exec(title)
   return {
-    source, title: plot ? title.slice(plot[0].length) : title, plot: plot?.[1], id,
+    source, title: artwork ? title.slice(artwork[0].length) : title, plot: plot?.[1], artwork: artwork?.[1], id,
     caption: figure && id ? decodeObjectCaption(figure[2]) : undefined,
   }
 }
@@ -138,6 +143,11 @@ export const SafeImage = Image.extend({
         default: '',
         rendered: false,
         parseHTML: (el: HTMLElement) => readImageTitle(imageElement(el).getAttribute('title')).source,
+      },
+      artworkProject: {
+        default: null,
+        rendered: false,
+        parseHTML: (el: HTMLElement) => decodeArtworkTitle(readImageTitle(imageElement(el).getAttribute('title')).artwork) ?? null,
       },
       plotState: {
         default: '',
@@ -247,7 +257,9 @@ export const SafeImage = Image.extend({
           const plotState = String(node.attrs.plotState ?? '')
           const plot = plotState ? `[dadealbit-plot:${encodeURIComponent(plotState)}]` : ''
           const alignment = id ? encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title) : properties
-          const outTitle = [marker, figure, plot, alignment].filter(Boolean).join(' ')
+          const artwork = node.attrs.artworkProject
+            ? '[dadealbit-artwork:' + encodeURIComponent(JSON.stringify(node.attrs.artworkProject)) + ']' : ''
+          const outTitle = [marker, figure, plot, artwork, alignment].filter(Boolean).join(' ')
           const escapedTitle = outTitle.replace(/["\\]/g, '\\$&')
           state.write(
             `![${state.esc(alt)}](${src.replace(/[()]/g, '\\$&')}${escapedTitle ? ` "${escapedTitle}"` : ''})`,
