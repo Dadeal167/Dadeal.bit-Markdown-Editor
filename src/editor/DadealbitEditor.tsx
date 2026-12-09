@@ -2610,8 +2610,9 @@ export default function DadealbitEditor() {
         {!reading && <TableMenu editor={editor} />}
         {!reading && <ImageMenu editor={editor} onEditPlot={PLOT_TOOLS ? openPlot : undefined}
           onEditArtwork={PLOT_TOOLS ? openArtwork : undefined} />}
-        {!reading && editor && LOCAL_FILE_EDITING && <EditorContextMenu key={currentId} editor={editor}
-          openFormula={handlers.openFormula} openLink={handlers.openLink} feedback={flash} />}
+        {!reading && editor && <EditorContextMenu key={currentId} editor={editor}
+          openFormula={handlers.openFormula} openLink={handlers.openLink} openTable={handlers.openTable}
+          editionActions={LOCAL_FILE_EDITING} feedback={flash} />}
 
         {outlineOpen && LOCAL_FILE_EDITING && editor && <ChapterOutline editor={editor} includeContents={includeContents}
           onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={() => setOutlineOpen(false)} />}

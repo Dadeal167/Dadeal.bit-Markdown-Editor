@@ -5,10 +5,12 @@ import { Selection } from '@tiptap/pm/state'
 import { editionBlockLabels, type EditionBlockKind } from './publication/editions'
 import { insertEditionBlock, removeEditionBlock, selectedEditionBlock } from './tiptap/EditionBlock'
 
-export default function EditorContextMenu({ editor, openFormula, openLink, feedback }: {
+export default function EditorContextMenu({ editor, openFormula, openLink, openTable, editionActions, feedback }: {
   editor: Editor
   openFormula(): void
   openLink(): void
+  openTable(): void
+  editionActions: boolean
   feedback(message: string): void
 }) {
   const [anchor, setAnchor] = useState<{ x: number; y: number }>()
@@ -99,11 +101,13 @@ export default function EditorContextMenu({ editor, openFormula, openLink, feedb
     {item('加粗', () => editor.commands.toggleBold())}
     {item('插入公式', openFormula)}
     {item('插入链接', openLink)}
-    <hr role="separator" />
+    {item('插入表格', openTable)}
+    {editionActions && <><hr role="separator" />
     {(Object.keys(editionBlockLabels) as EditionBlockKind[]).map((kind) =>
       item('标记为' + editionBlockLabels[kind], () => {
         if (!insertEditionBlock(editor, kind, true)) feedback('无法标记所选内容。请从正文中选择段落。')
       }))}
     {selectedEditionBlock(editor) !== undefined && item('转为正文', () => { removeEditionBlock(editor) })}
+    </>}
   </div>, document.body)
 }
