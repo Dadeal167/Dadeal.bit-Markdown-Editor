@@ -63,7 +63,7 @@ export default function ZhihuImportModal({ initialAddress = '', initialTitle, on
         {shareTitle && <p className="zh-modal__hint">识别到「{shareTitle}」</p>}
         <p className="zh-modal__hint" id={helpId}>{location.protocol === 'file:'
           ? '通过桌面提取器或浏览器扩展读取正文，导入为新草稿。'
-          : '通过支持在线编辑器的知乎提取器扩展读取正文，导入为新草稿。'}</p>
+          : <>启用新版 <a href="https://github.com/Dadeal167/Dadeal.bit-Zhihu-Exporter-Extension" target="_blank" rel="noopener noreferrer">知乎提取器扩展</a> 后刷新此页。正文会导入为新草稿。</>}</p>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </div>

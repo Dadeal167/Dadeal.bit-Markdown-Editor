@@ -140,8 +140,10 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
             {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
           </>}
           {group === 'zhihu' && <>
+            {action('zhihu', '导出知乎用 Markdown（.md）', '下载文件后，在知乎写作页选择「导入」。内嵌图片需要公开链接。')}
+            <a className="zh-menu__item" href="https://zhuanlan.zhihu.com/write" target="_blank" rel="noopener noreferrer"
+              style={{ textDecoration: 'none' }} onClick={() => setOpen(false)}>打开知乎写作页</a>
             {action('zhihu-draft', '存到知乎草稿箱', '通过本机知乎助手存草稿。')}
-            {action('zhihu', '导出知乎用 Markdown（.md）', '转换公式，并为内嵌图片生成知乎可读取的链接。')}
           </>}
         </div>
       )}

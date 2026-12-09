@@ -138,6 +138,7 @@ import {
 
 const SAVE_DELAY_MS = 1200
 const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
+const ZHIHU_LINK_IMPORT = LOCAL_FILE_EDITING || import.meta.env.MODE === 'online'
 const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
 
 interface MathSeed {
@@ -1111,7 +1112,7 @@ export default function DadealbitEditor() {
   /* ---------- 内核 ---------- */
   const editor = useMarkdownEditor({
     initialMarkdown: mdRef.current,    markdownInput,
-    onPasteLink: LOCAL_FILE_EDITING ? (instance, text, label) => {
+    onPasteLink: ZHIHU_LINK_IMPORT ? (instance, text, label) => {
       const share = readZhihuShare(text)
       if (!share || !instance.isEditable) return false
       const { doc, selection } = instance.state
@@ -2308,7 +2309,7 @@ export default function DadealbitEditor() {
       openArtwork: PLOT_TOOLS ? () => openArtwork() : undefined,
       checkDocument,
       importMarkdownDraft: LOCAL_FILE_EDITING ? () => void openMarkdownFile(false) : undefined,
-      importZhihuLink: LOCAL_FILE_EDITING ? () => setZhihuImport({}) : undefined,
+      importZhihuLink: ZHIHU_LINK_IMPORT ? () => setZhihuImport({}) : undefined,
       openOriginalMarkdown: LOCAL_FILE_EDITING &&
         localFilePickers().showOpenFilePicker && window.crypto?.subtle ? () => void openMarkdownFile(true) : undefined,
       openDocumentFolder: LOCAL_FILE_EDITING && localFilePickers().showDirectoryPicker ? () => openDocumentFolder() : undefined,
