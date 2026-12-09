@@ -22,6 +22,9 @@ import { formatDuration, sessionStartedAt } from './usageTime'
 import { displayKey, shortcuts } from './shortcuts'
 import { useAnchoredMenu } from './useAnchoredMenu'
 
+const editorBuild = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.href
+  .match(/\/releases\/(\d+\.\d+\.\d+-[a-f\d]{12})\//)?.[1] ?? __BUILD_TIME__
+
 export type CloudSaveState = 'unlinked' | 'pending' | 'saving' | 'failed' | 'synced'
 
 const cloudLabels: Record<Exclude<CloudSaveState, 'unlinked'>, string> = {
@@ -174,6 +177,7 @@ export default function StatusBar(props: Props) {
               onCloudStatus()
             }}>云端文档</button>}
             {offlineReady && <span className="zh-statusbar__offline">可离线写作</span>}
+            <span data-editor-build>构建号 {editorBuild}</span>
             {outlineOpen && <span>大纲已展开</span>}
             {props.onBackupReminder && <button type="button" className="zh-btn-plain" onClick={() => {
               setDetailsOpen(false)

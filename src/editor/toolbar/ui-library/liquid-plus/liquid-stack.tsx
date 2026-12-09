@@ -13,6 +13,13 @@ const R = 28;
 const B = 24;
 const GAP = 10;
 const N = ICONS.length;
+type StackAction = { id: string; label: string; glyph: ReactNode };
+
+const defaultActions: readonly StackAction[] = ICONS.map(icon => ({
+  id: icon.label.toLowerCase(),
+  label: icon.label,
+  glyph: <svg viewBox="0 0 24 24" width="22" height="22">{icon.glyph}</svg>,
+}));
 /** Under the pointer a bubble lifts a little: a shade lighter on the dark tone, a shade deeper on the light one. */
 const LIFT: Record<Tone, [number, number, number]> = { dark: [44 / 255, 44 / 255, 49 / 255], light: [222 / 255, 222 / 255, 227 / 255] };
 /** While shut, a bubble is a small drop held inside the one below, far enough in that it adds nothing to its edge. */
@@ -63,8 +70,8 @@ void main() {
  * button, the next out of that one, and so on up, each held to the one below by a neck of the same liquid. Closed, the
  * top one is drawn back in first and each is swallowed by the one below.
  */
-export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp, onOpenChange, renderActionIcon }:
-  LiquidProps & { renderActionIcon?: (key: string) => ReactNode }) {
+export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp, onOpenChange, actions }:
+  LiquidProps & { actions?: readonly StackAction[] }) {
   const [open, setOpen, controlled] = useOpen(defaultOpen, openProp, onOpenChange);
   const [hover, setHover] = useState(-1);
   const root = useRef<HTMLDivElement>(null);
@@ -248,23 +255,23 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
     <div ref={root} className={styles.root} data-tone={tone} style={{ width: BOX.w, height: BOX.h }}>
       <canvas ref={canvas} className={styles.canvas} style={{ width: BOX.w, height: BOX.h }} aria-hidden="true" />
       <div role="menu" aria-hidden={!open} onPointerLeave={() => setHover(-1)}>
-        {ICONS.map((icon, i) => (
+        {(actions ?? defaultActions).map((action, i) => (
           <button
-            key={icon.label}
+            key={action.id}
             ref={el => { items.current[i] = el; }}
             type="button"
             role="menuitem"
-            aria-label={icon.label}
+            aria-label={action.label}
             tabIndex={open ? 0 : -1}
             className={styles.bubble}
             data-hover={hover === i || undefined}
-            data-icon={icon.label.toLowerCase()}
+            data-icon={action.id}
+            data-insert-label={actions ? action.label : undefined}
             onPointerEnter={e => { setHover(i); play(e.currentTarget); }}
             onClick={() => { setHover(-1); setOpen(false); }}
           >
             <span className={styles.glyph} aria-hidden="true">
-              {renderActionIcon?.(icon.label.toLowerCase()) ??
-                <svg viewBox="0 0 24 24" width="22" height="22">{icon.glyph}</svg>}
+              {action.glyph}
             </span>
           </button>
         ))}
