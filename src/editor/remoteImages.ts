@@ -6,7 +6,7 @@ import { MAX_IMAGE_FILE, readFileAsDataUrl } from './editorActions'
 import { isZhihuImageUrl, requestZhihuImages } from './zhihuImport'
 
 const MAX_BATCH_BYTES = 24 * 1024 * 1024
-const EXTRA_IMAGE_TYPES = /^image\/(?:avif|bmp|svg\+xml|x-icon|vnd\.microsoft\.icon)$/i
+const EXTRA_IMAGE_TYPES = /^image\/(?:avif|bmp|x-icon|vnd\.microsoft\.icon)$/i
 
 export interface RemoteImage {
   source: string

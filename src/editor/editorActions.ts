@@ -2,7 +2,7 @@ import { getHTMLFromFragment, type Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import katex from 'katex'
-import { explainVideoInput, toEmbedUrl, videoPageUrl } from './tiptap/VideoNode'
+import { explainVideoInput, isAllowedEmbedSrc, sanitizeEmbedSrc, toEmbedUrl, videoPageUrl } from './tiptap/VideoNode'
 import {
   codeMask,
   finalizeMarkdown,
@@ -22,7 +22,7 @@ import { addDocumentContents } from './workspace/documentContents'
 import { escapeMarkdownDestinations } from './tiptap/mdDestinations'
 import { convertRawMath, countRawMath, escapeNonMathDollars, looksLikeLatex } from './math/rawMathText'
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
-import type { Typography } from './typography'
+import { sanitizeFontFamily, type Typography } from './typography'
 import { sniffImage } from '../../scripts/imageFormat.mjs'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { projectStaticHandoutGraphs } from './publication/interactiveHandout'
@@ -784,13 +784,22 @@ export function downloadBlob(name: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 /** 导出用：把公式渲染成浏览器原生 MathML（不依赖任何 CSS/字体，离线打开也正常显示） */
 export function renderMathml(latex: string, display: boolean, macros: MathMacros = EMPTY_MACROS): string {
   if (!latex.trim()) return ''
   try {
     return katex.renderToString(latex, { throwOnError: false, displayMode: display, output: 'mathml', ...katexMacroOptions(macros) })
   } catch {
-    return `<code>${latex}</code>`
+    return `<code>${escapeHtml(latex)}</code>`
   }
 }
 
@@ -876,13 +885,20 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | '
   if (__BUILD_MODE__ === 'effect') projectScholarHtml(root, content, format === 'zhihu')
   if (format === 'zhihu') return root.innerHTML
   root.querySelectorAll('[data-video-src]').forEach((el) => {
-    const src = el.getAttribute('data-video-src') ?? ''
+    const rawSrc = el.getAttribute('data-video-src') ?? ''
+    const src = sanitizeEmbedSrc(rawSrc)
+    if (!src || !isAllowedEmbedSrc(src)) {
+      el.remove()
+      return
+    }
     const frame = doc.createElement('div')
     frame.setAttribute('style', 'position:relative;width:100%;padding-top:56.25%;margin:16px 0')
     const iframe = doc.createElement('iframe')
     iframe.setAttribute('src', src)
     iframe.setAttribute('title', '嵌入视频')
     iframe.setAttribute('allowfullscreen', 'true')
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation')
+    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin')
     iframe.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;border:0')
     frame.appendChild(iframe)
     const pageUrl = videoPageUrl(src)
@@ -916,10 +932,11 @@ export function buildStandaloneHtml(
   typography?: Typography,
   appearance: ExportAppearance = {},
 ): string {
-  const safe = title.replace(/</g, '&lt;')
-  // 用户在应用里选的正文字号 / 字体，导出时一并带上，导出的文件排版一致
+  const safe = escapeHtml(title)
+  // 用户在应用里选的正文字号 / 字体，导出时一并带上（先清洗 font-family 防 CSS 注入），导出的文件排版一致
+  const safeFamily = typography ? sanitizeFontFamily(typography.family) : ''
   const docFont = typography
-    ? `${typography.size}px/1.8${typography.family ? ` ${typography.family}` : " -apple-system,'PingFang SC','Microsoft YaHei',sans-serif"}`
+    ? `${typography.size}px/1.8${safeFamily ? ` ${safeFamily}` : " -apple-system,'PingFang SC','Microsoft YaHei',sans-serif"}`
     : "16px/1.8 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif"
   const h1 = typography ? `${(typography.size * 1.5).toFixed(1)}px` : '26px'
   const h2 = typography ? `${(typography.size * 1.31).toFixed(1)}px` : '21px'

@@ -11,8 +11,8 @@ import { checkExport, type ExportReview, type ExportTarget } from './publication
 
 type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
 
-/** 默认图床仓库（用户自己的公开仓库，图片放这里换公开网址） */
-const DEFAULT_BED_REPO = 'Dadeal167/Dadeal.bit-ImageBed'
+/** 默认图床仓库留空，由用户按需填写自己的公开仓库（owner/repo） */
+const DEFAULT_BED_REPO = ''
 
 interface Props {
   open: boolean
@@ -33,9 +33,30 @@ const DEFAULT_ADDR = 'http://127.0.0.1:5174'
 const DRAFT_LIST_URL = 'https://www.zhihu.com/creator/manage/creation/draft?type=article'
 const ZHIHU_WRITE_URL = 'https://zhuanlan.zhihu.com/write'
 
+function sanitizeAssistantAddr(raw: string | null): string {
+  if (!raw) return DEFAULT_ADDR
+  try {
+    const parsed = new URL(raw.trim())
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      return parsed.origin
+    }
+  } catch {
+    /* ignore malformed address */
+  }
+  return DEFAULT_ADDR
+}
+
 function loadAssistantConfig() {
   try {
-    return { address: localStorage.getItem(ADDR_KEY) || DEFAULT_ADDR, token: localStorage.getItem(TOKEN_KEY) || '' }
+    return {
+      address: sanitizeAssistantAddr(localStorage.getItem(ADDR_KEY)),
+      token: localStorage.getItem(TOKEN_KEY) || '',
+    }
   } catch {
     return { address: DEFAULT_ADDR, token: '' }
   }

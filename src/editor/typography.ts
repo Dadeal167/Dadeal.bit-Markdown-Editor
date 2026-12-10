@@ -49,6 +49,14 @@ export const TEXT_COLORS: { label: string; value: string }[] = [
 
 export const DEFAULT_TYPOGRAPHY: Typography = { size: 16, family: '' }
 
+export function sanitizeFontFamily(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  const value = raw.trim()
+  if (!value || value.length > 200) return ''
+  if (/[;{}<>\\\r\n]/.test(value) || /(?:url\s*\(|@import|expression\s*\()/i.test(value)) return ''
+  return value
+}
+
 export function loadTypography(): Typography {
   try {
     const raw = localStorage.getItem(TYPOGRAPHY_KEY)
@@ -58,7 +66,7 @@ export function loadTypography(): Typography {
       typeof saved.size === 'number' && saved.size >= 12 && saved.size <= 40
         ? saved.size
         : DEFAULT_TYPOGRAPHY.size
-    const family = typeof saved.family === 'string' ? saved.family : DEFAULT_TYPOGRAPHY.family
+    const family = sanitizeFontFamily(saved.family)
     return { size, family }
   } catch {
     return { ...DEFAULT_TYPOGRAPHY }
@@ -75,15 +83,17 @@ export function saveTypography(t: Typography): void {
 
 /** 把设置写成 CSS 变量（正文与导出都用同一套变量） */
 export function applyTypography(t: Typography, root: HTMLElement = document.documentElement): void {
+  const family = sanitizeFontFamily(t.family)
   root.style.setProperty('--doc-font-size', `${t.size}px`)
-  if (t.family) root.style.setProperty('--doc-font-family', t.family)
+  if (family) root.style.setProperty('--doc-font-family', family)
   else root.style.removeProperty('--doc-font-family')
 }
 
 /** 导出 HTML 时内联同样的样式，保证导出的文件也是用户选的排版 */
 export function typographyCss(t: Typography): string {
+  const family = sanitizeFontFamily(t.family)
   return [
-    `  body { font-size: ${t.size}px;${t.family ? ` font-family: ${t.family};` : ''} }`,
+    `  body { font-size: ${t.size}px;${family ? ` font-family: ${family};` : ''} }`,
     '  .zh-prose h1 { font-size: 1.5em; }',
     '  .zh-prose h2 { font-size: 1.31em; }',
     '  .zh-prose h3 { font-size: 1.19em; }',

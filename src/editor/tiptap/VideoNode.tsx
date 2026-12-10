@@ -22,6 +22,40 @@ export function normalizeEmbedSrc(src: string): string {
   return s
 }
 
+/** 仅允许 B 站与 YouTube 官方嵌入式播放器地址，阻断任意 iframe / javascript: / data: 注入 */
+export function isAllowedEmbedSrc(src: string): boolean {
+  const normalized = normalizeEmbedSrc(src)
+  if (!normalized) return false
+  try {
+    const url = new URL(normalized)
+    if (url.protocol !== 'https:' || url.username || url.password) return false
+    if (url.hostname === 'player.bilibili.com' && url.pathname === '/player.html') {
+      const bv = url.searchParams.get('bvid')
+      const av = url.searchParams.get('aid')
+      return Boolean((bv && /^BV[0-9A-Za-z]{10}$/.test(bv)) || (av && /^\d+$/.test(av)))
+    }
+    if (url.hostname === 'www.youtube.com') {
+      return /^\/embed\/[\w-]{11}$/.test(url.pathname)
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+export function sanitizeEmbedSrc(src: string): string {
+  const normalized = normalizeEmbedSrc(src)
+  return isAllowedEmbedSrc(normalized) ? normalized : ''
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
 /** 从一段文字里挑出链接（手机分享出来的常常带标题，比如「【标题-哔哩哔哩】 https://b23.tv/xxx」） */
 function pickUrl(raw: string): string {
   const m = /https?:\/\/[^\s，。、）)】]+/i.exec(raw)
@@ -104,9 +138,9 @@ export function videoPageUrl(src: string): string | null {
 }
 
 function VideoView({ node, selected }: NodeViewProps) {
-  // 老文档里可能存着 `//player...`（甚至 file://player...），显示前统一补成 https
-  const src = normalizeEmbedSrc(String(node.attrs.src ?? ''))
-  const kind = String(node.attrs.kind ?? '')
+  // 老文档里可能存着 `//player...`（甚至 file://player...），显示前统一补成 https 并做白名单校验
+  const src = sanitizeEmbedSrc(String(node.attrs.src ?? ''))
+  const kind = String(node.attrs.kind ?? '') === 'youtube' ? 'youtube' : 'bilibili'
   const pageUrl = videoPageUrl(src)
   return (
     <NodeViewWrapper
@@ -116,7 +150,18 @@ function VideoView({ node, selected }: NodeViewProps) {
       data-video-kind={kind}
     >
       <div className="video-node__frame" contentEditable={false}>
-        <iframe src={src} allowFullScreen title="嵌入视频" loading="lazy" />
+        {src ? (
+          <iframe
+            src={src}
+            allowFullScreen
+            title="嵌入视频"
+            loading="lazy"
+            sandbox="allow-scripts allow-same-origin allow-presentation"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        ) : (
+          <p className="video-node__blocked">视频链接不受支持（仅允许 B 站或 YouTube 播放器）</p>
+        )}
       </div>
       <div className="video-node__caption" contentEditable={false}>
         <span>{kind === 'bilibili' ? 'B 站视频' : 'YouTube 视频'}</span>
@@ -136,14 +181,14 @@ export const VideoEmbed = Node.create({
     return {
       src: {
         default: '',
-        // 读回来时补协议：老文档存的是 `//player...`，不补的话双击版里永远是白框
-        parseHTML: (el: HTMLElement) => normalizeEmbedSrc(el.getAttribute('data-video-src') ?? ''),
-        renderHTML: (attrs: Record<string, unknown>) => ({ 'data-video-src': attrs.src }),
+        // 读回来时补协议并做白名单校验：阻断恶意 Markdown 注入任意 iframe 地址
+        parseHTML: (el: HTMLElement) => sanitizeEmbedSrc(el.getAttribute('data-video-src') ?? ''),
+        renderHTML: (attrs: Record<string, unknown>) => ({ 'data-video-src': sanitizeEmbedSrc(String(attrs.src ?? '')) }),
       },
       kind: {
         default: 'bilibili',
-        parseHTML: (el: HTMLElement) => el.getAttribute('data-video-kind') ?? 'bilibili',
-        renderHTML: (attrs: Record<string, unknown>) => ({ 'data-video-kind': attrs.kind }),
+        parseHTML: (el: HTMLElement) => (el.getAttribute('data-video-kind') === 'youtube' ? 'youtube' : 'bilibili'),
+        renderHTML: (attrs: Record<string, unknown>) => ({ 'data-video-kind': attrs.kind === 'youtube' ? 'youtube' : 'bilibili' }),
       },
     }
   },
@@ -168,7 +213,9 @@ export const VideoEmbed = Node.create({
           state: { write: (s: string) => void; closeBlock: (n: unknown) => void },
           node: { attrs: { src: string; kind: string } },
         ) {
-          state.write(`<div data-video-src="${node.attrs.src}" data-video-kind="${node.attrs.kind}"></div>`)
+          const safeSrc = sanitizeEmbedSrc(String(node.attrs.src ?? ''))
+          const safeKind = node.attrs.kind === 'youtube' ? 'youtube' : 'bilibili'
+          state.write(`<div data-video-src="${escapeAttr(safeSrc)}" data-video-kind="${safeKind}"></div>`)
           state.closeBlock(node)
         },
       },

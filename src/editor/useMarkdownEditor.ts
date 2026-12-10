@@ -1,4 +1,5 @@
 import { useCallback, useRef } from 'react'
+import DOMPurify from 'dompurify'
 import { useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
@@ -385,12 +386,16 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
                 recoverEscapedMath(escapeNonMathDollars(stripExporterHeader(text)), looksLikeFormula), macros,
               )
               for (const span of spans) span.latex = repairLatex(span.latex, span.display, macros)
-              // 解析出来的是 HTML（公式已经是 data-math-inline 节点）
-              const holder = document.createElement('div')
-              holder.innerHTML = parser.parse(md, { inline: true })
+              // 解析出来的是 HTML（公式已经是 data-math-inline 节点），先用 DOMPurify 净化再经惰性 template 解析，彻底防粘贴 DOM XSS
+              const rawHtml = parser.parse(md, { inline: true })
+              const cleanHtml = DOMPurify.sanitize(rawHtml, {
+                FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'style'],
+              })
+              const holder = document.createElement('template')
+              holder.innerHTML = cleanHtml
               // 注意：不能走 commands.insertContent —— tiptap-markdown 把 insertContentAt
               // 改成了"再按 Markdown 解析一遍"，会把刚还原好的公式和美元号重新搅一遍
-              const slice = PMDOMParser.fromSchema(instance.schema).parseSlice(holder, {
+              const slice = PMDOMParser.fromSchema(instance.schema).parseSlice(holder.content, {
                 preserveWhitespace: true,
                 context: instance.state.selection.$from,
               })
