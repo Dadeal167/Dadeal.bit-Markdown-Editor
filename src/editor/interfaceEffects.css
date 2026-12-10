@@ -50,6 +50,20 @@
   background: linear-gradient(137deg, #cef1db, #ccedfa 53%, #e9defa);
 }
 
+:root[data-theme="dark"] .zh-export-badge {
+  border-color: #4f9e8380;
+  color: #b7f5d8;
+  background: linear-gradient(137deg, #1b3b30, #1c3547 53%, #2d2642);
+}
+
+.video-node__blocked {
+  margin: 0;
+  padding: 20px 16px;
+  text-align: center;
+  color: var(--zh-muted, #64748b);
+  font-size: 13px;
+}
+
 .zh-export-confetti {
   position: absolute;
   z-index: 1;

@@ -148,9 +148,16 @@ function install(): void {
               //this.ringsEndColor = [200, 250, 255];
               this.ringsEndColor = ringsEndColorFromRgb(this.color2 || this.color);
 
+              this._rafId = 0;
               this.initCanvas();
               this.bindEvents();
-              requestAnimationFrame((now) => this.animationLoops(now));
+          }
+
+          _ensureLoop() {
+              if (!this.paused && !this._rafId) {
+                  this.lastFrameTime = performance.now();
+                  this._rafId = requestAnimationFrame((now) => this.animationLoops(now));
+              }
           }
 
           /** 按 t(0–1) 取当前该用的颜色：
@@ -182,6 +189,7 @@ function install(): void {
                   this.isDown = true;
                   this.lastPos = getPos(e);
                   this.createEffects(this.lastPos.x, this.lastPos.y);
+                  this._ensureLoop();
               });
 
               window.addEventListener("mousemove", (e) => {
@@ -205,6 +213,7 @@ function install(): void {
                       }
                       this.trail.push({ x: p.x, y: p.y, life: 1 });
                       if (this.trail.length > this.maxTrail) this.trail.shift();
+                      this._ensureLoop();
 
                       if (Math.random() < 0.3) {
                           const a = Math.random() * Math.PI * 2;
@@ -253,7 +262,7 @@ function install(): void {
           }
 
           resize() {
-              const dpr = window.devicePixelRatio || 1;
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
               const cssWidth = Math.max(1, window.innerWidth);
               const cssHeight = Math.max(1, window.innerHeight);
               const w = Math.max(1, Math.floor(cssWidth * dpr));
@@ -707,11 +716,10 @@ function install(): void {
               }
           }
 
-          // 执行动画循环
+          // 执行动画循环（空闲或暂停时自动休眠，不再空转 60fps）
           animationLoops(now) {
+              this._rafId = 0;
               if (this.paused) {
-                  // 新增：暂停状态只维持循环，不做任何计算与绘制
-                  requestAnimationFrame((nextNow) => this.animationLoops(nextNow));
                   return;
               }
               const hasWork =
@@ -719,16 +727,14 @@ function install(): void {
                   this.sparks.length > 0 ||
                   this.trail.length > 0;
 
-              // 无粒子时只清主画布，跳过缓冲层绘制与贴图
+              // 无粒子时清完脏矩形后立即休眠，等下一次点击或拖尾再唤醒
               if (!hasWork) {
-                  // 同步时间基准，避免静止后再出现拖尾/波纹时首帧 delta 被顶到 maxDeltaMs
                   this.lastFrameTime = now;
                   if (this.previousDirtyRects.length > 0) {
                       this._clearBufferRects(this.previousDirtyRects);
                       this._renderToMain(this.previousDirtyRects);
                       this.previousDirtyRects = [];
                   }
-                  requestAnimationFrame((nextNow) => this.animationLoops(nextNow));
                   return;
               }
 
@@ -759,7 +765,7 @@ function install(): void {
               this.previousDirtyRects = this._getEffectRects();
               this.forceFullRedraw = false;
 
-              requestAnimationFrame((nextNow) => this.animationLoops(nextNow));
+              this._rafId = requestAnimationFrame((nextNow) => this.animationLoops(nextNow));
           }
       }
 
@@ -863,6 +869,10 @@ export function applyMouseEffect(mode: MouseEffect): void {
     if (canvasEl) canvasEl.style.display = 'none'
     if (w.spark) {
       w.spark.paused = true
+      if (w.spark._rafId) {
+        cancelAnimationFrame(w.spark._rafId)
+        w.spark._rafId = 0
+      }
       w.spark.trail.length = 0
       w.spark.sparks.length = 0
       w.spark.waves.length = 0

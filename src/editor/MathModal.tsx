@@ -106,6 +106,10 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const [caret, setCaret] = useState(0)
   const [acIndex, setAcIndex] = useState(0)
   const [acDismissed, setAcDismissed] = useState(false)
+  const [hasOpened, setHasOpened] = useState(open)
+  useEffect(() => {
+    if (open && !hasOpened) setHasOpened(true)
+  }, [open, hasOpened])
   const spoken = useMemo(() => spokenFormula(tex), [tex])
   const applySpoken = () => {
     if (!spoken) return
@@ -148,9 +152,10 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
     [tex, caret],
   )
 
-  /** 所有符号按钮的图形一次性渲染好 */
+  /** 所有符号按钮的图形在首次打开弹窗时再一次性渲染，避免阻塞应用冷启动 */
   const faces = useMemo(() => {
     const map = new Map<string, string>()
+    if (!hasOpened) return map
     for (const cat of SYMBOL_CATEGORIES) {
       for (const sec of cat.sections) {
         for (const item of sec.items) {
@@ -159,11 +164,12 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
       }
     }
     return map
-  }, [])
+  }, [hasOpened])
 
-  /** 功能行下拉里的小示例图形 */
+  /** 功能行下拉里的小示例图形（同上，首次打开时惰性生成） */
   const optionFaces = useMemo(() => {
     const map = new Map<string, string>()
+    if (!hasOpened) return map
     for (const f of FONTS) map.set(f.sample, renderKatex(f.sample, false))
     for (const s of SIZES) map.set(s.open, renderKatex(`${s.open}abc}`, false))
     for (const e of ENVIRONMENTS) {
@@ -183,7 +189,7 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
       )
     }
     return map
-  }, [])
+  }, [hasOpened])
 
   /* ---------- 每次打开重置状态并聚焦输入框 ---------- */
   useLayoutEffect(() => {

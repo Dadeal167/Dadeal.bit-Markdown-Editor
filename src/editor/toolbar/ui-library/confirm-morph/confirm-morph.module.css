@@ -37,7 +37,8 @@
 /* On a dark page: a raised dark pill, light words, and a danger and a success bright enough to read on it. */
 :global(:root[data-theme="dark"]) .root { --cm-fg: oklch(95% 0 0); --cm-fg-2: oklch(74% 0 0); --cm-fg-3: oklch(56% 0 0); --cm-surface: #2b2b2e; --cm-edge: oklch(34% 0 0); --cm-edge-soft: oklch(29% 0 0); --cm-danger: oklch(72% .17 15); --cm-success: oklch(74% .14 162); --cm-line: oklch(64% 0 0); }
 .root[data-lead] { --cm-lead: -16.667ms; }
-.root, .root :focus { outline: none; }
+.root, .root :focus:not(:focus-visible) { outline: none; }
+.root :focus-visible { outline: 2px solid var(--zh-blue, #1772f6); outline-offset: 2px; border-radius: 999px; }
 
 /* One pill for every state. Only its width changes, and the faces swap inside it. */
 .surface {

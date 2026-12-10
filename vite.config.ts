@@ -8,6 +8,21 @@ import { buildWallpaperSceneRuntime } from './scripts/wallpaperSceneRuntime.mjs'
 
 const EDITOR_NAME = 'Dadealbit Markdown 编辑器.html'
 
+function katexWoff2Only(): Plugin {
+  return {
+    name: 'katex-woff2-only',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/katex(?:\.min)?\.css(?:$|\?)/.test(id)) return null
+      const stripped = code.replace(
+        /,url\(fonts\/[^)]+\.(?:woff|ttf)\)\s*format\(["'](?:woff|truetype)["']\)/g,
+        '',
+      )
+      return stripped === code ? null : { code: stripped, map: null }
+    },
+  }
+}
+
 function uiLibraryNotice(): Plugin {
   const root = import.meta.dirname ?? process.cwd()
   const notice = readFileSync(resolve(root, 'src/editor/toolbar/ui-library/LICENSE'), 'utf8')
@@ -109,6 +124,7 @@ export default defineConfig(({ mode }) => {
   const singleFile = mode !== 'web' && !online
   return {
     plugins: [
+      katexWoff2Only(),
       react(),
       uiLibraryNotice(),
       wallpaperSceneRuntime(),
