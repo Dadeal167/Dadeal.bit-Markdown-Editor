@@ -28,17 +28,35 @@ interface StoredFont extends CustomFont {
 const DB_NAME = 'md-editor-fonts'
 const STORE = 'fonts'
 
+let dbPromise: Promise<IDBDatabase> | null = null
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (dbPromise) return dbPromise
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1)
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' })
     }
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const db = req.result
+      db.onclose = () => { dbPromise = null }
+      db.onversionchange = () => {
+        db.close()
+        dbPromise = null
+      }
+      resolve(db)
+    }
+    req.onerror = () => {
+      dbPromise = null
+      reject(req.error)
+    }
     // 另一个标签页占着旧版本时不能一直挂着，否则界面会卡在"正在安装…"
-    req.onblocked = () => reject(new Error('另一个标签页正在使用字体库，请关掉它再试'))
+    req.onblocked = () => {
+      dbPromise = null
+      reject(new Error('另一个标签页正在使用字体库，请关掉它再试'))
+    }
   })
+  return dbPromise
 }
 
 function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
@@ -116,21 +134,19 @@ export async function addCustomFont(file: File): Promise<CustomFont> {
 
 export async function removeCustomFont(id: string): Promise<void> {
   await tx('readwrite', (s) => s.delete(id) as IDBRequest<undefined>)
-  // 把注册过的 FontFace 也摘掉，否则它（连同整个字体二进制）会一直留在内存里
-  for (const face of [...document.fonts]) {
-    if (face.family.startsWith(PREFIX) && !(await stillExists(face.family))) {
-      document.fonts.delete(face)
-    }
-  }
-}
-
-/** 这个 family 在库里还有对应的字体吗（删除单个字体时用） */
-async function stillExists(family: string): Promise<boolean> {
+  // 单次查询剩余字体集合，避免逐条循环全库 getAll() 读取二进制导致 N+1 开销
+  let remainingFamilies: Set<string>
   try {
     const all = await tx<StoredFont[]>('readonly', (s) => s.getAll() as IDBRequest<StoredFont[]>)
-    return all.some((f) => f.family === family)
+    remainingFamilies = new Set(all.map((f) => f.family))
   } catch {
-    return true // 查不到就别乱删
+    return
+  }
+  // 把注册过的 FontFace 也摘掉，否则它（连同整个字体二进制）会一直留在内存里
+  for (const face of [...document.fonts]) {
+    if (face.family.startsWith(PREFIX) && !remainingFamilies.has(face.family)) {
+      document.fonts.delete(face)
+    }
   }
 }
 

@@ -2149,16 +2149,18 @@ export default function DadealbitEditor() {
       insertHr: run(actions.insertHr),
       toggleCodeBlock: run(actions.toggleCodeBlock),
       pickImage: () => {
+        const targetDocId = currentIdRef.current
         actions.pickFile('image/*', async (file) => {
-          const instance = ed()
-          if (!instance) return
+          if (!live() || currentIdRef.current !== targetDocId) return
           if (file.size > actions.MAX_IMAGE_FILE) {
             window.alert('图片大小超过 12 MB。请压缩后重新插入。')
             return
           }
           try {
             const url = await actions.prepareImageDataUrl(file)
-            actions.insertImage(instance, url, file.name)
+            const currentInstance = live()
+            if (!currentInstance || currentIdRef.current !== targetDocId) return
+            actions.insertImage(currentInstance, url, file.name)
           } catch (e) {
             // 读不出来要说一声，别让用户以为"点了没反应"
             window.alert('无法读取图片：' + String(e).slice(0, 80))

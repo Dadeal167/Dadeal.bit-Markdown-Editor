@@ -34,12 +34,30 @@ export interface DocVersion {
 }
 
 export const MAX_DOC_VERSIONS = 12
+/** 单篇文档全部历史版本总字节预算（约 8 MB），防止含大体积内嵌 base64 图片的文档被 12 份快照放大到数百 MB */
+export const MAX_DOC_VERSIONS_BYTES = 8 * 1024 * 1024
 
 export function captureDocVersion(doc: Doc, at = Date.now()): Doc {
   const last = doc.versions?.[0]
   if (last?.md === doc.md && last.title === doc.title) return doc
-  const version = { title: doc.title, md: doc.md, at }
-  return { ...doc, versions: [version, ...(doc.versions ?? [])].slice(0, MAX_DOC_VERSIONS) }
+  const version: DocVersion = { title: doc.title, md: doc.md, at }
+  const versionSize = (item: DocVersion) => item.md.length + item.title.length
+  const candidates = [version, ...(doc.versions ?? [])].slice(0, MAX_DOC_VERSIONS)
+  const kept: DocVersion[] = []
+  let totalBytes = 0
+  for (const item of candidates) {
+    const size = versionSize(item)
+    if (totalBytes + size > MAX_DOC_VERSIONS_BYTES) {
+      // 若单篇文档本身超过预算（如插入了多张原图），仅在没有任何历史且单份 <= 16 MB 时保留最新 1 份，否则跳过避免撑爆存储
+      if (kept.length === 0 && size <= MAX_DOC_VERSIONS_BYTES * 2) {
+        kept.push(item)
+      }
+      break
+    }
+    kept.push(item)
+    totalBytes += size
+  }
+  return { ...doc, versions: kept }
 }
 
 export interface DocStore {

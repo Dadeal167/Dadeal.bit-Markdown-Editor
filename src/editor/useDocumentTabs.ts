@@ -50,8 +50,14 @@ export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string
   }, [enabled])
 
   const restore = useCallback((id: string, editor: Editor) => {
-    if (!enabled || editor.isDestroyed) return
+    if (editor.isDestroyed) return
     const { state } = editor
+    if (!enabled) {
+      // 即使关闭标签页，切换文档时也要清空上篇撤销栈，防止 Ctrl+Z 串文档
+      const resetTx = state.tr.setMeta(restoreDocumentHistoryKey, { history: undefined }).setMeta('addToHistory', false)
+      editor.view.dispatch(resetTx)
+      return
+    }
     const view = views.current.get(id)
     // Only use stored steps when the restored document has the same structure and content.
     const history = view?.doc.eq(state.doc) ? view.history : undefined
