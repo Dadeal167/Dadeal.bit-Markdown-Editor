@@ -19,16 +19,6 @@ function applyStyle(el: Element, style: string) {
   el.setAttribute('style', prev ? `${style};${prev}` : style)
 }
 
-function stripEditorialClasses(root: DocumentFragment) {
-  for (const el of root.querySelectorAll('*')) {
-    el.removeAttribute('class')
-    el.removeAttribute('id')
-    for (const attr of [...el.attributes]) {
-      if (attr.name.startsWith('data-')) el.removeAttribute(attr.name)
-    }
-  }
-}
-
 /**
  * 将正文 HTML 转为微信公众号编辑器完全兼容的内联样式 HTML：
  * - 所有 LaTeX 公式转为独立无全局 defs 的纯矢量 <svg>
@@ -46,7 +36,7 @@ export async function buildWechatHtml(rawHtml: string, title?: string): Promise<
       const latex = (node.getAttribute('data-latex') ?? node.textContent ?? '').trim()
       if (!latex) continue
       const display = node.hasAttribute('data-math-block') || node.tagName === 'DIV'
-      const svgMarkup = renderTexToStandaloneSvg(mj, latex, display, '#1f2329')
+      const svgMarkup = renderTexToStandaloneSvg(mj, latex, display, 'currentColor')
       if (!svgMarkup) continue
       formulas++
       const wrapper = document.createElement(display ? 'section' : 'span')
@@ -133,9 +123,6 @@ export async function buildWechatHtml(rawHtml: string, title?: string): Promise<
     images++
     applyStyle(img, 'max-width:100%;height:auto;display:block;margin:14px auto;border-radius:6px;')
   }
-
-  // 安全清理外层
-  void stripEditorialClasses
 
   const titleHtml = title?.trim()
     ? `<h1 style="margin:0 0 18px;font-size:22px;font-weight:700;line-height:1.4;color:#1a2233;font-family:${FONT_STACK}">${title.trim().replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c))}</h1>`

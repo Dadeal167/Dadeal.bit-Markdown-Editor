@@ -118,10 +118,26 @@ export function renderTexToStandaloneSvg(
     svg.removeAttribute('role')
     svg.removeAttribute('focusable')
     svg.removeAttribute('aria-hidden')
+    // 防御性内联：若页面已有全局 fontCache，把被引用的 <path> 复制进当前 <svg><defs>，确保 100% 独立自包含
+    const uses = [...svg.querySelectorAll('use')]
+    if (uses.length > 0) {
+      let localDefs = svg.querySelector('defs')
+      for (const useEl of uses) {
+        const ref = useEl.getAttribute('href') || useEl.getAttribute('xlink:href') || ''
+        if (!ref.startsWith('#')) continue
+        const id = ref.slice(1)
+        if (!id || svg.querySelector(`#${CSS.escape(id)}`)) continue
+        const globalNode = document.getElementById(id)
+        if (!globalNode) continue
+        if (!localDefs) {
+          localDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs')
+          svg.insertBefore(localDefs, svg.firstChild)
+        }
+        localDefs.appendChild(globalNode.cloneNode(true))
+      }
+    }
     const existingStyle = svg.getAttribute('style') || ''
-    const baseStyle = display
-      ? `display:inline-block;max-width:100%;height:auto;color:${color};fill:currentColor;`
-      : `display:inline-block;max-width:100%;height:auto;color:${color};fill:currentColor;`
+    const baseStyle = `display:inline-block;max-width:100%;height:auto;color:${color};fill:currentColor;`
     svg.setAttribute('style', `${baseStyle}${existingStyle}`)
     return svg.outerHTML
   } catch {

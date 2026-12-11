@@ -1,10 +1,9 @@
 import type { Editor } from '@tiptap/core'
-import { zipSync } from 'fflate'
 import { buildExportBody } from '../editorActions'
 import { exportDiagrams } from '../mermaidDiagrams'
 import { ensureMathJaxSvg, renderTexToStandaloneSvg } from './mathjaxSvg'
 
-export type CardThemeId = 'paper' | 'academic' | 'parchment' | 'night'
+export type CardThemeId = 'paper' | 'academic' | 'parchment' | 'night' | 'spring' | 'summer' | 'autumn' | 'winter'
 export type CardLayoutMode = 'long' | 'cards'
 
 export interface CardExportOptions {
@@ -25,6 +24,8 @@ export interface RenderedCardPage {
 interface CardThemeSpec {
   id: CardThemeId
   label: string
+  swatch: string
+  season?: boolean
   outerBg: string
   cardBg: string
   cardBorder: string
@@ -43,6 +44,7 @@ export const CARD_THEMES: CardThemeSpec[] = [
   {
     id: 'paper',
     label: '雅白纸感',
+    swatch: '#eef2f8',
     outerBg: '#eef2f8',
     cardBg: '#ffffff',
     cardBorder: '#dce4f2',
@@ -59,6 +61,7 @@ export const CARD_THEMES: CardThemeSpec[] = [
   {
     id: 'academic',
     label: '学术蓝调',
+    swatch: '#bfd3ff',
     outerBg: '#dbe7ff',
     cardBg: '#fcfdff',
     cardBorder: '#bfd3ff',
@@ -75,6 +78,7 @@ export const CARD_THEMES: CardThemeSpec[] = [
   {
     id: 'parchment',
     label: '暖羊皮纸',
+    swatch: '#e8d7bc',
     outerBg: '#ece2cf',
     cardBg: '#fdf9f0',
     cardBorder: '#dfd1b6',
@@ -91,6 +95,7 @@ export const CARD_THEMES: CardThemeSpec[] = [
   {
     id: 'night',
     label: '暗夜极客',
+    swatch: '#1c2740',
     outerBg: '#090d16',
     cardBg: '#141b2d',
     cardBorder: '#26334d',
@@ -103,6 +108,78 @@ export const CARD_THEMES: CardThemeSpec[] = [
     codeBorder: '#26334d',
     tableHeadBg: '#1b2640',
     tableBorder: '#2a3956',
+  },
+  {
+    id: 'spring',
+    label: '春 · 樱粉',
+    swatch: '#F8C8DA',
+    season: true,
+    outerBg: 'linear-gradient(155deg, #F8C8DA 0%, #FFF9F6 100%)',
+    cardBg: '#FFF9F6',
+    cardBorder: '#F2BFD2',
+    ink: '#35232e',
+    heading: '#4a1d35',
+    muted: '#7c5167',
+    accent: '#862c55',
+    quoteBg: '#FDF0F4',
+    codeBg: '#FBF1F4',
+    codeBorder: '#F0D0DC',
+    tableHeadBg: '#FCEAF0',
+    tableBorder: '#ECC5D4',
+  },
+  {
+    id: 'summer',
+    label: '夏 · 薄荷',
+    swatch: '#A8DFD0',
+    season: true,
+    outerBg: 'linear-gradient(155deg, #A8DFD0 0%, #EAF8FF 100%)',
+    cardBg: '#F5FCFF',
+    cardBorder: '#A8DFD0',
+    ink: '#1c3531',
+    heading: '#103e36',
+    muted: '#416e66',
+    accent: '#185a4e',
+    quoteBg: '#E6F7F2',
+    codeBg: '#EBF6F5',
+    codeBorder: '#BEE3D9',
+    tableHeadBg: '#E2F4EF',
+    tableBorder: '#B4DDD1',
+  },
+  {
+    id: 'autumn',
+    label: '秋 · 暖杏',
+    swatch: '#F5CAA9',
+    season: true,
+    outerBg: 'linear-gradient(155deg, #F5CAA9 0%, #FFF4E5 100%)',
+    cardBg: '#FFF9F0',
+    cardBorder: '#EDBE9A',
+    ink: '#39261b',
+    heading: '#4d230d',
+    muted: '#7d563f',
+    accent: '#663115',
+    quoteBg: '#FDF0DF',
+    codeBg: '#FAF0E2',
+    codeBorder: '#ECCAA8',
+    tableHeadBg: '#FBEAD5',
+    tableBorder: '#E7C29E',
+  },
+  {
+    id: 'winter',
+    label: '冬 · 冰蓝',
+    swatch: '#C9DDF3',
+    season: true,
+    outerBg: 'linear-gradient(155deg, #C9DDF3 0%, #F8FBFF 100%)',
+    cardBg: '#F8FBFF',
+    cardBorder: '#BFD5EE',
+    ink: '#1f2e40',
+    heading: '#173352',
+    muted: '#4d6988',
+    accent: '#254e79',
+    quoteBg: '#ECF4FC',
+    codeBg: '#EFF5FC',
+    codeBorder: '#C9DDF3',
+    tableHeadBg: '#E7F0FA',
+    tableBorder: '#C0D6EE',
   },
 ]
 
@@ -251,13 +328,26 @@ async function renderMarkupToPng(
   </foreignObject>
 </svg>`
 
-  const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgDoc)}`
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image()
-    el.onload = () => resolve(el)
-    el.onerror = () => reject(new Error('卡片图像渲染失败（SVG foreignObject 解码异常）'))
-    el.src = svgDataUrl
-  })
+  const loadSvgImage = (src: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('卡片图像渲染失败（SVG foreignObject 解码异常）'))
+      el.src = src
+    })
+
+  let img: HTMLImageElement
+  if (svgDoc.length <= 1_200_000) {
+    try {
+      img = await loadSvgImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgDoc)}`)
+    } catch {
+      const blobUrl = URL.createObjectURL(new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' }))
+      try { img = await loadSvgImage(blobUrl) } finally { URL.revokeObjectURL(blobUrl) }
+    }
+  } else {
+    const blobUrl = URL.createObjectURL(new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' }))
+    try { img = await loadSvgImage(blobUrl) } finally { URL.revokeObjectURL(blobUrl) }
+  }
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(width * scale)
   canvas.height = Math.round(safeHeight * scale)
@@ -450,6 +540,7 @@ export async function downloadCardPages(pages: RenderedCardPage[], title: string
     const buf = await page.blob.arrayBuffer()
     files[`${stem}-卡片-${String(page.index).padStart(2, '0')}.png`] = new Uint8Array(buf)
   }
+  const { zipSync } = await import('fflate')
   const zipped = zipSync(files, { level: 0 })
   const zipBytes = new Uint8Array(zipped.byteLength)
   zipBytes.set(zipped)

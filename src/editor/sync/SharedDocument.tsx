@@ -8,16 +8,31 @@ const VIEW_POLICY = "default-src 'none'; img-src data: https:; style-src 'unsafe
 
 interface Snapshot { title: string; html: string; markdown: string }
 
+function extractMathLatex(el: Element): { tex: string; display: boolean } | null {
+  const texAttr = el.getAttribute('data-latex')?.trim()
+  if (texAttr) {
+    const display = el.hasAttribute('data-math-block') || el.tagName.toLowerCase() === 'div'
+    return { tex: texAttr, display }
+  }
+  const mathEl = el.tagName.toLowerCase() === 'math' ? el : el.querySelector('math')
+  if (mathEl) {
+    const ann = mathEl.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim()
+    if (ann) {
+      const display = mathEl.getAttribute('display') === 'block' || Boolean(el.closest('.katex-display'))
+      return { tex: ann, display }
+    }
+  }
+  return null
+}
+
 function inlineMarkdown(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as Element
   const tag = el.tagName.toLowerCase()
-  const texAttr = el.getAttribute('data-latex')
-  if (texAttr) return `$${texAttr.trim()}$`
-  if (el.classList.contains('katex')) {
-    const ann = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim()
-    if (ann) return el.closest('.katex-display') ? `\n$$\n${ann}\n$$\n` : `$${ann}$`
+  if (el.hasAttribute('data-latex') || el.classList.contains('katex') || tag === 'math') {
+    const math = extractMathLatex(el)
+    if (math) return math.display ? `\n$$\n${math.tex}\n$$\n` : `$${math.tex}$`
   }
   const inner = [...el.childNodes].map(inlineMarkdown).join('')
   if (tag === 'strong' || tag === 'b') return `**${inner}**`
@@ -44,9 +59,18 @@ function extractCloneMarkdown(docEl: Element): string {
     for (const child of [...container.children]) {
       const tag = child.tagName.toLowerCase()
       if (tag === 'style' || tag === 'nav' || child.classList.contains('zh-toc')) continue
-      if (child.classList.contains('katex-display') || child.hasAttribute('data-math-block')) {
-        const ann = child.getAttribute('data-latex') || child.querySelector('annotation[encoding="application/x-tex"]')?.textContent || ''
-        if (ann.trim()) { blocks.push(`$$\n${ann.trim()}\n$$`); continue }
+      if (
+        child.classList.contains('katex-display') ||
+        child.hasAttribute('data-math-block') ||
+        tag === 'math' ||
+        child.classList.contains('katex') ||
+        (tag === 'div' && Boolean(child.querySelector('math[display="block"], .katex-display')) && !child.querySelector('p, h1, h2, h3, h4, ul, ol, table, pre, blockquote'))
+      ) {
+        const math = extractMathLatex(child)
+        if (math?.tex) {
+          blocks.push(math.display ? `$$\n${math.tex}\n$$` : `$${math.tex}$`)
+          continue
+        }
       }
       if (/^h[1-6]$/.test(tag)) {
         const lvl = Number(tag[1])
@@ -114,7 +138,11 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
     FORBID_TAGS: ['base', 'meta', 'script', 'frame', 'iframe', 'object', 'embed', 'form'],
   })
   if (!(documentElement instanceof Element)) throw new Error('无法读取讲义。')
-  const markdown = extractCloneMarkdown(documentElement)
+  // DOMPurify 默认会移除 MathML 内的 <annotation encoding="application/x-tex"> 元数据，
+  // 因此用惰性 DOMParser（不执行任何脚本）仅提取纯文本/LaTeX Markdown 用于「复制到我的编辑器」，
+  // iframe 渲染仍严格使用上面的 DOMPurify 净化结果。
+  const rawDoc = new DOMParser().parseFromString(snapshot.html, 'text/html').documentElement
+  const markdown = extractCloneMarkdown(rawDoc ?? documentElement)
   // Keep table-of-contents and equation links inside the sandboxed document.
   for (const link of documentElement.querySelectorAll('a[href^="#"]')) {
     link.setAttribute('href', 'about:srcdoc' + link.getAttribute('href'))

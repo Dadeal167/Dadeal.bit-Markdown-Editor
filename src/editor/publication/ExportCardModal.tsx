@@ -94,13 +94,29 @@ export default function ExportCardModal({ open, editor, title, onClose }: Props)
 
             <div className="zh-card-group">
               <span className="zh-card-label">配色</span>
-              {CARD_THEMES.map((t) => (
+              {CARD_THEMES.filter((t) => !t.season).map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  className={theme === t.id ? 'zh-pill zh-pill--primary' : 'zh-pill'}
+                  className={theme === t.id ? 'zh-pill zh-pill--primary zh-card-theme-btn' : 'zh-pill zh-card-theme-btn'}
                   onClick={() => setTheme(t.id)}
                 >
+                  <span className="zh-card-swatch" style={{ background: t.swatch }} aria-hidden="true" />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="zh-card-group">
+              <span className="zh-card-label">四季</span>
+              {CARD_THEMES.filter((t) => t.season).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={theme === t.id ? 'zh-pill zh-pill--primary zh-card-theme-btn' : 'zh-pill zh-card-theme-btn'}
+                  onClick={() => setTheme(t.id)}
+                >
+                  <span className="zh-card-swatch" style={{ background: t.swatch }} aria-hidden="true" />
                   {t.label}
                 </button>
               ))}

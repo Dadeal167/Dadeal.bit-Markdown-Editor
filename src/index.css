@@ -4308,6 +4308,20 @@ a.zh-btn-solid {
   min-width: 40px;
 }
 
+.zh-card-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zh-card-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(15, 23, 42, 0.22);
+  flex: none;
+}
+
 .zh-card-check {
   display: inline-flex;
   align-items: center;
@@ -4407,10 +4421,21 @@ a.zh-btn-solid {
   padding: 0 8px;
   border: 1px solid var(--zh-line);
   border-radius: 6px;
-  background: var(--zh-bg, #fff);
+  background: var(--zh-card, #fff);
   color: var(--zh-text);
   font-family: inherit;
   font-size: 13px;
+}
+
+[data-theme='dark'] .zh-ocr-select {
+  color-scheme: dark;
+  background: var(--zh-card);
+  color: var(--zh-text);
+}
+
+[data-theme='dark'] .zh-ocr-select option {
+  background: #1e2126;
+  color: #ffffff;
 }
 
 .zh-ocr-latex {
