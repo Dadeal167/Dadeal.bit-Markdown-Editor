@@ -1907,9 +1907,36 @@ textarea::placeholder {
   background: rgba(148, 163, 184, 0.18);
 }
 
+.zh-modal--zhihu-import {
+  width: 520px;
+  max-width: 94vw;
+}
+
+.zh-modal--zhihu-import .zh-modal__body > label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--zh-secondary);
+}
+
+.zh-modal--zhihu-import .zh-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.zh-modal__hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--zh-secondary);
+}
+
 .zh-modal__hint a {
   color: var(--zh-blue);
   text-decoration: underline;
+  white-space: nowrap;
 }
 
 .zh-zhihu__write-link {

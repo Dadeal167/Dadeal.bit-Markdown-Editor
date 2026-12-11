@@ -51,7 +51,7 @@ export default function ZhihuImportModal({ initialAddress = '', initialTitle, on
   return <div className="zh-modal-mask" onKeyDown={(event) => {
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.stopPropagation(); onClose() }
   }}>
-    <form className="zh-modal" role="dialog" aria-modal="true" aria-label="从知乎链接导入" onSubmit={(event) => void submit(event)}>
+    <form className="zh-modal zh-modal--zhihu-import" role="dialog" aria-modal="true" aria-label="从知乎链接导入" onSubmit={(event) => void submit(event)}>
       <div className="zh-modal__head">
         从知乎链接导入
         <button type="button" className="zh-modal__close" aria-label="关闭导入" onClick={onClose}>✕</button>
