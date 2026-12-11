@@ -2,7 +2,7 @@ const DRAFT_CHANNEL = 'dadealbit.zhihu-draft.v1'
 
 export const ZHIHU_EXT_VERSION = '2.0.0'
 export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.0.0.zip'
-export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Zhihu-Exporter-Extension'
+export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadealbit-Browser-Extension'
 
 export interface ExtensionDraftResult {
   ok: boolean
@@ -17,7 +17,7 @@ export interface ExtensionDraftResult {
   error?: string
 }
 
-/** 探测浏览器是否已安装并启用支持「一键存草稿」的 Dadealbit 知乎扩展（v1.2.0+） */
+/** 探测浏览器是否已安装并启用支持「一键存草稿」的 Dadealbit 浏览器助手扩展（v1.2.0+ / v2.0.0 统一版） */
 export function probeZhihuDraftExtension(timeoutMs = 400): Promise<{ available: boolean; version?: string }> {
   return new Promise((resolve) => {
     const channel = new MessageChannel()
@@ -60,7 +60,7 @@ export function pushZhihuDraftViaExtension(
     let settled = false
     let timer = window.setTimeout(() => {
       port.postMessage({ type: 'cancel' })
-      finish(() => reject(new Error('未检测到新版知乎浏览器扩展（v1.2.0+）。请安装/更新扩展并刷新编辑器，或使用「一键复制知乎格式并打开写作页」。')))
+      finish(() => reject(new Error('未检测到 Dadealbit 浏览器助手扩展（v2.0.0）。请安装/更新扩展并刷新编辑器，或使用「一键复制并打开知乎写作页」。')))
     }, 3500)
 
     function finish(fn: () => void) {
