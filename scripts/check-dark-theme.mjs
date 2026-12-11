@@ -46,11 +46,19 @@ await page.waitForTimeout(1000)
 const themeNow = () => page.evaluate(() => document.documentElement.dataset.theme)
 check('默认是浅色（切之前的基线）', (await themeNow()) === 'light', await themeNow())
 
-/* 真实路径：工具栏「主题」→ 菜单里「深色」 */
-await page.locator('.zh-btn[title^="主题"]').click()
-await page.waitForTimeout(300)
-await page.locator('.zh-menu button', { hasText: '深色' }).first().click()
-await page.waitForTimeout(600)
+/* 真实路径：工具栏「主题」或「工具/更多 → 深色主题」 */
+async function switchTheme(label) {
+  const direct = page.locator('.zh-btn[title^="主题"]')
+  if (await direct.count()) {
+    await direct.first().click()
+  } else {
+    await page.locator('.zh-btn[title="更多"]').click()
+  }
+  await page.waitForTimeout(300)
+  await page.locator('.zh-menu button', { hasText: label }).first().click()
+  await page.waitForTimeout(600)
+}
+await switchTheme('深色')
 check('点「主题 → 深色」能切到深色', (await themeNow()) === 'dark', await themeNow())
 
 /** 读一个元素"看起来的底色"与字色，换算成亮度（0 黑 ~ 255 白） */
@@ -235,7 +243,14 @@ await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 
 /* 大纲 */
-await page.locator('.zh-btn[title="大纲"]').click()
+const outlineBtn = page.locator('.zh-btn[title="大纲"]')
+if (await outlineBtn.count()) {
+  await outlineBtn.first().click()
+} else {
+  await page.locator('.zh-btn[title="更多"]').click()
+  await page.waitForTimeout(250)
+  await page.locator('.zh-menu button', { hasText: '大纲' }).first().click()
+}
 await page.waitForTimeout(400)
 await darkOk('.zh-outline', '大纲面板')
 await page.keyboard.press('Escape')
@@ -248,10 +263,7 @@ await darkOk('.zh-tablemenu', '表格浮动操作条')
 await darkOk('.zh-prose th', '正文表格表头')
 
 /* 切回浅色也要正常（别修深色把浅色弄坏了） */
-await page.locator('.zh-btn[title^="主题"]').click()
-await page.waitForTimeout(300)
-await page.locator('.zh-menu button', { hasText: '浅色' }).first().click()
-await page.waitForTimeout(600)
+await switchTheme('浅色')
 const lightBar = await look('.zh-toolbar')
 check(
   '切回浅色后工具栏恢复浅底深字（没把浅色弄坏）',
