@@ -56,35 +56,49 @@ try {
   check('恶意 hash 已被清空', initChecks.hash === '', String(initChecks.hash))
   check('恶意 typography.family 被清洗，未写入 --doc-font-family', initChecks.fontVar === '', String(initChecks.fontVar))
 
+  await page.route(/https:\/\/(?:player\.bilibili\.com|www\.youtube\.com)\//, (route) =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<p>测试播放器</p>' }),
+  )
+
   // 2. 纯文本粘贴含公式 + <img onerror> 不触发 DOM XSS
-  const pasteOutcome = await page.evaluate(() => {
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.press('Control+A')
+  await page.keyboard.press('Delete')
+  await page.waitForTimeout(300)
+  await page.evaluate(() => {
     const pm = document.querySelector('.ProseMirror')
-    if (!pm) return { error: 'no ProseMirror' }
+    if (!pm) return
     pm.focus()
     const dt = new DataTransfer()
     dt.setData('text/plain', '安全测试 $x^2+1$ <img src=x onerror="window.__AUDIT_XSS=1"> 结束')
     const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
     pm.dispatchEvent(ev)
-    return {
-      xss: Boolean(window.__AUDIT_XSS),
-      hasMath: Boolean(document.querySelector('.math-node[data-latex*="x^2+1"]')),
-      hasImgOnerror: Boolean(document.querySelector('img[onerror]')),
-    }
   })
-  await page.waitForTimeout(300)
-  const xssAfterWait = await page.evaluate(() => Boolean(window.__AUDIT_XSS))
-  check('纯文本粘贴含 $ 与 <img onerror> 未触发 XSS', !pasteOutcome.xss && !xssAfterWait && !pasteOutcome.hasImgOnerror, JSON.stringify(pasteOutcome))
+  await page.waitForTimeout(1200)
+  const pasteOutcome = await page.evaluate(() => ({
+    xss: Boolean(window.__AUDIT_XSS),
+    hasMath: Boolean(document.querySelector('.math-node[data-latex*="x^2+1"]')),
+    hasImgOnerror: Boolean(document.querySelector('img[onerror]')),
+  }))
+  check('纯文本粘贴含 $ 与 <img onerror> 未触发 XSS', !pasteOutcome.xss && !pasteOutcome.hasImgOnerror, JSON.stringify(pasteOutcome))
   check('粘贴净化后公式节点仍正常渲染', pasteOutcome.hasMath, JSON.stringify(pasteOutcome))
 
   // 3. 恶意 VideoNode iframe 阻断 & 合法视频带 sandbox 渲染
-  const videoOutcome = await page.evaluate(() => {
+  await page.evaluate(() => {
     const ed = window.__EDITOR__
-    if (!ed) return { error: 'no editor' }
+    if (!ed) return
     ed.commands.setContent(
-      '<div data-video-src="javascript:alert(1)" data-video-kind="bilibili"></div>' +
-      '<div data-video-src="https://evil.example/embed/123" data-video-kind="youtube"></div>' +
-      '<div data-video-src="https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&autoplay=0" data-video-kind="bilibili"></div>',
+      [
+        '<div data-video-src="javascript:alert(1)" data-video-kind="bilibili"></div>',
+        '',
+        '<div data-video-src="https://evil.example/embed/123" data-video-kind="youtube"></div>',
+        '',
+        '<div data-video-src="https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&autoplay=0" data-video-kind="bilibili"></div>',
+      ].join('\n'),
     )
+  })
+  await page.waitForTimeout(600)
+  const videoOutcome = await page.evaluate(() => {
     const iframes = [...document.querySelectorAll('.video-node iframe')].map((f) => ({
       src: f.getAttribute('src'),
       sandbox: f.getAttribute('sandbox'),

@@ -443,6 +443,7 @@ function install(): void {
           }
 
           _strokeRingSegment(wx, wy, radius, a0, a1, lineWidth, strokeStyle) {
+              if (!(radius > 0) || !Number.isFinite(radius)) return;
               const ctx = this.bufferCtx;
               ctx.beginPath();
               ctx.arc(wx, wy, radius, a0, a1);
@@ -459,9 +460,9 @@ function install(): void {
               const updateFilledCircle = (w, waveProg) => {
                   w.life += clickFrameScale;
                   const ease = 1 - Math.pow(1 - waveProg, 3);
-                  w.r = filled.rAddRate * this.scale * ease;
+                  w.r = Math.max(0, filled.rAddRate * this.scale * ease);
                   const alpha = Math.max(0, 1 - waveProg);
-                  if (alpha > 0) {
+                  if (alpha > 0 && w.r > 0) {
                       ctx.beginPath();
                       ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
                       ctx.fillStyle = `rgba(${this.rgbAt(1 - Math.min(1, w.life))},${this.alpha(alpha)})`;
@@ -531,8 +532,8 @@ function install(): void {
 
               for (let i = this.waves.length - 1; i >= 0; i--) {
                   const w = this.waves[i];
-                  const waveProg = Math.min(w.life / filled.maxLife, 1);
-                  const ringProg = Math.min(w.life / rings.maxLife, 1);
+                  const waveProg = Math.max(0, Math.min(w.life / filled.maxLife, 1));
+                  const ringProg = Math.max(0, Math.min(w.life / rings.maxLife, 1));
 
                   updateFilledCircle(w, waveProg);
                   updateRings(w, ringProg);
@@ -738,7 +739,7 @@ function install(): void {
                   return;
               }
 
-              const deltaMs = Math.min(now - this.lastFrameTime, this.maxDeltaMs);
+              const deltaMs = Math.max(0, Math.min(now - this.lastFrameTime, this.maxDeltaMs));
               this.lastFrameTime = now;
               // 彩虹模式的色相随时间缓慢转圈（约 15 秒一圈），配合 rgbAt 里的"沿轨迹铺开"就是彩虹感
               this.rainbowPhase = (now / 40) % 360;
