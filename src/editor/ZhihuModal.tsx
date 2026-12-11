@@ -642,10 +642,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
             <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
               <div>
                 {!extState.checked
-                  ? '正在检测 Dadealbit 浏览器助手扩展…'
+                  ? '正在检测 Dadealbit Markdown编辑器专用拓展…'
                   : extState.available
-                    ? `✅ 已连接 Dadealbit 浏览器助手${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
-                    : `未检测到 Dadealbit 浏览器助手（v${ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
+                    ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
+                    : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
               </div>
               {extState.checked && !extState.available && (
                 <>
@@ -709,7 +709,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
               </button>
             </div>
             <div className="zh-zhihu__tips">
-              <div>· <b>扩展一键直达（推荐）</b>：安装 Dadealbit 浏览器助手（v{ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
+              <div>· <b>扩展一键直达（推荐）</b>：安装 Dadealbit Markdown编辑器专用拓展（v{ZHIHU_EXT_VERSION}，含知乎与方程描图）后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
               <div>· <b>零安装快捷粘贴</b>：点「一键复制并打开知乎写作页」，切到新页面按 <b>Ctrl+V</b> 即可（纯文字与公式直接生效；含多张图片或表格建议用扩展一键导入）。</div>
               <div>· <b>备用方案</b>：也可点「导出知乎用 Markdown」，再在知乎写作页点「导入」选择该文件。</div>
             </div>
