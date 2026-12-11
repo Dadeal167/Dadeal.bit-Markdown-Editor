@@ -317,7 +317,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setExportMsg(null)
     try {
       const projected = await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')
-      const { html: rawHtml, images, videos } = prepareZhihuHtml(projected.html)
+      const { html: rawHtml, videos } = prepareZhihuHtml(projected.html)
       if (looksEmpty(rawHtml)) {
         setExportMsg({ ok: false, text: '正文为空，请先输入内容再复制。' })
         return
@@ -329,10 +329,11 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
         return
       }
       window.open(ZHIHU_WRITE_URL, '_blank', 'noopener,noreferrer')
+      const stats = zhihuImageStats(rawHtml)
       const hasTable = /<table\b/i.test(html)
       const tips: string[] = []
       if (formulas > 0) tips.push(`含 ${formulas} 个公式`)
-      if (images > 0) tips.push(`有 ${images} 张图片建议用扩展一键导入以免知乎拒收内嵌图`)
+      if (stats.embedded + stats.remote > 0) tips.push(`有 ${stats.embedded + stats.remote} 张图片/动图：剪贴板粘贴无法传递内嵌动图，请用扩展「一键存到知乎草稿箱」`)
       if (hasTable) tips.push('有表格建议用扩展一键导入以保留表格结构')
       if (videos > 0) tips.push(`${videos} 个视频以链接形式保留`)
       setExportMsg({
@@ -358,7 +359,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     const name = preview?.title ?? (title.trim() || '未命名文档')
     try {
       const projectedHtml = preview?.html ?? (await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')).html
-      const { html: rawHtml, images, videos } = prepareZhihuHtml(projectedHtml)
+      const { html: rawHtml, videos } = prepareZhihuHtml(projectedHtml)
       const stats = zhihuImageStats(rawHtml)
       setImgCheck(stats)
       if (stats.local > 0) {
@@ -377,7 +378,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       setResult({
         ...res,
         title: name,
-        imagesExpected: images,
+        imagesExpected: stats.embedded + stats.remote,
         warnings: [...(res.warnings ?? []), ...extra],
       })
     } catch (e) {
