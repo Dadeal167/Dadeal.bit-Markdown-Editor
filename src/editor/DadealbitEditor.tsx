@@ -11,7 +11,8 @@ import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
 import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
-import { desktopZhihuConnection } from './zhihuDesktop'
+import { useLaunchConfig } from './useLaunchConfig'
+import { useEditorShortcuts } from './useEditorShortcuts'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
 import { useDocumentTabs } from './useDocumentTabs'
 import MathModal from './MathModal'
@@ -117,7 +118,6 @@ import {
 import { stripLeakedMarks } from './tiptap/mathMarkdown'
 import { useDimColorFix } from './useDimColorFix'
 import { fontEmbedCss, formatSize, loadCustomFonts, type CustomFont } from './customFonts'
-import { SHORTCUT_ACTIONS, TOOLBAR_ORB_REVEAL_EVENT, TOOLBAR_TOOLS_EVENT, loadBindings, normalizeEvent, shortcuts } from './shortcuts'
 import { buildFormulaDiag, downloadFormulaDiag, withDiag } from './mathDiagnostics'
 import type { Doc, DocVersion } from './documents'
 import {
@@ -1082,54 +1082,7 @@ export default function DadealbitEditor() {
      这样用户一次都不用粘贴令牌。
      注意：如果编辑器已经开着，再点一次启动器只是"同页跳 hash"，React 不会重挂载，
      所以除了首次渲染，还要监听 hashchange。 */
-  const applyLaunchConfig = useCallback(() => {
-    const hash = window.location.hash
-    if (!hash || (!hash.includes('zhihu-token') && !hash.includes('zhihu-addr'))) return
-    // 仅允许本地文件或本机回环页接收启动器 hash，且助手地址必须严格为本机回环，防止远程外泄劫持
-    const localContext = window.location.protocol === 'file:' ||
-      window.location.hostname === '127.0.0.1' ||
-      window.location.hostname === 'localhost'
-    const params = new URLSearchParams(hash.replace(/^#/, ''))
-    const rawToken = params.get('zhihu-token')?.trim() ?? ''
-    const rawAddr = params.get('zhihu-addr')?.trim() ?? ''
-    const token = /^[A-Za-z0-9._-]{8,128}$/.test(rawToken) ? rawToken : ''
-    let addr = ''
-    if (rawAddr) {
-      try {
-        const parsed = new URL(rawAddr)
-        if (
-          parsed.protocol === 'http:' &&
-          (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') &&
-          !parsed.username &&
-          !parsed.password
-        ) {
-          addr = parsed.origin
-        }
-      } catch {
-        addr = ''
-      }
-    }
-    try {
-      history.replaceState(null, '', window.location.pathname + window.location.search)
-    } catch {
-      /* 抹不掉也无所谓 */
-    }
-    if (!localContext || (!token && !addr)) return
-    try {
-      if (token) localStorage.setItem('md-editor-zhihu-v1', token)
-      if (addr) localStorage.setItem('md-editor-zhihu-addr-v1', addr)
-    } catch {
-      /* 隐私模式存不下：这次仍可用（面板里会读到内存里的旧值） */
-    }
-    flash('助手已经帮你连上了（令牌自动填好，不用手粘）')
-  }, [flash])
-
-  useEffect(() => {
-    if (LOCAL_FILE_EDITING) desktopZhihuConnection()
-    applyLaunchConfig()
-    window.addEventListener('hashchange', applyLaunchConfig)
-    return () => window.removeEventListener('hashchange', applyLaunchConfig)
-  }, [applyLaunchConfig])
+  useLaunchConfig(LOCAL_FILE_EDITING, flash)
 
   /* ---------- 内核 ---------- */
   const editor = useMarkdownEditor({
@@ -2219,97 +2172,21 @@ export default function DadealbitEditor() {
   /* ---------- 快捷键：动作注册 + 全局拦截 ----------
      统一在 window 捕获阶段处理，这样焦点在标题、工具栏里也生效；
      同时能"吞掉"被改掉的 TipTap 内置键位（否则改了键旧键还会触发）。 */
-  useEffect(() => {
-    shortcuts.applyBindings(loadBindings())
-  }, [])
+  const openDocsModal = useCallback(() => setDocsOpen(true), [])
+  const openSearchModal = useCallback(() => setSearchOpen(true), [])
+  const openShortcutsModal = useCallback(() => setShortcutsOpen(true), [])
 
-  useEffect(() => {
-    shortcuts.setHandlers({
-      undo: () => api.undo(),
-      redo: () => api.redo(),
-      bold: () => api.toggleBold(),
-      italic: () => api.toggleItalic(),
-      clearFormat: () => api.clearFormat(),
-      h1: () => api.setHeading(1),
-      h2: () => api.setHeading(2),
-      h3: () => api.setHeading(3),
-      paragraph: () => api.setParagraph(),
-      bulletList: () => api.toggleList(),
-      orderedList: () => api.toggleOrderedList(),
-      quote: () => api.toggleQuote(),
-      codeBlock: () => api.toggleCodeBlock(),
-      hr: () => api.insertHr(),
-      formula: () => api.openMath(),
-      table: () => api.openTable(),
-      link: () => api.openLink(),
-      image: () => api.pickImage(),
-      video: () => api.openVideo(),
-      save: saveCurrentFile,
-      open: () => api.openMarkdownFile(),
-      exportPdf: () => api.exportPdf(),
-      exportHtml: () => api.exportHtmlFile(),
-      newDoc: () => createDocument(),
-      docs: () => setDocsOpen(true),
-      markdownInput: () => api.toggleMarkdownInput(),
-      outline: () => api.toggleOutline(),
-      fullscreen: () => api.toggleFullscreen(),
-      toolbarOrb: () => window.dispatchEvent(new Event(TOOLBAR_ORB_REVEAL_EVENT)),
-      tools: () => window.dispatchEvent(new Event(TOOLBAR_TOOLS_EVENT)),
-      readingMode: toggleReading,
-      shortcuts: () => setShortcutsOpen(true),
-    })
+  useEditorShortcuts({
+    api,
+    reading,
+    shortcutsOpen,
+    saveCurrentFile,
+    createDocument,
+    toggleReading,
+    openDocs: openDocsModal,
+    openSearch: openSearchModal,
+    openShortcuts: openShortcutsModal,
   })
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // 设置面板自己在录制；其它弹窗开着时也不抢键
-      if (shortcutsOpen) return
-      if (document.querySelector('.zh-modal-mask')) return
-
-      const key = normalizeEvent(e)
-      const id = key ? shortcuts.match(key) : null
-      if (reading && (e.key === 'Escape' || id === 'readingMode')) {
-        e.preventDefault()
-        e.stopPropagation()
-        if (!e.repeat) toggleReading()
-        return
-      }
-      if (reading) return
-      if (e.target instanceof HTMLElement && e.target.closest('.zh-command-search') && id !== 'tools') return
-
-      // Ctrl+F / Cmd+F：打开我们自己的搜索
-      // （浏览器自带的"查找"在编辑器里找不到公式、代码块这些块内容，也没法把命中滚到视野中间）
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F')) {
-        e.preventDefault()
-        e.stopPropagation()
-        setSearchOpen(true)
-        return
-      }
-
-      if (!key) return
-
-      if (id) {
-        const action = SHORTCUT_ACTIONS.find((a) => a.id === id)
-        const target = e.target as HTMLElement | null
-        const inPlainInput =
-          !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
-        // 在标题框里按 Ctrl+B 不该去加粗正文
-        if (action?.group === '编辑' && inPlainInput) return
-        e.preventDefault()
-        e.stopPropagation()
-        if ((id !== 'readingMode' && id !== 'tools') || !e.repeat) shortcuts.run(id)
-        return
-      }
-
-      // 已被改掉的旧默认键：吞掉，避免 TipTap 内置键位照旧触发
-      if (shortcuts.isStaleDefault(key)) {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [reading, shortcutsOpen, toggleReading])
 
   const handlers: ToolbarHandlers = useMemo(
     () => ({

@@ -25,7 +25,10 @@
  */
 import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
@@ -73,7 +76,8 @@ async function readDraftTextHash(page) {
  * 一小时过期、别人访问 403），写进 .md 也没用；直接调它的上传接口一律 403（实测）。
  * 所以用用户自己的公开仓库当图床，网址走 jsDelivr（国内可访问、免费、稳定）。
  * 可用环境变量覆盖：DADEALBIT_IMAGEBED=用户名/仓库名 */
-const IMAGE_BED_REPO = process.env.DADEALBIT_IMAGEBED || 'Dadeal167/Dadeal.bit-ImageBed'
+const execFileAsync = promisify(execFile)
+const IMAGE_BED_REPO = (process.env.DADEALBIT_IMAGEBED || '').trim()
 const IMAGE_BED_BRANCH = process.env.DADEALBIT_IMAGEBED_BRANCH || 'main'
 const IMAGE_BED_DIR = resolve(STATE_DIR, 'image-bed')
 
@@ -719,6 +723,57 @@ function jsdelivrMirrors(src) {
  *  那边既没有 CORS 头（浏览器读不了响应体 → "Failed to fetch"），在这台机器上还 DNS 不通。
  *  而 Node 直连 cdn.jsdelivr.net 有时能拿到 200（CDN 缓存命中时不重定向），所以**重试 + 换镜像**很值。
  *  实在拿不到的，就让它留在正文里交给知乎自己去抓（知乎那条路有时也能成），并如实记进警告。 */
+function isPrivateIp(address) {
+  const ip = String(address || '').toLowerCase()
+  if (ip === '::1' || ip === '::' || ip.startsWith('fe80:') || ip.startsWith('fc') || ip.startsWith('fd')) return true
+  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip
+  const parts = v4.split('.').map(Number)
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false
+  const [a, b] = parts
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  )
+}
+
+async function assertSafePublicUrl(rawUrl) {
+  const parsed = new URL(rawUrl)
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  if (parsed.username || parsed.password) return null
+  const host = parsed.hostname.toLowerCase()
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return null
+  if (isIP(host)) return isPrivateIp(host) ? null : parsed.href
+  try {
+    const records = await dnsLookup(host, { all: true })
+    if (!records.length || records.some((r) => isPrivateIp(r.address))) return null
+  } catch {
+    return null
+  }
+  return parsed.href
+}
+
+async function fetchPublicWithRedirects(rawUrl, signal, maxRedirects = 3) {
+  let current = rawUrl
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const safe = await assertSafePublicUrl(current)
+    if (!safe) return null
+    const res = await fetch(safe, { signal, redirect: 'manual' })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location) return null
+      current = new URL(location, safe).href
+      continue
+    }
+    return res
+  }
+  return null
+}
+
 async function fetchImageBytes(src, _page = null) {
   try {
     if (/^data:/i.test(src)) {
@@ -734,10 +789,10 @@ async function fetchImageBytes(src, _page = null) {
         const ctl = new AbortController()
         const timer = setTimeout(() => ctl.abort(), INLINE_TIMEOUT_MS)
         try {
-          const res = await fetch(url, { signal: ctl.signal, redirect: 'follow' })
-          if (!res.ok) continue
+          const res = await fetchPublicWithRedirects(url, ctl.signal)
+          if (!res || !res.ok) continue
           const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
-          if (!/^image\//.test(mime)) continue
+          if (!/^image\//.test(mime) || mime === 'image/svg+xml') continue
           const buf = Buffer.from(await res.arrayBuffer())
           if (!buf.length || buf.length > INLINE_MAX_BYTES) continue
           return imageBytes(buf, mime)
@@ -1538,32 +1593,36 @@ const readBody = (req) =>
 let bedChain = Promise.resolve()
 const BED_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }
 
-function runGit(args, { cwd = IMAGE_BED_DIR, tries = 1, timeout = 120000 } = {}) {
+async function runGit(args, { cwd = IMAGE_BED_DIR, tries = 1, timeout = 120000 } = {}) {
   let last = ''
   for (let i = 1; i <= tries; i += 1) {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf-8', timeout, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      const { stdout } = await execFileAsync('git', args, { cwd, encoding: 'utf-8', timeout })
+      return String(stdout ?? '').trim()
     } catch (e) {
       last = String(e.stderr ?? e.stdout ?? e).slice(0, 200)
-      if (i < tries) execFileSync('powershell', ['-NoProfile', '-Command', `Start-Sleep -Seconds ${4 * i}`], { stdio: 'ignore' })
+      if (i < tries) await new Promise((r) => setTimeout(r, 4000 * i))
     }
   }
   throw new Error(`git ${args[0]} 失败：${last}`)
 }
 
 /** 准备好图床仓库的本地副本（第一次会 clone） */
-function ensureImageBed() {
+async function ensureImageBed() {
+  if (!IMAGE_BED_REPO || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(IMAGE_BED_REPO)) {
+    throw new Error('未配置图床仓库：请先设置环境变量 DADEALBIT_IMAGEBED=用户名/仓库名')
+  }
   if (!existsSync(resolve(IMAGE_BED_DIR, '.git'))) {
     mkdirSync(STATE_DIR, { recursive: true })
     log(`第一次用图床：把 ${IMAGE_BED_REPO} 克隆到本机…`)
-    runGit(['clone', `https://github.com/${IMAGE_BED_REPO}.git`, IMAGE_BED_DIR], { cwd: STATE_DIR, tries: 3 })
+    await runGit(['clone', `https://github.com/${IMAGE_BED_REPO}.git`, IMAGE_BED_DIR], { cwd: STATE_DIR, tries: 3 })
   }
   // 跟上远端（上次推送失败/别人改过都不怕）
   try {
-    runGit(['pull', '--rebase', 'origin', IMAGE_BED_BRANCH], { tries: 2 })
+    await runGit(['pull', '--rebase', 'origin', IMAGE_BED_BRANCH], { tries: 2 })
   } catch {
-    runGit(['fetch', 'origin', IMAGE_BED_BRANCH], { tries: 3 })
-    runGit(['reset', '--hard', `origin/${IMAGE_BED_BRANCH}`], { tries: 1 })
+    await runGit(['fetch', 'origin', IMAGE_BED_BRANCH], { tries: 3 })
+    await runGit(['reset', '--hard', `origin/${IMAGE_BED_BRANCH}`], { tries: 1 })
   }
   mkdirSync(resolve(IMAGE_BED_DIR, 'images'), { recursive: true })
 }
@@ -1625,7 +1684,7 @@ async function uploadImagesToBed({ images }) {
   const valid = decoded.filter(Boolean)
   if (!valid.length) return { ok: false, urls: [], warnings, error: '没有可上传的图片' }
 
-  ensureImageBed()
+  await ensureImageBed()
   const names = valid.map((v) => {
     const hash = createHash('sha1').update(v.buf).digest('hex').slice(0, 12)
     return { ...v, name: `${hash}.${v.ext}` }
@@ -1642,15 +1701,15 @@ async function uploadImagesToBed({ images }) {
 
   let pushed = false
   if (fresh.length) {
-    runGit(['add', '--', ...fresh.map((f) => `images/${f}`)], { tries: 1 })
-    const staged = runGit(['diff', '--cached', '--name-only'])
+    await runGit(['add', '--', ...fresh.map((f) => `images/${f}`)], { tries: 1 })
+    const staged = await runGit(['diff', '--cached', '--name-only'])
     if (staged) {
-      runGit([
+      await runGit([
         '-c', 'user.name=Dadealbit ImageBed',
         '-c', 'user.email=imagebed@users.noreply.github.com',
         'commit', '-m', `add ${fresh.length} image(s) from editor`,
       ], { tries: 1 })
-      runGit(['push', 'origin', IMAGE_BED_BRANCH], { tries: 6 })
+      await runGit(['push', 'origin', IMAGE_BED_BRANCH], { tries: 6 })
       pushed = true
     }
   }
@@ -1872,9 +1931,14 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`${line}\n`)
   // 浏览器启动已完成配对，保留用户的剪贴板。
   if (browserToken === TOKEN) return
-  // 顺手把令牌放进剪贴板，省得手抄（会覆盖你剪贴板里原有的内容）
+  // 顺手把令牌放进剪贴板（通过环境变量传值，避免 --token 中含引号时产生 PowerShell 注入）
   try {
-    execFile('powershell', ['-NoProfile', '-Command', `Set-Clipboard -Value '${TOKEN}'`], () => {})
+    execFile(
+      'powershell',
+      ['-NoProfile', '-Command', 'Set-Clipboard -Value $env:DADEALBIT_CLIPBOARD_TOKEN'],
+      { env: { ...process.env, DADEALBIT_CLIPBOARD_TOKEN: TOKEN } },
+      () => {},
+    )
   } catch {
     /* 剪贴板失败无所谓 */
   }

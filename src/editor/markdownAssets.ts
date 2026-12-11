@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { sniffImage } from '../../scripts/imageFormat.mjs'
+import { sniffImage } from '../shared/imageFormat'
 import { getMarkdown } from './editorActions'
 import { includeSourceFrontMatter, writeLocalMarkdown, type LocalFileHandle, type LocalMarkdownFile } from './localMarkdownFile'
 import { remoteImages } from './remoteImages'

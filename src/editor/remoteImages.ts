@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
-import { sniffImage } from '../../scripts/imageFormat.mjs'
+import { sniffImage } from '../shared/imageFormat'
 import { MAX_IMAGE_FILE, readFileAsDataUrl } from './editorActions'
 import { isZhihuImageUrl, requestZhihuImages } from './zhihuImport'
 

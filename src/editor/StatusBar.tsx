@@ -17,7 +17,7 @@ interface Props {
 
 import SaveMenu from './publication/SaveMenu'
 import type { SaveFormat } from './publication/saveOptions'
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { formatDuration, sessionStartedAt } from './usageTime'
 import { displayKey, shortcuts } from './shortcuts'
 import { useAnchoredMenu } from './useAnchoredMenu'
@@ -98,7 +98,7 @@ function StatusClock() {
   )
 }
 
-export default function StatusBar(props: Props) {
+const StatusBar = memo(function StatusBar(props: Props) {
   const { wordCount, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
     draftPending, cloudState, cloudSyncedAt, onCloudStatus, onExport } = props
   const [detailsOpen, setDetailsOpen] = useState(false)
@@ -197,4 +197,6 @@ export default function StatusBar(props: Props) {
       </div>
     </div>
   )
-}
+})
+
+export default StatusBar

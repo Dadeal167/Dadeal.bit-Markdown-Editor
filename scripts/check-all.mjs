@@ -12,7 +12,8 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 
 const argv = process.argv.slice(2)
 const LIVE = argv.includes('--live')
@@ -60,10 +61,15 @@ if (!argv.includes('--no-build')) {
   console.log('构建完成\n')
 }
 
-const vite = resolve('node_modules', 'vite', 'bin', 'vite.js')
+const require = createRequire(import.meta.url)
+let vite = resolve('node_modules', 'vite', 'bin', 'vite.js')
 if (!existsSync(vite)) {
-  console.error('找不到 node_modules/vite/bin/vite.js —— 先 pnpm install')
-  process.exit(1)
+  try {
+    vite = resolve(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js')
+  } catch {
+    console.error('找不到 vite —— 先 pnpm install')
+    process.exit(1)
+  }
 }
 console.log('起 dev server（127.0.0.1:5173）…')
 const dev = spawn(process.execPath, [vite, '--port', '5173', '--strictPort'], {
