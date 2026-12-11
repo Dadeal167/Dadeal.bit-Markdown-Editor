@@ -9,6 +9,9 @@ import { exportDiagrams } from './mermaidDiagrams'
 import ExportPreflightModal from './publication/ExportPreflightModal'
 import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
 import {
+  ZHIHU_EXT_DOWNLOAD_URL,
+  ZHIHU_EXT_REPO_URL,
+  ZHIHU_EXT_VERSION,
   copyZhihuRichContent,
   probeZhihuDraftExtension,
   pushZhihuDraftViaExtension,
@@ -152,6 +155,8 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     checked: false,
     available: false,
   })
+  const [extGuideOpen, setExtGuideOpen] = useState(false)
+  const extProbeSeq = useRef(0)
   const [assistantUp, setAssistantUp] = useState<boolean | null>(null)
   const [assistantOperation, setAssistantOperation] = useState<'start' | 'stop'>()
   const managedConnection = useRef<{ address: string; token: string } | null>(null)
@@ -197,6 +202,16 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setImgCheck(editor ? zhihuImageStats(editor.getHTML()) : null)
   }, [editor])
 
+  const reprobeExtension = useCallback(() => {
+    const seq = ++extProbeSeq.current
+    setExtState({ checked: false, available: false })
+    void probeZhihuDraftExtension().then((res) => {
+      if (seq === extProbeSeq.current) {
+        setExtState({ checked: true, available: res.available, version: res.version })
+      }
+    })
+  }, [])
+
   useEffect(() => {
     if (!open) {
       previewSequence.current++
@@ -206,10 +221,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setResult(null)
     setPhase('')
     recheckImages()
-    setExtState({ checked: false, available: false })
-    void probeZhihuDraftExtension().then((res) => {
-      setExtState({ checked: true, available: res.available, version: res.version })
-    })
+    reprobeExtension()
     // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 DadealbitEditor 里的
     // 「#zhihu-token=…」处理），而面板是在编辑器第一次渲染时就挂载的，不重读会拿着旧值。
     const connection = managedConnection.current ?? loadAssistantConfig()
@@ -220,7 +232,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     // 一旦 addr 进了依赖，打字 → 重跑本效果 → 从 localStorage 读回旧值 → 把刚打的字改回去，
     // 地址栏会变成完全打不进字（audit:zhihu 逮到过这个）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, probe, recheckImages])
+  }, [open, probe, recheckImages, reprobeExtension])
 
   useEffect(() => {
     return () => {
@@ -627,21 +639,53 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
           {/* 网页端快捷路线：浏览器扩展一键直达草稿箱 / 零安装一键复制并打开写作页 / 导出 .md */}
           <div className="zh-zhihu__export">
             <div className="zh-zhihu__export-title">网页端一键导入知乎草稿箱</div>
-            <div
-              className="zh-zhihu__ext-state"
-              style={{
-                padding: '6px 10px',
-                borderRadius: 6,
-                fontSize: 12,
-                marginBottom: 8,
-                background: extState.available ? 'rgba(34, 197, 94, 0.12)' : 'rgba(148, 163, 184, 0.14)',
-              }}
-            >
-              {!extState.checked
-                ? '正在检测知乎浏览器扩展…'
-                : extState.available
-                  ? `✅ 已连接知乎浏览器扩展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，一键直达草稿箱）`
-                  : '未检测到新版知乎浏览器扩展（v1.2.0+）· 可直接使用下方「一键复制并打开写作页」'}
+            <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
+              <div>
+                {!extState.checked
+                  ? '正在检测知乎浏览器扩展…'
+                  : extState.available
+                    ? `✅ 已连接知乎浏览器扩展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
+                    : `未检测到知乎浏览器扩展（v${ZHIHU_EXT_VERSION}+）· 安装后即可在编辑器内一键直接写入知乎草稿箱`}
+              </div>
+              {extState.checked && !extState.available && (
+                <>
+                  <div className="zh-zhihu__ext-actions">
+                    <a
+                      className="zh-zhihu__ext-link"
+                      href={ZHIHU_EXT_DOWNLOAD_URL}
+                      download={`Dadealbit-Zhihu-Extension-v${ZHIHU_EXT_VERSION}.zip`}
+                    >
+                      官网下载扩展 ZIP（v{ZHIHU_EXT_VERSION}）
+                    </a>
+                    <a
+                      className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
+                      href={ZHIHU_EXT_REPO_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      GitHub 仓库
+                    </a>
+                    <button
+                      type="button"
+                      className="zh-zhihu__ext-btn"
+                      aria-expanded={extGuideOpen}
+                      onClick={() => setExtGuideOpen((v) => !v)}
+                    >
+                      {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
+                    </button>
+                    <button type="button" className="zh-zhihu__ext-btn" onClick={reprobeExtension}>
+                      重新检测扩展
+                    </button>
+                  </div>
+                  {extGuideOpen && (
+                    <ol className="zh-zhihu__ext-guide">
+                      <li>下载并解压 <code>Dadealbit-Zhihu-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                      <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
+                      <li>回到编辑器刷新页面（或点「重新检测扩展」），即可直接点「一键存到知乎草稿箱（扩展）」。</li>
+                    </ol>
+                  )}
+                </>
+              )}
             </div>
             <div className="zh-zhihu__export-btns">
               {extState.available && (

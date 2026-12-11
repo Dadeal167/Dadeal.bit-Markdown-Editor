@@ -1,5 +1,9 @@
 const DRAFT_CHANNEL = 'dadealbit.zhihu-draft.v1'
 
+export const ZHIHU_EXT_VERSION = '1.2.0'
+export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Zhihu-Extension-v1.2.0.zip'
+export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Zhihu-Exporter-Extension'
+
 export interface ExtensionDraftResult {
   ok: boolean
   saved?: boolean

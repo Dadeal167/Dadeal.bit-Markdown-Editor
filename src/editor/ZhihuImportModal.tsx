@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { requestZhihuArticle, readZhihuShare, type ZhihuImportedArticle } from './zhihuImport'
+import { ZHIHU_EXT_DOWNLOAD_URL, ZHIHU_EXT_REPO_URL, ZHIHU_EXT_VERSION } from './zhihuExtensionDraft'
 
 interface Props {
   initialAddress?: string
@@ -62,8 +63,8 @@ export default function ZhihuImportModal({ initialAddress = '', initialTitle, on
           readOnly={Boolean(notice)} onChange={(event) => { setAddress(event.target.value); setError('') }} />
         {shareTitle && <p className="zh-modal__hint">识别到「{shareTitle}」</p>}
         <p className="zh-modal__hint" id={helpId}>{location.protocol === 'file:'
-          ? '通过桌面提取器或浏览器扩展读取正文，导入为新草稿。'
-          : <>启用新版 <a href="https://github.com/Dadeal167/Dadeal.bit-Zhihu-Exporter-Extension" target="_blank" rel="noopener noreferrer">知乎提取器扩展</a> 后刷新此页。正文会导入为新草稿。</>}</p>
+          ? <>通过桌面提取器或浏览器扩展读取正文，导入为新草稿（<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Zhihu-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载扩展 ZIP</a>）。</>
+          : <>启用知乎浏览器扩展（v{ZHIHU_EXT_VERSION}+）后刷新此页即可导入为新草稿：<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Zhihu-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载扩展 ZIP（v{ZHIHU_EXT_VERSION}）</a>{' · '}<a href={ZHIHU_EXT_REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</>}</p>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </div>
