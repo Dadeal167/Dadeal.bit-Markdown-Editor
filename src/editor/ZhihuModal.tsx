@@ -12,6 +12,7 @@ import {
   copyZhihuRichContent,
   probeZhihuDraftExtension,
   pushZhihuDraftViaExtension,
+  toZhihuPasteHtml,
 } from './zhihuExtensionDraft'
 
 type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
@@ -304,18 +305,18 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setExportMsg(null)
     try {
       const projected = await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')
-      const { html, images, videos } = prepareZhihuHtml(projected.html)
-      if (looksEmpty(html)) {
+      const { html: rawHtml, images, videos } = prepareZhihuHtml(projected.html)
+      if (looksEmpty(rawHtml)) {
         setExportMsg({ ok: false, text: '正文为空，请先输入内容再复制。' })
         return
       }
+      const { html, formulas } = toZhihuPasteHtml(rawHtml)
       const ok = await copyZhihuRichContent(html)
       if (!ok) {
         setExportMsg({ ok: false, text: '无法写入剪贴板，请允许浏览器剪贴板权限或改用「导出知乎用 Markdown」。' })
         return
       }
       window.open(ZHIHU_WRITE_URL, '_blank', 'noopener,noreferrer')
-      const formulas = (html.match(/\beeimg\b/gi) ?? []).length
       const hasTable = /<table\b/i.test(html)
       const tips: string[] = []
       if (formulas > 0) tips.push(`含 ${formulas} 个公式`)
@@ -345,17 +346,18 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     const name = preview?.title ?? (title.trim() || '未命名文档')
     try {
       const projectedHtml = preview?.html ?? (await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')).html
-      const { html, images, videos } = prepareZhihuHtml(projectedHtml)
-      const stats = zhihuImageStats(html)
+      const { html: rawHtml, images, videos } = prepareZhihuHtml(projectedHtml)
+      const stats = zhihuImageStats(rawHtml)
       setImgCheck(stats)
       if (stats.local > 0) {
         setResult({ ok: false, error: localImageBlockText(stats) })
         return
       }
-      if (looksEmpty(html)) {
+      if (looksEmpty(rawHtml)) {
         setResult({ ok: false, error: '正文为空。请添加内容后再保存至知乎草稿箱。' })
         return
       }
+      const { html } = toZhihuPasteHtml(rawHtml)
       setPhase('正在通过浏览器扩展打开知乎并写入草稿…')
       const res = await pushZhihuDraftViaExtension({ title: name, html }, controller.signal, setPhase)
       const extra: string[] = [...(preview?.warnings ?? [])]

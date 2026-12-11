@@ -114,6 +114,31 @@ export function pushZhihuDraftViaExtension(
   })
 }
 
+/** 把编辑器导出的 [data-latex] 节点转成知乎 Draft.js 原生识别的 <img eeimg="1|2" alt="..."> 公式节点 */
+export function toZhihuPasteHtml(rawHtml: string): { html: string; formulas: number } {
+  const tpl = document.createElement('template')
+  tpl.innerHTML = rawHtml
+  let formulas = 0
+  for (const node of [...tpl.content.querySelectorAll('[data-latex]')]) {
+    const latex = (node.getAttribute('data-latex') ?? node.textContent ?? '').trim()
+    if (!latex) continue
+    formulas++
+    const display = node.hasAttribute('data-math-block') || node.tagName === 'DIV'
+    const img = document.createElement('img')
+    img.setAttribute('eeimg', display ? '2' : '1')
+    img.setAttribute('src', `https://www.zhihu.com/equation?tex=${encodeURIComponent(latex)}`)
+    img.setAttribute('alt', latex)
+    if (display) {
+      const p = document.createElement('p')
+      p.appendChild(img)
+      node.replaceWith(p)
+    } else {
+      node.replaceWith(img)
+    }
+  }
+  return { html: tpl.innerHTML, formulas }
+}
+
 function htmlToPlainText(html: string): string {
   const box = document.createElement('div')
   box.innerHTML = html

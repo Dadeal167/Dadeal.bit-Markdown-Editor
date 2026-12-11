@@ -99,7 +99,7 @@ import { mergeDocumentBackup, parseDocumentBackup, serializeDocumentBackup } fro
 import ShortcutModal from './ShortcutModal'
 import TypographyMenu from './TypographyMenu'
 import ZhihuModal from './ZhihuModal'
-import { copyZhihuRichContent } from './zhihuExtensionDraft'
+import { copyZhihuRichContent, toZhihuPasteHtml } from './zhihuExtensionDraft'
 import { applyTypography, loadTypography, saveTypography, type Typography } from './typography'
 import {
   applyPageBackground,
@@ -2037,19 +2037,19 @@ export default function DadealbitEditor() {
       void (async () => {
         try {
           const projected = await exportDiagrams(actions.buildExportBody(instance, 'zhihu'), 'docx')
-          const html = projected.html
-          const textOnly = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
-          if (!textOnly && !/<img|data-video-src|data-latex/.test(html)) {
+          const rawHtml = projected.html
+          const textOnly = rawHtml.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+          if (!textOnly && !/<img|data-video-src|data-latex/.test(rawHtml)) {
             flash('正文为空，请先输入内容再复制。')
             return
           }
+          const { html, formulas } = toZhihuPasteHtml(rawHtml)
           const copied = await copyZhihuRichContent(html)
           if (!copied) {
             flash('无法访问剪贴板，请改用「存到知乎草稿箱」或「导出知乎用 Markdown」。')
             return
           }
           window.open('https://zhuanlan.zhihu.com/write', '_blank', 'noopener,noreferrer')
-          const formulas = (html.match(/\beeimg\b/gi) ?? []).length
           const hasImg = /<img[^>]*src="data:/i.test(html)
           const hasTable = /<table\b/i.test(html)
           const note = hasImg || hasTable ? '（含图片/表格时用扩展「存到知乎草稿箱」效果更稳）' : ''
