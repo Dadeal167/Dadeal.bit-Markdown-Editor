@@ -1,7 +1,7 @@
 const DRAFT_CHANNEL = 'dadealbit.zhihu-draft.v1'
 
-export const ZHIHU_EXT_VERSION = '2.0.1'
-export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.0.1.zip'
+export const ZHIHU_EXT_VERSION = '2.0.2'
+export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.0.2.zip'
 export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose'
 
 export interface ExtensionDraftResult {
@@ -17,7 +17,7 @@ export interface ExtensionDraftResult {
   error?: string
 }
 
-/** 探测浏览器是否已安装并启用支持「一键存草稿」的 Dadealbit Markdown编辑器专用拓展（v2.0.0） */
+/** 探测浏览器是否已安装并启用支持「一键存草稿」的 Dadealbit Markdown编辑器专用拓展（v2.0.2） */
 export function probeZhihuDraftExtension(timeoutMs = 400): Promise<{ available: boolean; version?: string }> {
   return new Promise((resolve) => {
     const channel = new MessageChannel()
@@ -60,7 +60,7 @@ export function pushZhihuDraftViaExtension(
     let settled = false
     let timer = window.setTimeout(() => {
       port.postMessage({ type: 'cancel' })
-      finish(() => reject(new Error('未检测到 Dadealbit Markdown编辑器专用拓展（v2.0.1）。请安装/更新扩展并刷新编辑器，或使用「一键复制并打开知乎写作页」。')))
+      finish(() => reject(new Error('未检测到 Dadealbit Markdown编辑器专用拓展（v2.0.2）。请安装/更新扩展并刷新编辑器，或使用「一键复制并打开知乎写作页」。')))
     }, 3500)
 
     function finish(fn: () => void) {
