@@ -64,7 +64,7 @@ export default function ZhihuImportModal({ initialAddress = '', initialTitle, on
         {shareTitle && <p className="zh-modal__hint">识别到「{shareTitle}」</p>}
         <p className="zh-modal__hint" id={helpId}>{location.protocol === 'file:'
           ? <>通过桌面提取器或浏览器扩展读取正文，导入为新草稿（<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载统一扩展 ZIP</a>）。</>
-          : <>启用 Dadealbit 浏览器助手（v{ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）后刷新此页即可导入：<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）</a>{' · '}<a href={ZHIHU_EXT_REPO_URL} target="_blank" rel="noopener noreferrer">GitHub 仓库</a>。</>}</p>
+          : <>启用 Dadealbit 浏览器助手（v{ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）后刷新此页即可导入：<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）</a>{' · '}<a href={ZHIHU_EXT_REPO_URL} target="_blank" rel="noopener noreferrer">问题反馈</a>。</>}</p>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </div>

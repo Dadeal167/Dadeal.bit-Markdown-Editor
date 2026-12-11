@@ -2,7 +2,7 @@ const DRAFT_CHANNEL = 'dadealbit.zhihu-draft.v1'
 
 export const ZHIHU_EXT_VERSION = '2.0.0'
 export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.0.0.zip'
-export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadealbit-Browser-Extension'
+export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose'
 
 export interface ExtensionDraftResult {
   ok: boolean

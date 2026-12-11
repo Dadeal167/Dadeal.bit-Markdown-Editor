@@ -663,7 +663,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      GitHub 仓库
+                      问题反馈
                     </a>
                     <button
                       type="button"
