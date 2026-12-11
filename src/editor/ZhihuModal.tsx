@@ -642,10 +642,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
             <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
               <div>
                 {!extState.checked
-                  ? '正在检测知乎浏览器扩展…'
+                  ? '正在检测 Dadealbit 浏览器助手扩展…'
                   : extState.available
-                    ? `✅ 已连接知乎浏览器扩展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
-                    : `未检测到知乎浏览器扩展（v${ZHIHU_EXT_VERSION}+）· 安装后即可在编辑器内一键直接写入知乎草稿箱`}
+                    ? `✅ 已连接 Dadealbit 浏览器助手${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
+                    : `未检测到 Dadealbit 浏览器助手（v${ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
               </div>
               {extState.checked && !extState.available && (
                 <>
@@ -653,9 +653,9 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                     <a
                       className="zh-zhihu__ext-link"
                       href={ZHIHU_EXT_DOWNLOAD_URL}
-                      download={`Dadealbit-Zhihu-Extension-v${ZHIHU_EXT_VERSION}.zip`}
+                      download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
                     >
-                      官网下载扩展 ZIP（v{ZHIHU_EXT_VERSION}）
+                      官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）
                     </a>
                     <a
                       className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
@@ -679,7 +679,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                   </div>
                   {extGuideOpen && (
                     <ol className="zh-zhihu__ext-guide">
-                      <li>下载并解压 <code>Dadealbit-Zhihu-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                      <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
                       <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
                       <li>回到编辑器刷新页面（或点「重新检测扩展」），即可直接点「一键存到知乎草稿箱（扩展）」。</li>
                     </ol>
@@ -709,7 +709,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
               </button>
             </div>
             <div className="zh-zhihu__tips">
-              <div>· <b>扩展一键直达（推荐）</b>：启用 Dadealbit 知乎提取器扩展 v1.2.0+ 后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
+              <div>· <b>扩展一键直达（推荐）</b>：安装 Dadealbit 浏览器助手（v{ZHIHU_EXT_VERSION} 统一版，含知乎与方程描图）后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
               <div>· <b>零安装快捷粘贴</b>：点「一键复制并打开知乎写作页」，切到新页面按 <b>Ctrl+V</b> 即可（纯文字与公式直接生效；含多张图片或表格建议用扩展一键导入）。</div>
               <div>· <b>备用方案</b>：也可点「导出知乎用 Markdown」，再在知乎写作页点「导入」选择该文件。</div>
             </div>
