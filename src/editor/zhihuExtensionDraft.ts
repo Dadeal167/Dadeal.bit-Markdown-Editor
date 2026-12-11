@@ -1,6 +1,7 @@
 const DRAFT_CHANNEL = 'dadealbit.zhihu-draft.v1'
 
 export const ZHIHU_EXT_VERSION = '2.0.2'
+export const ZHIHU_EXT_EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail/jcgmcflilmpcgjbnnachbjioadmnmidc'
 export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.0.2.zip'
 export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose'
 

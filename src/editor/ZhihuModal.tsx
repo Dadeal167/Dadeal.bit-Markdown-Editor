@@ -10,6 +10,7 @@ import ExportPreflightModal from './publication/ExportPreflightModal'
 import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
 import {
   ZHIHU_EXT_DOWNLOAD_URL,
+  ZHIHU_EXT_EDGE_STORE_URL,
   ZHIHU_EXT_REPO_URL,
   ZHIHU_EXT_VERSION,
   copyZhihuRichContent,
@@ -974,10 +975,18 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                     <div className="zh-zhihu__ext-actions">
                       <a
                         className="zh-zhihu__ext-link"
+                        href={ZHIHU_EXT_EDGE_STORE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        前往 Edge 商店一键安装
+                      </a>
+                      <a
+                        className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
                         href={ZHIHU_EXT_DOWNLOAD_URL}
                         download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
                       >
-                        官网下载专用拓展 ZIP（v{ZHIHU_EXT_VERSION}）
+                        离线 ZIP（Chrome / 手动 v{ZHIHU_EXT_VERSION}）
                       </a>
                       <button
                         type="button"
@@ -985,7 +994,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                         aria-expanded={extGuideOpen}
                         onClick={() => setExtGuideOpen((v) => !v)}
                       >
-                        {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
+                        {extGuideOpen ? '▾ 收起安装步骤' : '▸ 手动安装步骤'}
                       </button>
                       <button type="button" className="zh-zhihu__ext-btn" onClick={() => reprobeExtension(false)}>
                         重新检测扩展
@@ -1001,9 +1010,9 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                     </div>
                     {extGuideOpen && (
                       <ol className="zh-zhihu__ext-guide">
-                        <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
-                        <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
-                        <li>回到编辑器刷新页面（或点「重新检测扩展」），再次点「发到知乎草稿箱」即可自动写入。</li>
+                        <li>Edge 浏览器可直接点上方「前往 Edge 商店一键安装」；Chrome 或手动安装请下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                        <li>手动安装：在地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
+                        <li>安装完成后回到编辑器点「重新检测扩展」（或刷新页面），再次点「发到知乎草稿箱」即可自动写入。</li>
                       </ol>
                     )}
                   </>
@@ -1093,10 +1102,18 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                       <div className="zh-zhihu__ext-actions">
                         <a
                           className="zh-zhihu__ext-link"
+                          href={ZHIHU_EXT_EDGE_STORE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          前往 Edge 商店一键安装
+                        </a>
+                        <a
+                          className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
                           href={ZHIHU_EXT_DOWNLOAD_URL}
                           download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
                         >
-                          官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）
+                          离线 ZIP（v{ZHIHU_EXT_VERSION}）
                         </a>
                         <a
                           className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
@@ -1112,7 +1129,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                           aria-expanded={extGuideOpen}
                           onClick={() => setExtGuideOpen((v) => !v)}
                         >
-                          {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
+                          {extGuideOpen ? '▾ 收起安装步骤' : '▸ 手动安装步骤'}
                         </button>
                         <button type="button" className="zh-zhihu__ext-btn" onClick={() => reprobeExtension(false)}>
                           重新检测扩展
@@ -1120,8 +1137,8 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                       </div>
                       {extGuideOpen && (
                         <ol className="zh-zhihu__ext-guide">
-                          <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
-                          <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
+                          <li>Edge 浏览器可直接点上方「前往 Edge 商店一键安装」；Chrome 或手动安装请下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                          <li>手动安装：在地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
                           <li>回到编辑器刷新页面（或点「重新检测扩展」），即可直接点「一键存到知乎草稿箱（扩展）」。</li>
                         </ol>
                       )}

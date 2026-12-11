@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { requestZhihuArticle, readZhihuShare, type ZhihuImportedArticle } from './zhihuImport'
-import { ZHIHU_EXT_DOWNLOAD_URL, ZHIHU_EXT_REPO_URL, ZHIHU_EXT_VERSION } from './zhihuExtensionDraft'
+import { ZHIHU_EXT_DOWNLOAD_URL, ZHIHU_EXT_EDGE_STORE_URL, ZHIHU_EXT_REPO_URL, ZHIHU_EXT_VERSION } from './zhihuExtensionDraft'
 
 interface Props {
   initialAddress?: string
@@ -63,8 +63,8 @@ export default function ZhihuImportModal({ initialAddress = '', initialTitle, on
           readOnly={Boolean(notice)} onChange={(event) => { setAddress(event.target.value); setError('') }} />
         {shareTitle && <p className="zh-modal__hint">识别到「{shareTitle}」</p>}
         <p className="zh-modal__hint" id={helpId}>{location.protocol === 'file:'
-          ? <>通过桌面提取器或浏览器扩展读取正文，导入为新草稿（<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载统一扩展 ZIP</a>）。</>
-          : <>启用 Dadealbit Markdown编辑器专用拓展（v{ZHIHU_EXT_VERSION}，含知乎与方程描图）后刷新此页即可导入：<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）</a>{' · '}<a href={ZHIHU_EXT_REPO_URL} target="_blank" rel="noopener noreferrer">问题反馈</a>。</>}</p>
+          ? <>通过桌面提取器或浏览器扩展读取正文，导入为新草稿（<a href={ZHIHU_EXT_EDGE_STORE_URL} target="_blank" rel="noopener noreferrer">Edge 商店一键安装</a>{' · '}<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>离线 ZIP</a>）。</>
+          : <>安装 Dadealbit Markdown编辑器专用拓展后刷新此页即可导入：<a href={ZHIHU_EXT_EDGE_STORE_URL} target="_blank" rel="noopener noreferrer">前往 Edge 商店一键安装</a>{' · '}<a href={ZHIHU_EXT_DOWNLOAD_URL} download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}>离线 ZIP（v{ZHIHU_EXT_VERSION}）</a>{' · '}<a href={ZHIHU_EXT_REPO_URL} target="_blank" rel="noopener noreferrer">问题反馈</a>。</>}</p>
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </div>
