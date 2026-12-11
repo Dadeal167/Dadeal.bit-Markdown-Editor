@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { cloudConfig } from './cloudConfig'
 import './cloudSync.css'
@@ -6,7 +6,94 @@ import './cloudSync.css'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VIEW_POLICY = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
 
-interface Snapshot { title: string; html: string }
+interface Snapshot { title: string; html: string; markdown: string }
+
+function inlineMarkdown(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
+  if (node.nodeType !== Node.ELEMENT_NODE) return ''
+  const el = node as Element
+  const tag = el.tagName.toLowerCase()
+  const texAttr = el.getAttribute('data-latex')
+  if (texAttr) return `$${texAttr.trim()}$`
+  if (el.classList.contains('katex')) {
+    const ann = el.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim()
+    if (ann) return el.closest('.katex-display') ? `\n$$\n${ann}\n$$\n` : `$${ann}$`
+  }
+  const inner = [...el.childNodes].map(inlineMarkdown).join('')
+  if (tag === 'strong' || tag === 'b') return `**${inner}**`
+  if (tag === 'em' || tag === 'i') return `*${inner}*`
+  if (tag === 'del' || tag === 's') return `~~${inner}~~`
+  if (tag === 'code') return `\`${inner}\``
+  if (tag === 'br') return '\n'
+  if (tag === 'a') {
+    const href = el.getAttribute('href') || ''
+    return href && !href.startsWith('about:srcdoc') ? `[${inner || href}](${href})` : inner
+  }
+  if (tag === 'img') {
+    const src = el.getAttribute('src') || ''
+    const alt = (el.getAttribute('alt') || '').replace(/[\[\]]/g, '')
+    return src ? `![${alt}](${src})` : ''
+  }
+  return inner
+}
+
+function extractCloneMarkdown(docEl: Element): string {
+  const root = docEl.querySelector('article, main, .zh-doc, body') ?? docEl
+  const blocks: string[] = []
+  const walk = (container: Element) => {
+    for (const child of [...container.children]) {
+      const tag = child.tagName.toLowerCase()
+      if (tag === 'style' || tag === 'nav' || child.classList.contains('zh-toc')) continue
+      if (child.classList.contains('katex-display') || child.hasAttribute('data-math-block')) {
+        const ann = child.getAttribute('data-latex') || child.querySelector('annotation[encoding="application/x-tex"]')?.textContent || ''
+        if (ann.trim()) { blocks.push(`$$\n${ann.trim()}\n$$`); continue }
+      }
+      if (/^h[1-6]$/.test(tag)) {
+        const lvl = Number(tag[1])
+        const txt = inlineMarkdown(child).trim()
+        if (txt) blocks.push(`${'#'.repeat(lvl)} ${txt}`)
+      } else if (tag === 'p') {
+        const txt = inlineMarkdown(child).trim()
+        if (txt) blocks.push(txt)
+      } else if (tag === 'blockquote') {
+        const txt = [...child.children].length
+          ? [...child.children].map((c) => inlineMarkdown(c).trim()).filter(Boolean).join('\n')
+          : inlineMarkdown(child).trim()
+        if (txt) blocks.push(txt.split('\n').map((l) => `> ${l}`).join('\n'))
+      } else if (tag === 'pre') {
+        const codeEl = child.querySelector('code')
+        const lang = codeEl?.className.match(/language-([\w+-]+)/)?.[1] ?? ''
+        const text = (codeEl?.textContent ?? child.textContent ?? '').replace(/\n$/, '')
+        blocks.push(`\`\`\`${lang}\n${text}\n\`\`\``)
+      } else if (tag === 'ul' || tag === 'ol') {
+        const items = [...child.children].filter((c) => c.tagName.toLowerCase() === 'li')
+          .map((li, i) => `${tag === 'ol' ? `${i + 1}.` : '-'} ${inlineMarkdown(li).trim()}`)
+        if (items.length) blocks.push(items.join('\n'))
+      } else if (tag === 'table') {
+        const rows = [...child.querySelectorAll('tr')].map((tr) =>
+          [...tr.children].map((cell) => inlineMarkdown(cell).trim().replace(/\|/g, '\\|').replace(/\n+/g, ' ')),
+        ).filter((r) => r.length > 0)
+        if (rows.length) {
+          const cols = Math.max(...rows.map((r) => r.length))
+          const pad = (r: string[]) => `| ${Array.from({ length: cols }, (_, i) => r[i] ?? '').join(' | ')} |`
+          blocks.push([pad(rows[0]), `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`, ...rows.slice(1).map(pad)].join('\n'))
+        }
+      } else if (tag === 'hr') {
+        blocks.push('---')
+      } else if (tag === 'figure' || tag === 'img') {
+        const img = tag === 'img' ? child : child.querySelector('img')
+        if (img) {
+          const md = inlineMarkdown(img).trim()
+          if (md) blocks.push(md)
+        }
+      } else {
+        walk(child)
+      }
+    }
+  }
+  walk(root)
+  return blocks.join('\n\n')
+}
 
 async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapshot | null> {
   if (!cloudConfig || !UUID.test(token)) return null
@@ -27,6 +114,7 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
     FORBID_TAGS: ['base', 'meta', 'script', 'frame', 'iframe', 'object', 'embed', 'form'],
   })
   if (!(documentElement instanceof Element)) throw new Error('无法读取讲义。')
+  const markdown = extractCloneMarkdown(documentElement)
   // Keep table-of-contents and equation links inside the sandboxed document.
   for (const link of documentElement.querySelectorAll('a[href^="#"]')) {
     link.setAttribute('href', 'about:srcdoc' + link.getAttribute('href'))
@@ -34,26 +122,76 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
   const head = '<head><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="referrer" content="no-referrer">' +
     '<meta http-equiv="Content-Security-Policy" content="' + VIEW_POLICY + '">'
-  return { title: snapshot.title, html: '<!doctype html>' + documentElement.outerHTML.replace('<head>', head) }
+  return { title: snapshot.title, html: '<!doctype html>' + documentElement.outerHTML.replace('<head>', head), markdown }
 }
 
 export default function SharedDocument({ token }: { token: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>()
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+
   useEffect(() => {
     const controller = new AbortController()
-    void loadSnapshot(token, controller.signal).then(setSnapshot).catch(() => {
+    void loadSnapshot(token, controller.signal).then((loaded) => {
+      setSnapshot(loaded)
+      if (loaded?.title) document.title = `${loaded.title} · Dadealbit 只读讲义`
+    }).catch(() => {
       if (!controller.signal.aborted) setError(true)
     })
     return () => controller.abort()
   }, [token, attempt])
 
+  const cloneToEditor = () => {
+    if (!snapshot) return
+    try {
+      sessionStorage.setItem('dadealbit-share-clone-v1', JSON.stringify({
+        title: snapshot.title || '分享讲义副本',
+        markdown: snapshot.markdown || `# ${snapshot.title || '分享讲义'}\n`,
+      }))
+    } catch { /* ignore */ }
+    location.href = './'
+  }
+
   return <main className="zh-shared">
-    <header><a href="./">Dadealbit 编辑器</a><span>只读讲义</span></header>
+    <header>
+      <div className="zh-shared-brand">
+        <a href="./">Dadealbit 编辑器</a>
+        <span className="zh-shared-title">{snapshot?.title ? snapshot.title : '只读讲义'}</span>
+      </div>
+      {snapshot && (
+        <div className="zh-shared-actions">
+          <button
+            type="button"
+            className="zh-shared-btn"
+            onClick={() => {
+              void navigator.clipboard?.writeText(location.href).then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 2000)
+              }).catch(() => {})
+            }}
+          >
+            {copied ? '已复制链接 ✓' : '复制链接'}
+          </button>
+          <button
+            type="button"
+            className="zh-shared-btn"
+            onClick={() => {
+              try { iframeRef.current?.contentWindow?.print() } catch { window.print() }
+            }}
+          >
+            打印 / 存 PDF
+          </button>
+          <button type="button" className="zh-shared-btn zh-shared-btn--primary" onClick={cloneToEditor}>
+            复制到我的编辑器
+          </button>
+        </div>
+      )}
+    </header>
     {error ? <div className="zh-shared-message" role="alert">无法读取讲义。
       <button type="button" onClick={() => { setError(false); setAttempt(attempt + 1) }}>重试</button>
-    </div> : snapshot ? <iframe title={snapshot.title || '只读讲义'} sandbox="" referrerPolicy="no-referrer" srcDoc={snapshot.html} />
+    </div> : snapshot ? <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={snapshot.html} />
       : <p className="zh-shared-message" role="status">{snapshot === null ? '分享链接已撤销或无效。' : '正在打开讲义…'}</p>}
   </main>
 }

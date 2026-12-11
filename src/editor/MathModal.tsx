@@ -9,6 +9,7 @@ import { expandDocumentMacros } from './math/expandDocumentMacros'
 import { FAVORITE_FORMULA_LIMIT, RECENT_FORMULA_LIMIT, useFormulaLibrary } from './math/formulaLibrary'
 import { commandStart, suggestFor, type LatexSuggestion } from './math/latexSuggest'
 import { spokenFormula } from './math/spokenFormula'
+import FormulaOcrModal from './math/FormulaOcrModal'
 import { useEscapeClose } from './useEscapeClose'
 
 /* ============ 功能行的数据（颜色 / 字体 / 字号 / 环境） ============ */
@@ -89,8 +90,6 @@ interface Props {
 }
 
 export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm, onPlot }: Props) {
-  useEscapeClose(open, onClose)
-
   const [display, setDisplay] = useState(initialDisplay)
   const [tex, setTex] = useState(initialLatex)
   const [openCat, setOpenCat] = useState<string | null>(null)
@@ -99,6 +98,9 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const [lastColor, setLastColor] = useState('#d93025')
   const [fullscreen, setFullscreen] = useState(false)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [ocrOpen, setOcrOpen] = useState(false)
+  const [ocrSeedImage, setOcrSeedImage] = useState<Blob | null>(null)
+  useEscapeClose(open && !ocrOpen, onClose)
   const { library, updateLibrary } = useFormulaLibrary()
   const taRef = useRef<HTMLTextAreaElement>(null)
 
@@ -399,6 +401,13 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
               setOpenCat(null)
               setDropdown(null)
             }}>公式库</button>
+          <button type="button" className="zh-mathcat"
+            onClick={() => {
+              setOcrSeedImage(null)
+              setOcrOpen(true)
+              setOpenCat(null)
+              setDropdown(null)
+            }}>截图识公式</button>
         </div>
 
         {libraryOpen && <div id="zh-formula-library" className="zh-formula-library">
@@ -441,6 +450,14 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
                 spellCheck={false}
                 aria-label="输入 LaTeX 或中文公式描述"
                 placeholder="例如：从 0 到 1 对 x 平方积分"
+                onPaste={(e) => {
+                  const item = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'))
+                  const file = item?.getAsFile()
+                  if (!file) return
+                  e.preventDefault()
+                  setOcrSeedImage(file)
+                  setOcrOpen(true)
+                }}
                 onChange={(e) => {
                   update(e.target.value)
                   setCaret(e.target.selectionStart ?? 0)
@@ -622,7 +639,15 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
                   <input
                     type="color"
                     defaultValue="#3366ff"
-                    onChange={(e) => {
+                    onPaste={(e) => {
+                  const item = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith('image/'))
+                  const file = item?.getAsFile()
+                  if (!file) return
+                  e.preventDefault()
+                  setOcrSeedImage(file)
+                  setOcrOpen(true)
+                }}
+                onChange={(e) => {
                       wrapSelection(`\\color{${e.target.value}}{`)
                       setLastColor(e.target.value)
                       setDropdown(null)
@@ -706,6 +731,30 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
           </button>
         </div>
       </div>
+      <FormulaOcrModal
+        open={ocrOpen}
+        initialImage={ocrSeedImage}
+        onClose={() => {
+          setOcrOpen(false)
+          setOcrSeedImage(null)
+        }}
+        onApply={(recognized, mode) => {
+          setOcrOpen(false)
+          setOcrSeedImage(null)
+          if (mode === 'fill') {
+            update(recognized)
+            requestAnimationFrame(() => taRef.current?.focus())
+          } else {
+            const wantDisplay = mode === 'block'
+            onConfirm(recognized, wantDisplay)
+            const entry = portableFormula(recognized, wantDisplay, macros)
+            if (entry) updateLibrary((latest) => ({
+              ...latest, recent: [entry, ...latest.recent.filter((l) => l !== entry && l !== recognized)].slice(0, RECENT_FORMULA_LIMIT),
+            }))
+            onClose()
+          }
+        }}
+      />
     </div>
   )
 }

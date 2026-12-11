@@ -92,6 +92,12 @@
   }
   .zh-cloud-actions button { min-height: 44px; }
 }
+.zh-cloud-sharing--focus {
+  padding: .75rem;
+  border: 1px solid var(--zh-blue, #3158d7);
+  border-radius: .5rem;
+  background: var(--zh-hover, rgba(49, 88, 215, 0.04));
+}
 .zh-shared {
   position: fixed;
   inset: 0;
@@ -105,11 +111,48 @@
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: .5rem;
-  padding: .75rem 1rem;
+  gap: .5rem 1rem;
+  padding: .65rem 1rem;
   border-bottom: 1px solid #e0e3ea;
 }
-.zh-shared header a { color: #294eb5; }
+.zh-shared-brand {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+}
+.zh-shared-brand a { color: #294eb5; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.zh-shared-brand a:hover { text-decoration: underline; }
+.zh-shared-title {
+  color: #4b5563;
+  font-size: .9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zh-shared-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.zh-shared-btn {
+  padding: .35rem .75rem;
+  border: 1px solid #cfd6e4;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2937;
+  font: inherit;
+  font-size: .84rem;
+  cursor: pointer;
+}
+.zh-shared-btn:hover { background: #f3f6fc; }
+.zh-shared-btn--primary {
+  border-color: #294eb5;
+  background: #294eb5;
+  color: #fff;
+}
+.zh-shared-btn--primary:hover { background: #1e3f9c; }
 .zh-shared iframe { display: block; width: 100%; height: 100%; border: 0; }
 .zh-shared-message { margin: 2rem auto; padding-inline: 1rem; }
 .zh-shared-message button { margin-inline-start: .5rem; }

@@ -1,0 +1,457 @@
+import type { Editor } from '@tiptap/core'
+import { zipSync } from 'fflate'
+import { buildExportBody } from '../editorActions'
+import { exportDiagrams } from '../mermaidDiagrams'
+import { ensureMathJaxSvg, renderTexToStandaloneSvg } from './mathjaxSvg'
+
+export type CardThemeId = 'paper' | 'academic' | 'parchment' | 'night'
+export type CardLayoutMode = 'long' | 'cards'
+
+export interface CardExportOptions {
+  mode: CardLayoutMode
+  theme: CardThemeId
+  scale: 2 | 3
+  watermark: boolean
+}
+
+export interface RenderedCardPage {
+  index: number
+  width: number
+  height: number
+  blob: Blob
+  dataUrl: string
+}
+
+interface CardThemeSpec {
+  id: CardThemeId
+  label: string
+  outerBg: string
+  cardBg: string
+  cardBorder: string
+  ink: string
+  heading: string
+  muted: string
+  accent: string
+  quoteBg: string
+  codeBg: string
+  codeBorder: string
+  tableHeadBg: string
+  tableBorder: string
+}
+
+export const CARD_THEMES: CardThemeSpec[] = [
+  {
+    id: 'paper',
+    label: '雅白纸感',
+    outerBg: '#eef2f8',
+    cardBg: '#ffffff',
+    cardBorder: '#dce4f2',
+    ink: '#242938',
+    heading: '#121826',
+    muted: '#64748b',
+    accent: '#3158d7',
+    quoteBg: '#f4f7ff',
+    codeBg: '#f6f8fa',
+    codeBorder: '#e2e8f0',
+    tableHeadBg: '#f3f6fc',
+    tableBorder: '#d9e1f2',
+  },
+  {
+    id: 'academic',
+    label: '学术蓝调',
+    outerBg: '#dbe7ff',
+    cardBg: '#fcfdff',
+    cardBorder: '#bfd3ff',
+    ink: '#1e293b',
+    heading: '#172554',
+    muted: '#475569',
+    accent: '#2563eb',
+    quoteBg: '#eff6ff',
+    codeBg: '#f1f5f9',
+    codeBorder: '#cbd5e1',
+    tableHeadBg: '#e8f0fe',
+    tableBorder: '#c5d7fb',
+  },
+  {
+    id: 'parchment',
+    label: '暖羊皮纸',
+    outerBg: '#ece2cf',
+    cardBg: '#fdf9f0',
+    cardBorder: '#dfd1b6',
+    ink: '#31271c',
+    heading: '#1f160d',
+    muted: '#786652',
+    accent: '#b45309',
+    quoteBg: '#f7eedc',
+    codeBg: '#f5ecdc',
+    codeBorder: '#e1d2b8',
+    tableHeadBg: '#f3e7d1',
+    tableBorder: '#dccaa9',
+  },
+  {
+    id: 'night',
+    label: '暗夜极客',
+    outerBg: '#090d16',
+    cardBg: '#141b2d',
+    cardBorder: '#26334d',
+    ink: '#dbe4f5',
+    heading: '#f8fafc',
+    muted: '#8da0c4',
+    accent: '#60a5fa',
+    quoteBg: '#1b2640',
+    codeBg: '#0f1626',
+    codeBorder: '#26334d',
+    tableHeadBg: '#1b2640',
+    tableBorder: '#2a3956',
+  },
+]
+
+const FONT_STACK = '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'
+const MONO_STACK = '"SFMono-Regular",Consolas,Menlo,monospace'
+
+function themeById(id: CardThemeId): CardThemeSpec {
+  return CARD_THEMES.find((t) => t.id === id) ?? CARD_THEMES[0]
+}
+
+function escapeXmlText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+async function fetchImageAsDataUrl(url: string): Promise<string | null> {
+  if (url.startsWith('data:image/')) return url
+  if (!/^https?:\/\//i.test(url)) return null
+  try {
+    const resp = await fetch(url, { mode: 'cors', credentials: 'omit' })
+    if (!resp.ok) return null
+    const blob = await resp.blob()
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+      reader.onerror = () => reject(reader.error)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return null
+  }
+}
+
+function cardStyleCss(t: CardThemeSpec): string {
+  return `
+    * { box-sizing: border-box; }
+    .db-card-root { font-family: ${FONT_STACK}; color: ${t.ink}; font-size: 15px; line-height: 1.75; word-break: break-word; }
+    .db-card-title { margin: 0 0 16px; font-size: 23px; font-weight: 700; line-height: 1.38; color: ${t.heading}; letter-spacing: -0.01em; }
+    .db-card-bar { width: 38px; height: 3.5px; border-radius: 99px; background: ${t.accent}; margin: 0 0 16px; }
+    .db-card-body h1 { margin: 18px 0 10px; font-size: 20px; font-weight: 700; line-height: 1.4; color: ${t.heading}; }
+    .db-card-body h2 { margin: 16px 0 8px; font-size: 17.5px; font-weight: 700; line-height: 1.45; color: ${t.heading}; border-left: 3.5px solid ${t.accent}; padding-left: 9px; }
+    .db-card-body h3, .db-card-body h4 { margin: 14px 0 8px; font-size: 15.5px; font-weight: 700; color: ${t.heading}; }
+    .db-card-body p { margin: 0 0 12px; }
+    .db-card-body ul, .db-card-body ol { margin: 0 0 12px; padding-left: 22px; }
+    .db-card-body li { margin: 3px 0; }
+    .db-card-body blockquote { margin: 12px 0; padding: 10px 14px; border-left: 3.5px solid ${t.accent}; background: ${t.quoteBg}; border-radius: 0 8px 8px 0; color: ${t.muted}; }
+    .db-card-body blockquote p:last-child { margin-bottom: 0; }
+    .db-card-body pre { margin: 12px 0; padding: 11px 13px; background: ${t.codeBg}; border: 1px solid ${t.codeBorder}; border-radius: 8px; font-family: ${MONO_STACK}; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; overflow: hidden; }
+    .db-card-body code { font-family: ${MONO_STACK}; font-size: 13px; background: ${t.codeBg}; border: 1px solid ${t.codeBorder}; padding: 1px 5px; border-radius: 4px; }
+    .db-card-body pre code { border: none; padding: 0; background: transparent; font-size: 12.5px; }
+    .db-card-body table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13.5px; }
+    .db-card-body th { border: 1px solid ${t.tableBorder}; background: ${t.tableHeadBg}; color: ${t.heading}; padding: 7px 9px; text-align: left; font-weight: 700; }
+    .db-card-body td { border: 1px solid ${t.tableBorder}; padding: 7px 9px; text-align: left; }
+    .db-card-body img { max-width: 100%; height: auto; display: block; margin: 10px auto; border-radius: 6px; }
+    .db-card-body hr { border: none; border-top: 1px solid ${t.cardBorder}; margin: 16px 0; }
+    .db-card-body strong { color: ${t.heading}; font-weight: 700; }
+    .db-card-body a { color: ${t.accent}; text-decoration: underline; }
+    .db-math-block { text-align: center; margin: 12px 0; overflow: hidden; line-height: normal; }
+    .db-math-inline { display: inline-block; vertical-align: middle; margin: 0 2px; line-height: normal; }
+    .db-card-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; padding-top: 10px; border-top: 1px solid ${t.cardBorder}; font-size: 11.5px; color: ${t.muted}; }
+  `
+}
+
+async function prepareBodyBlocks(editor: Editor, theme: CardThemeSpec): Promise<HTMLElement[]> {
+  const projected = await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')
+  const tpl = document.createElement('template')
+  tpl.innerHTML = projected.html
+
+  // 1. 将所有公式转为自包含纯矢量 SVG（彻底避免 foreignObject 外链字体丢失）
+  const formulaNodes = [...tpl.content.querySelectorAll('[data-latex]')]
+  if (formulaNodes.length > 0) {
+    let mj: Awaited<ReturnType<typeof ensureMathJaxSvg>> | null = null
+    try {
+      mj = await ensureMathJaxSvg()
+    } catch {
+      mj = null
+    }
+    for (const node of formulaNodes) {
+      const latex = (node.getAttribute('data-latex') ?? node.textContent ?? '').trim()
+      if (!latex) continue
+      const display = node.hasAttribute('data-math-block') || node.tagName === 'DIV'
+      const svgMarkup = mj ? renderTexToStandaloneSvg(mj, latex, display, theme.ink) : ''
+      const box = document.createElement(display ? 'div' : 'span')
+      box.className = display ? 'db-math-block' : 'db-math-inline'
+      if (svgMarkup) {
+        box.innerHTML = svgMarkup
+      } else {
+        const code = document.createElement('code')
+        code.textContent = latex
+        box.appendChild(code)
+      }
+      node.replaceWith(box)
+    }
+  }
+
+  // 2. 把外部图片转成 data URI，防止 canvas 污染；无法跨域读取的图片降级为安全文字提示
+  for (const img of [...tpl.content.querySelectorAll('img')]) {
+    if (img.closest('svg')) continue
+    const src = img.getAttribute('src') || ''
+    if (!src.startsWith('data:image/')) {
+      const dataUrl = await fetchImageAsDataUrl(src)
+      if (dataUrl) {
+        img.setAttribute('src', dataUrl)
+      } else {
+        const note = document.createElement('div')
+        note.style.cssText = `padding:8px 10px;border:1px dashed ${theme.cardBorder};border-radius:6px;font-size:12px;color:${theme.muted};text-align:center;margin:8px 0;`
+        note.textContent = `〔外链图片${img.alt ? ` · ${img.alt}` : ''}〕`
+        img.replaceWith(note)
+      }
+    }
+  }
+
+  // 3. 拆分顶层块节点以便精准分页与测量
+  const blocks: HTMLElement[] = []
+  for (const child of [...tpl.content.childNodes]) {
+    if (child.nodeType === Node.ELEMENT_NODE) {
+      blocks.push(child as HTMLElement)
+    } else if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
+      const p = document.createElement('p')
+      p.textContent = child.textContent.trim()
+      blocks.push(p)
+    }
+  }
+  return blocks
+}
+
+async function renderMarkupToPng(
+  innerXhtml: string,
+  css: string,
+  width: number,
+  height: number,
+  scale: 2 | 3,
+): Promise<{ blob: Blob; dataUrl: string }> {
+  const safeHeight = Math.max(120, Math.min(12000, Math.ceil(height)))
+  const safeXhtml = innerXhtml.replace(/&nbsp;/g, '&#160;')
+  const svgDoc = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${safeHeight}" viewBox="0 0 ${width} ${safeHeight}">
+  <foreignObject width="100%" height="100%" x="0" y="0">
+    <div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${safeHeight}px;margin:0;padding:0;overflow:hidden;">
+      <style><![CDATA[${css}]]></style>
+      ${safeXhtml}
+    </div>
+  </foreignObject>
+</svg>`
+
+  const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgDoc)}`
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image()
+    el.onload = () => resolve(el)
+    el.onerror = () => reject(new Error('卡片图像渲染失败（SVG foreignObject 解码异常）'))
+    el.src = svgDataUrl
+  })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(safeHeight * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('浏览器不支持 Canvas 2D 渲染')
+  ctx.scale(scale, scale)
+  ctx.drawImage(img, 0, 0, width, safeHeight)
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('生成 PNG 失败'))), 'image/png')
+  })
+  const dataUrl = canvas.toDataURL('image/png')
+  return { blob, dataUrl }
+}
+
+function serializeToXhtml(el: Element): string {
+  return new XMLSerializer().serializeToString(el)
+}
+
+function buildPageContainer(
+  theme: CardThemeSpec,
+  width: number,
+  minHeight: number | null,
+  title: string | null,
+  blocks: HTMLElement[],
+  pageNo: number,
+  totalPages: number,
+  watermark: boolean,
+): HTMLElement {
+  const outer = document.createElement('div')
+  outer.className = 'db-card-root'
+  outer.style.cssText = `width:${width}px;${minHeight ? `min-height:${minHeight}px;` : ''}padding:22px;background:${theme.outerBg};display:flex;flex-direction:column;`
+
+  const card = document.createElement('div')
+  card.style.cssText = `flex:1;background:${theme.cardBg};border:1px solid ${theme.cardBorder};border-radius:16px;padding:28px 30px 22px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 8px 24px rgba(15,23,42,0.06);`
+
+  const top = document.createElement('div')
+  if (title) {
+    const h = document.createElement('div')
+    h.className = 'db-card-title'
+    h.textContent = title
+    const bar = document.createElement('div')
+    bar.className = 'db-card-bar'
+    top.appendChild(h)
+    top.appendChild(bar)
+  }
+  const body = document.createElement('div')
+  body.className = 'db-card-body'
+  for (const b of blocks) body.appendChild(b.cloneNode(true))
+  top.appendChild(body)
+  card.appendChild(top)
+
+  if (watermark || totalPages > 1) {
+    const foot = document.createElement('div')
+    foot.className = 'db-card-foot'
+    const left = document.createElement('span')
+    left.textContent = watermark ? '由 dadealbit.xyz 排版生成' : ''
+    const right = document.createElement('span')
+    right.textContent = totalPages > 1 ? `${pageNo} / ${totalPages}` : ''
+    foot.appendChild(left)
+    foot.appendChild(right)
+    card.appendChild(foot)
+  }
+
+  outer.appendChild(card)
+  return outer
+}
+
+/** 渲染高清长图或 3:4 自动分页知识卡片 PNG */
+export async function renderDocumentCardImages(
+  editor: Editor,
+  title: string,
+  options: CardExportOptions,
+): Promise<RenderedCardPage[]> {
+  const theme = themeById(options.theme)
+  const blocks = await prepareBodyBlocks(editor, theme)
+  if (!blocks.length) throw new Error('正文为空，请先输入内容后再导出图片。')
+
+  const cleanTitle = title.trim() || '未命名笔记'
+  const css = cardStyleCss(theme)
+
+  // 使用离屏测量容器拿到精确排版高度（不切裂任何段落/公式/图片）
+  const stage = document.createElement('div')
+  stage.style.cssText = 'position:fixed;left:-99999px;top:0;pointer-events:none;visibility:hidden;z-index:-1;'
+  const styleEl = document.createElement('style')
+  styleEl.textContent = css
+  stage.appendChild(styleEl)
+  document.body.appendChild(stage)
+
+  try {
+    if (options.mode === 'long') {
+      const width = 640
+      const pageEl = buildPageContainer(theme, width, null, cleanTitle, blocks, 1, 1, options.watermark)
+      stage.appendChild(pageEl)
+      const measuredHeight = Math.max(320, Math.ceil(pageEl.getBoundingClientRect().height))
+      const xhtml = serializeToXhtml(pageEl)
+      const { blob, dataUrl } = await renderMarkupToPng(xhtml, css, width, measuredHeight, options.scale)
+      return [{ index: 1, width: width * options.scale, height: measuredHeight * options.scale, blob, dataUrl }]
+    }
+
+    // 3:4 知识卡片模式（540 × 720 逻辑像素 -> 2× 为 1080 × 1440，3× 为 1620 × 2160）
+    const cardW = 540
+    const cardH = 720
+    const innerContentW = cardW - 44 - 60 // outer padding 22*2 + card padding 30*2
+    const headerBudget = 92
+    const footerBudget = options.watermark ? 48 : 36
+    const maxBodyHFirst = cardH - 44 - 50 - headerBudget - footerBudget
+    const maxBodyHNext = cardH - 44 - 50 - footerBudget
+
+    const probe = document.createElement('div')
+    probe.className = 'db-card-root db-card-body'
+    probe.style.cssText = `width:${innerContentW}px;`
+    stage.appendChild(probe)
+
+    const groups: HTMLElement[][] = []
+    let current: HTMLElement[] = []
+    let currentH = 0
+
+    for (const block of blocks) {
+      probe.innerHTML = ''
+      probe.appendChild(block.cloneNode(true))
+      const bh = Math.ceil(probe.getBoundingClientRect().height) + 12
+      const limit = groups.length === 0 ? maxBodyHFirst : maxBodyHNext
+      if (current.length > 0 && currentH + bh > limit) {
+        groups.push(current)
+        current = [block]
+        currentH = bh
+      } else {
+        current.push(block)
+        currentH += bh
+      }
+    }
+    if (current.length) groups.push(current)
+
+    const pages: RenderedCardPage[] = []
+    for (let i = 0; i < groups.length; i++) {
+      const pageEl = buildPageContainer(
+        theme,
+        cardW,
+        cardH,
+        i === 0 ? cleanTitle : null,
+        groups[i],
+        i + 1,
+        groups.length,
+        options.watermark,
+      )
+      stage.appendChild(pageEl)
+      const actualH = Math.max(cardH, Math.ceil(pageEl.getBoundingClientRect().height))
+      const xhtml = serializeToXhtml(pageEl)
+      pageEl.remove()
+      const { blob, dataUrl } = await renderMarkupToPng(xhtml, css, cardW, actualH, options.scale)
+      pages.push({
+        index: i + 1,
+        width: cardW * options.scale,
+        height: actualH * options.scale,
+        blob,
+        dataUrl,
+      })
+    }
+    return pages
+  } finally {
+    stage.remove()
+    void escapeXmlText
+  }
+}
+
+function safeFileStem(title: string): string {
+  const clean = title.trim().replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60)
+  return clean || 'Dadealbit-笔记'
+}
+
+export function downloadBlobFile(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
+export async function downloadCardPages(pages: RenderedCardPage[], title: string, mode: CardLayoutMode): Promise<void> {
+  const stem = safeFileStem(title)
+  if (pages.length === 1) {
+    downloadBlobFile(pages[0].blob, `${stem}${mode === 'long' ? '-长图' : '-卡片'}.png`)
+    return
+  }
+  const files: Record<string, Uint8Array> = {}
+  for (const page of pages) {
+    const buf = await page.blob.arrayBuffer()
+    files[`${stem}-卡片-${String(page.index).padStart(2, '0')}.png`] = new Uint8Array(buf)
+  }
+  const zipped = zipSync(files, { level: 0 })
+  const zipBytes = new Uint8Array(zipped.byteLength)
+  zipBytes.set(zipped)
+  downloadBlobFile(new Blob([zipBytes], { type: 'application/zip' }), `${stem}-知识卡片(${pages.length}张).zip`)
+}

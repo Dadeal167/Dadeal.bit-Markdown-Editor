@@ -120,7 +120,10 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
             <span>{group ? groupLabels[group] : onlineSimple ? '导出' : '保存与导出'}</span>
           </div>
           {onlineSimple ? <>
-            {action('zhihu-draft', '发到知乎草稿箱', '已装专用拓展时直接一键写入')}
+            {action('zhihu-draft', '发到知乎草稿箱', '已装专用拓展时自动写入 / 覆盖更新原草稿')}
+            {action('wechat', '微信公众号排版复制', '公式自动转纯矢量 SVG，复制后直接粘贴')}
+            {action('card-image', '高清长图 / 知识卡片', '2×/3× PNG 长图与 3:4 自动分页卡片')}
+            {action('cloud-share', '生成公开分享链接', '生成只读链接发给他人免登录阅读')}
             {action('plain', 'Markdown（.md）')}
             {fullEditor && action('docx', 'Word（.docx）')}
             {action('pdf', 'PDF')}
@@ -145,6 +148,8 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
                 保留答题和函数图交互
               </label>}
               {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
+              {action('card-image', '高清长图 / 知识卡片（PNG）', '生成 2×/3× 高清长图或 3:4 自动分页知识卡片')}
+              {action('wechat', '微信公众号排版复制', '公式自动转纯矢量 SVG，直接粘贴进公众号后台')}
             </>}
             {group === 'zhihu' && <>
               {action('zhihu-draft', '存到知乎草稿箱', '通过浏览器扩展一键导入（无需本机助手），也兼容 Windows 助手。')}

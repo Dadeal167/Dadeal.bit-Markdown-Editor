@@ -78,6 +78,8 @@ import { sessionMs, sessionStartedAt, totalUsageMs } from './usageTime'
 import type { EditorApi, OutlineItem } from './types'
 import * as actions from './editorActions'
 import SaveMenu from './publication/SaveMenu'
+import ExportCardModal from './publication/ExportCardModal'
+import { copyForWechatOfficialAccount } from './publication/wechatExport'
 import type { PublicationFormat, SaveFormat } from './publication/saveOptions'
 import { loadLocalMarkdownFiles, storeLocalMarkdownFile } from './docStore'
 import {
@@ -99,7 +101,7 @@ import { mergeDocumentBackup, parseDocumentBackup, serializeDocumentBackup } fro
 import ShortcutModal from './ShortcutModal'
 import TypographyMenu from './TypographyMenu'
 import ZhihuModal from './ZhihuModal'
-import { copyZhihuRichContent, toZhihuPasteHtml } from './zhihuExtensionDraft'
+import { copyZhihuRichContent, subscribeExtensionHandoff, toZhihuPasteHtml } from './zhihuExtensionDraft'
 import { applyTypography, loadTypography, saveTypography, type Typography } from './typography'
 import {
   applyPageBackground,
@@ -258,6 +260,8 @@ export default function DadealbitEditor() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [docsOpen, setDocsOpen] = useState(false)
   const [zhihuOpen, setZhihuOpen] = useState(false)
+  const [cardExportOpen, setCardExportOpen] = useState(false)
+  const [cloudFocusShare, setCloudFocusShare] = useState(false)
   const [zhihuResume, setZhihuResume] = useState<ZhihuExportTarget>()
   const [cloudAutoSave, setCloudAutoSaveState] = useState(() => loadCloudAutoSavePref())
   const setCloudAutoSave = useCallback((enabled: boolean) => {
@@ -1717,6 +1721,35 @@ export default function DadealbitEditor() {
     })
   }, [flash, loadMarkdownFile, openLocalMarkdown])
 
+  /** 接收浏览器扩展弹窗「在 Dadealbit 编辑器中编辑」一键送入的知乎文章，以及只读分享页「复制到我的编辑器」副本 */
+  useEffect(() => {
+    const unsubscribe = subscribeExtensionHandoff((article) => {
+      const opened = loadMarkdownFile(article.title + '.md', article.markdown)
+      if (!opened) {
+        flash('收到知乎文章，但浏览器存储空间不足，无法新建草稿。')
+        return
+      }
+      flash(article.linkedImages
+        ? `已从知乎导入「${article.title}」（${article.linkedImages} 张图片保留原网址）。`
+        : `已从知乎导入「${article.title}」。`)
+    })
+    try {
+      const rawClone = sessionStorage.getItem('dadealbit-share-clone-v1')
+      if (rawClone) {
+        sessionStorage.removeItem('dadealbit-share-clone-v1')
+        const parsed = JSON.parse(rawClone) as { title?: string; markdown?: string }
+        if (typeof parsed?.markdown === 'string' && parsed.markdown.trim()) {
+          const cloneTitle = (parsed.title?.trim() || '分享讲义副本')
+          const opened = loadMarkdownFile(cloneTitle + '.md', parsed.markdown)
+          if (opened) flash(`已将分享讲义「${cloneTitle}」复制到你的编辑器草稿。`)
+        }
+      }
+    } catch {
+      /* ignore malformed clone payload */
+    }
+    return unsubscribe
+  }, [flash, loadMarkdownFile])
+
   /** 纯 .md 存档（备份 / 用别的软件读）。
    *  注意：图片是内嵌的，**拿去知乎导入会丢图** —— 它在「保存」菜单的最后一项，
    *  标签和说明里都写着"别拿去知乎导入"；每次存完再提醒一句，免得又选错。 */
@@ -2031,7 +2064,28 @@ export default function DadealbitEditor() {
       setZhihuOpen(true)
       return
     }
+    if (format === 'card-image') {
+      setCardExportOpen(true)
+      return
+    }
+    if (format === 'cloud-share') {
+      if (!cloudConfig) {
+        flash('公开分享链接仅在在线版（dadealbit.xyz/editor/）可用。')
+        return
+      }
+      setCloudFocusShare(true)
+      setCloudOpen(true)
+      return
+    }
     const instance = editorRef.current
+    if (format === 'wechat') {
+      if (!instance || instance.isDestroyed) return
+      flash('正在生成微信公众号矢量公式排版…')
+      void copyForWechatOfficialAccount(instance, titleRef.current)
+        .then((res) => flash(res.text, res.ok ? 'export' : undefined))
+        .catch((err) => flash('微信公众号排版复制失败：' + (err instanceof Error ? err.message : String(err)).slice(0, 100)))
+      return
+    }
     if (format === 'zhihu-copy') {
       if (!instance || instance.isDestroyed) return
       void (async () => {
@@ -2748,7 +2802,7 @@ export default function DadealbitEditor() {
       )}
 
       {cloudConfig && cloudOpen && <CloudSyncModal
-        onClose={() => { setCloudOpen(false); setRetryCloudId(undefined) }}
+        onClose={() => { setCloudOpen(false); setCloudFocusShare(false); setRetryCloudId(undefined) }}
         getCurrentDoc={snapshotCurrentDocument}
         prepareDocument={prepareCloudDocument}
         prepareShare={prepareShare}
@@ -2756,9 +2810,16 @@ export default function DadealbitEditor() {
         onOpenDoc={openCloudDocument}
         onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
         retryDocumentId={retryCloudId}
+        focusShare={cloudFocusShare}
         autoSaveEnabled={cloudAutoSave}
         onAutoSaveChange={setCloudAutoSave}
       />}
+      <ExportCardModal
+        open={cardExportOpen}
+        editor={editor}
+        title={title}
+        onClose={() => setCardExportOpen(false)}
+      />
       {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
         onApply={applyPlot} onClose={closePlot} />}
       {artworkTarget && <ArtworkDialog project={artworkTarget.project} onApply={applyArtwork} onClose={closeArtwork} />}
@@ -2815,6 +2876,7 @@ export default function DadealbitEditor() {
       <ZhihuModal
         open={zhihuOpen}
         editor={editor}
+        docId={currentId}
         title={title}
         resumeExport={zhihuResume}
         onResumeHandled={() => setZhihuResume(undefined)}

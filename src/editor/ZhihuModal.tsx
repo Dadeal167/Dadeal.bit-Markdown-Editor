@@ -13,10 +13,15 @@ import {
   ZHIHU_EXT_EDGE_STORE_URL,
   ZHIHU_EXT_REPO_URL,
   ZHIHU_EXT_VERSION,
+  clearZhihuDraftLink,
   copyZhihuRichContent,
+  getSavedZhihuDraft,
   probeZhihuDraftExtension,
   pushZhihuDraftViaExtension,
+  saveZhihuDraftLink,
+  supportsZhihuDraftUpdate,
   toZhihuPasteHtml,
+  type SavedZhihuDraft,
 } from './zhihuExtensionDraft'
 
 type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
@@ -27,6 +32,7 @@ const DEFAULT_BED_REPO = ''
 interface Props {
   open: boolean
   editor: Editor | null
+  docId?: string
   title: string
   onClose(): void
   resumeExport?: ZhihuExportTarget
@@ -144,10 +150,11 @@ function looksEmpty(html: string): boolean {
 }
 
 /** 「存到知乎草稿箱」：通过本机助手（scripts/zhihu-assistant.mjs）驱动你已登录的知乎写作页 */
-export default function ZhihuModal({ open, editor, title, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
+export default function ZhihuModal({ open, editor, docId, title, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
   const onlineSimple = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
   /** 导出 .md 的反馈（和助手上传的 result 分开，互不干扰） */
   const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [savedDraft, setSavedDraft] = useState<SavedZhihuDraft | null>(() => getSavedZhihuDraft(docId))
   const [addr, setAddr] = useState(() => loadAssistantConfig().address)
   const [token, setToken] = useState(() => loadAssistantConfig().token)
   const [busy, setBusy] = useState(false)
@@ -161,7 +168,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const extProbeSeq = useRef(0)
   const autoStartedRef = useRef(false)
-  const pushViaExtensionRef = useRef<() => Promise<void>>(() => Promise.resolve())
+  const pushViaExtensionRef = useRef<(version?: string) => Promise<void>>(() => Promise.resolve())
   const [assistantUp, setAssistantUp] = useState<boolean | null>(null)
   const [assistantOperation, setAssistantOperation] = useState<'start' | 'stop'>()
   const managedConnection = useRef<{ address: string; token: string } | null>(null)
@@ -215,7 +222,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       setExtState({ checked: true, available: res.available, version: res.version })
       if (allowAutoStart && onlineSimple && res.available && !autoStartedRef.current) {
         autoStartedRef.current = true
-        void pushViaExtensionRef.current()
+        void pushViaExtensionRef.current(res.version)
       }
     })
   }, [onlineSimple])
@@ -227,11 +234,15 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       autoStartedRef.current = false
       setAdvancedOpen(false)
       setDraftPreview(null)
+      setResult(null)
+      setExportMsg(null)
+      setPhase('')
       return
     }
     setResult(null)
     setExportMsg(null)
     setPhase('')
+    setSavedDraft(getSavedZhihuDraft(docId))
     recheckImages()
     reprobeExtension(onlineSimple && !resumeExport)
     // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 DadealbitEditor 里的
@@ -364,8 +375,8 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     }
   }
 
-  /** 通过浏览器扩展一键直达知乎草稿箱（网页端与单文件版均可直接使用，无需 42MB 本机助手） */
-  const pushViaExtension = async (preview?: DraftPreview) => {
+  /** 通过浏览器扩展一键直达知乎草稿箱（支持覆盖更新原草稿或新建草稿） */
+  const pushViaExtension = async (preview?: DraftPreview, options?: { forceNew?: boolean; extVersion?: string }) => {
     if (!editor || busy) return
     setBusy(true)
     setResult(null)
@@ -374,6 +385,9 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     const controller = new AbortController()
     abortRef.current = controller
     const name = preview?.title ?? (title.trim() || '未命名文档')
+    const currentLink = options?.forceNew ? null : getSavedZhihuDraft(docId)
+    const activeExtVer = options?.extVersion ?? extState.version
+    const targetDraftUrl = currentLink && supportsZhihuDraftUpdate(activeExtVer) ? currentLink.url : undefined
     try {
       const projectedHtml = preview?.html ?? (await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')).html
       const { html: rawHtml, videos } = prepareZhihuHtml(projectedHtml)
@@ -388,9 +402,20 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
         return
       }
       const { html } = toZhihuPasteHtml(rawHtml)
-      setPhase('正在通过浏览器扩展打开知乎并写入草稿…')
-      const res = await pushZhihuDraftViaExtension({ title: name, html }, controller.signal, setPhase)
+      setPhase(targetDraftUrl ? '正在通过扩展打开原知乎草稿并覆盖更新…' : '正在通过浏览器扩展打开知乎并写入草稿…')
+      const res = await pushZhihuDraftViaExtension(
+        { title: name, html, ...(targetDraftUrl ? { draftUrl: targetDraftUrl } : {}) },
+        controller.signal,
+        setPhase,
+      )
+      if ((res.ok || res.saved) && res.draftUrl) {
+        const stored = saveZhihuDraftLink(docId, res.draftUrl, name)
+        if (stored) setSavedDraft(stored)
+      }
       const extra: string[] = [...(preview?.warnings ?? [])]
+      if (currentLink && !targetDraftUrl && !options?.forceNew) {
+        extra.push(`当前扩展版本（v${activeExtVer || '旧版'}）暂不支持覆盖原草稿，已新建草稿；更新扩展至 v${ZHIHU_EXT_VERSION} 后可自动覆盖更新原草稿。`)
+      }
       if (videos > 0) extra.push(`${videos} 个视频以链接形式保存。`)
       setResult({
         ...res,
@@ -409,7 +434,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       setPhase('')
     }
   }
-  pushViaExtensionRef.current = () => pushViaExtension()
+  pushViaExtensionRef.current = (extVersion?: string) => pushViaExtension(undefined, { extVersion })
 
   /** 导出「给知乎导入用的 .md」
    *  实现放在 saveFormats.ts —— 工具栏「保存」菜单、右下角按钮、这个面板用的是同一份逻辑，
@@ -970,6 +995,33 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                       ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}`
                       : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}）· 安装后可一键写入知乎草稿箱`}
                 </div>
+                {extState.available && savedDraft && (
+                  <div className="zh-zhihu__ext-actions">
+                    <span>已关联知乎原草稿</span>
+                    <a className="zh-zhihu__ext-link" href={savedDraft.url} target="_blank" rel="noopener noreferrer">
+                      打开原草稿
+                    </a>
+                    <button
+                      type="button"
+                      className="zh-zhihu__ext-btn"
+                      disabled={busy}
+                      onClick={() => void pushViaExtension(undefined, { forceNew: true })}
+                    >
+                      另存为新草稿
+                    </button>
+                    <button
+                      type="button"
+                      className="zh-zhihu__ext-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        clearZhihuDraftLink(docId)
+                        setSavedDraft(null)
+                      }}
+                    >
+                      解除关联
+                    </button>
+                  </div>
+                )}
                 {extState.checked && !extState.available && (
                   <>
                     <div className="zh-zhihu__ext-actions">
@@ -1097,7 +1149,34 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                         ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
                         : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
                   </div>
-                  {extState.checked && !extState.available && (
+                  {extState.available && savedDraft && (
+                  <div className="zh-zhihu__ext-actions">
+                    <span>已关联知乎原草稿</span>
+                    <a className="zh-zhihu__ext-link" href={savedDraft.url} target="_blank" rel="noopener noreferrer">
+                      打开原草稿
+                    </a>
+                    <button
+                      type="button"
+                      className="zh-zhihu__ext-btn"
+                      disabled={busy}
+                      onClick={() => void pushViaExtension(undefined, { forceNew: true })}
+                    >
+                      另存为新草稿
+                    </button>
+                    <button
+                      type="button"
+                      className="zh-zhihu__ext-btn"
+                      disabled={busy}
+                      onClick={() => {
+                        clearZhihuDraftLink(docId)
+                        setSavedDraft(null)
+                      }}
+                    >
+                      解除关联
+                    </button>
+                  </div>
+                )}
+                {extState.checked && !extState.available && (
                     <>
                       <div className="zh-zhihu__ext-actions">
                         <a
@@ -1201,7 +1280,13 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
                 disabled={busy}
                 onClick={() => void pushViaExtension()}
               >
-                {busy ? '正在写入草稿…' : result?.ok || result?.saved ? '再次存到知乎草稿箱' : '一键存到知乎草稿箱'}
+                {busy
+                  ? '正在写入草稿…'
+                  : savedDraft && supportsZhihuDraftUpdate(extState.version)
+                    ? '覆盖更新原草稿'
+                    : result?.ok || result?.saved
+                      ? '再次存到知乎草稿箱'
+                      : '一键存到知乎草稿箱'}
               </button>
             ) : advancedOpen && assistantUp ? (
               <button

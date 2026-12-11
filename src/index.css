@@ -4270,3 +4270,162 @@ a.zh-btn-solid {
 [data-theme='dark'] .zh-prose .zh-search-hit--current {
   background: #b7791f;
 }
+
+/* ============ 高清长图 / 3:4 知识卡片导出弹窗 ============ */
+.zh-modal--card-export {
+  width: 680px;
+  max-width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.zh-modal--card-export .zh-modal__body {
+  overflow-y: auto;
+}
+
+.zh-card-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--zh-line);
+  border-radius: 8px;
+  background: var(--zh-hover);
+  margin-bottom: 12px;
+}
+
+.zh-card-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.zh-card-label {
+  font-size: 12px;
+  color: var(--zh-secondary);
+  min-width: 40px;
+}
+
+.zh-card-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12.5px;
+  color: var(--zh-text);
+  cursor: pointer;
+}
+
+.zh-card-preview-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.zh-card-preview-item {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--zh-line);
+  border-radius: 10px;
+  background: var(--zh-hover);
+}
+
+.zh-card-preview-item img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.zh-card-preview-item figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--zh-secondary);
+}
+
+/* ============ 截图识别公式（OCR → LaTeX）弹窗 ============ */
+.zh-modal--ocr {
+  width: 560px;
+  max-width: 94vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.zh-modal--ocr .zh-modal__body {
+  overflow-y: auto;
+}
+
+.zh-ocr-drop {
+  border: 1.5px dashed var(--zh-line);
+  border-radius: 10px;
+  padding: 16px;
+  min-height: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--zh-hover);
+  cursor: pointer;
+  transition: border-color .15s ease;
+}
+
+.zh-ocr-drop:hover {
+  border-color: var(--zh-blue);
+}
+
+.zh-ocr-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--zh-secondary);
+}
+
+.zh-ocr-placeholder strong {
+  color: var(--zh-text);
+  font-size: 14px;
+}
+
+.zh-ocr-thumb {
+  max-width: 100%;
+  max-height: 180px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+.zh-ocr-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  background: var(--zh-bg, #fff);
+  color: var(--zh-text);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.zh-ocr-latex {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.zh-ocr-preview {
+  padding: 12px;
+  border: 1px solid var(--zh-line);
+  border-radius: 8px;
+  background: var(--zh-hover);
+  text-align: center;
+  overflow-x: auto;
+}

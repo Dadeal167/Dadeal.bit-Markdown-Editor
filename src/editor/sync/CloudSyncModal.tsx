@@ -21,6 +21,7 @@ interface Props {
   onOpenDoc(doc: Omit<Doc, 'id'>): void
   onSaveStatus(id: string, status: 'saving' | 'failed' | 'saved'): void
   retryDocumentId?: string
+  focusShare?: boolean
   autoSaveEnabled: boolean
   onAutoSaveChange(enabled: boolean): void
 }
@@ -51,7 +52,7 @@ export default function CloudSyncModal(props: Props) {
 }
 
 function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onLinked, onOpenDoc,
-  onSaveStatus, retryDocumentId, autoSaveEnabled, onAutoSaveChange, config }: Props & {
+  onSaveStatus, retryDocumentId, focusShare, autoSaveEnabled, onAutoSaveChange, config }: Props & {
   config: NonNullable<typeof cloudConfig>
 }) {
   const [client] = useState<SupabaseClient>(() => getCloudSyncClient(config))
@@ -68,6 +69,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   const [shareError, setShareError] = useState('')
   const [copiedLink, setCopiedLink] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const shareSectionRef = useRef<HTMLElement>(null)
   const userRef = useRef<string | undefined>(undefined)
   const attemptedRetry = useRef(false)
   const userId = session?.user.id
@@ -206,6 +208,12 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     try { if (getCurrentDoc().id === retryDocumentId) save() } catch { /* 用户可在面板上再试 */ }
   }, [busy, getCurrentDoc, mode, retryDocumentId, userId])
 
+  useEffect(() => {
+    if (focusShare && session && shareSectionRef.current) {
+      shareSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+  }, [focusShare, session])
+
   const publish = () => {
     if (!userId || !window.confirm('创建或更新公开的只读快照？任何获得链接的人都能阅读。标记为提示、答案或解析的版本区块仅保留在你的草稿中。')) return
     void runCloudTask(async () => {
@@ -214,9 +222,11 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
       const share = await publishShare(client, documentId, title, html)
       if (userRef.current !== userId) return
       setShares((previous) => [share, ...(previous ?? []).filter(row => row.document_id !== documentId)])
-      setCopiedLink(shareUrl(share.token))
+      const link = shareUrl(share.token)
+      setCopiedLink(link)
       setShareError('')
-      setFeedback('只读快照已发布。')
+      const copied = await navigator.clipboard?.writeText(link).then(() => true).catch(() => false)
+      setFeedback(copied ? '只读分享链接已生成并自动复制到剪贴板。' : '只读快照已发布，可复制下方链接发给他人。')
     })
   }
 
@@ -270,6 +280,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     <div className="zh-modal__body zh-cloud-body" aria-busy={busy}>
       {session === undefined ? <p role="status">正在读取登录状态…</p> :
         !session || mode === 'recovery' ? <form className="zh-cloud-form" onSubmit={auth}>
+          {focusShare && mode !== 'recovery' && <p className="zh-cloud-note">登录云端账号后，即可为当前文档一键生成公开只读分享链接（对方无需登录即可阅读并复制到自己的编辑器）。</p>}
           {mode !== 'recovery' && <label>邮箱
             <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </label>}
@@ -322,10 +333,12 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               </div>
             </li>)}
           </ul> : <p className="zh-cloud-note">{items ? '云端还没有保存的文档。' : error ? '云端列表暂不可用。' : '正在读取云端列表…'}</p>}
-          <section className="zh-cloud-sharing" aria-label="只读分享">
-            <h3>只读分享</h3>
+          <section ref={shareSectionRef} className={`zh-cloud-sharing${focusShare ? ' zh-cloud-sharing--focus' : ''}`} aria-label="公开只读分享">
+            <h3>公开只读分享链接</h3>
+            <p className="zh-cloud-note">生成公开只读链接发给他人，对方免登录即可查看完整公式与排版，也可一键复制到自己的编辑器继续修改。</p>
             <div className="zh-cloud-actions">
-              <button type="button" className="zh-btn-plain" disabled={busy || (!shares && !shareError)} onClick={publish}>分享当前讲义</button>
+              <button type="button" className={focusShare ? 'zh-btn-solid' : 'zh-btn-plain'} disabled={busy || (!shares && !shareError)} onClick={publish}>生成 / 更新当前文档分享链接</button>
+              {copiedLink && <a className="zh-btn-plain" href={copiedLink} target="_blank" rel="noopener noreferrer">新窗口预览</a>}
             </div>
             {shareError && <p className="zh-cloud-note">{shareError}</p>}
             {copiedLink && <label className="zh-cloud-link">分享链接
@@ -335,6 +348,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               {shares?.map((share) => <li key={share.token}>
                 <strong>{share.title || '未命名讲义'}</strong>
                 <div className="zh-cloud-actions">
+                  <a className="zh-btn-plain" href={shareUrl(share.token)} target="_blank" rel="noopener noreferrer">打开</a>
                   <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => copyShare(share.token)}>复制链接</button>
                   <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>
                 </div>
