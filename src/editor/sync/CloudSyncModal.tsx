@@ -21,6 +21,8 @@ interface Props {
   onOpenDoc(doc: Omit<Doc, 'id'>): void
   onSaveStatus(id: string, status: 'saving' | 'failed' | 'saved'): void
   retryDocumentId?: string
+  autoSaveEnabled: boolean
+  onAutoSaveChange(enabled: boolean): void
 }
 
 interface Conflict { local: Doc; remote?: Omit<Doc, 'id'> }
@@ -49,7 +51,7 @@ export default function CloudSyncModal(props: Props) {
 }
 
 function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onLinked, onOpenDoc,
-  onSaveStatus, retryDocumentId, config }: Props & {
+  onSaveStatus, retryDocumentId, autoSaveEnabled, onAutoSaveChange, config }: Props & {
   config: NonNullable<typeof cloudConfig>
 }) {
   const [client] = useState<SupabaseClient>(() => getCloudSyncClient(config))
@@ -294,6 +296,14 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             })}>退出登录</button>
           </div>
           <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、动图和排版设置会一并同步。</p>
+          <label className="zh-cloud-autosave">
+            <input
+              type="checkbox"
+              checked={autoSaveEnabled}
+              onChange={(event) => onAutoSaveChange(event.target.checked)}
+            />
+            <span>编辑已关联云端文档时，停笔 4 秒自动同步到云端（遇到冲突不自动覆盖）</span>
+          </label>
           <div className="zh-cloud-actions">
             <button className="zh-btn-solid" type="button" disabled={busy} onClick={() => save()}>保存当前稿到云端</button>
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(() => refresh(session.user.id))}>刷新列表</button>

@@ -8,6 +8,11 @@ import { buildExportBody, renderMathml } from './editorActions'
 import { exportDiagrams } from './mermaidDiagrams'
 import ExportPreflightModal from './publication/ExportPreflightModal'
 import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
+import {
+  copyZhihuRichContent,
+  probeZhihuDraftExtension,
+  pushZhihuDraftViaExtension,
+} from './zhihuExtensionDraft'
 
 type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
 
@@ -142,6 +147,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
   const [busy, setBusy] = useState(false)
   const [phase, setPhase] = useState('')
   const [result, setResult] = useState<Result | null>(null)
+  const [extState, setExtState] = useState<{ checked: boolean; available: boolean; version?: string }>({
+    checked: false,
+    available: false,
+  })
   const [assistantUp, setAssistantUp] = useState<boolean | null>(null)
   const [assistantOperation, setAssistantOperation] = useState<'start' | 'stop'>()
   const managedConnection = useRef<{ address: string; token: string } | null>(null)
@@ -196,6 +205,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setResult(null)
     setPhase('')
     recheckImages()
+    setExtState({ checked: false, available: false })
+    void probeZhihuDraftExtension().then((res) => {
+      setExtState({ checked: true, available: res.available, version: res.version })
+    })
     // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 DadealbitEditor 里的
     // 「#zhihu-token=…」处理），而面板是在编辑器第一次渲染时就挂载的，不重读会拿着旧值。
     const connection = managedConnection.current ?? loadAssistantConfig()
@@ -281,6 +294,87 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       if (seq === probeSeq.current) setLoginMsg('浏览器无法打开助手。请先运行「安装知乎助手.bat」。')
     } finally {
       setAssistantOperation(undefined)
+    }
+  }
+
+  /** 一键复制知乎兼容富文本（含 <img eeimg> 公式）并打开知乎写作页（零安装方案） */
+  const copyRichAndOpen = async () => {
+    if (!editor || busy) return
+    setBusy(true)
+    setExportMsg(null)
+    try {
+      const projected = await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')
+      const { html, images, videos } = prepareZhihuHtml(projected.html)
+      if (looksEmpty(html)) {
+        setExportMsg({ ok: false, text: '正文为空，请先输入内容再复制。' })
+        return
+      }
+      const ok = await copyZhihuRichContent(html)
+      if (!ok) {
+        setExportMsg({ ok: false, text: '无法写入剪贴板，请允许浏览器剪贴板权限或改用「导出知乎用 Markdown」。' })
+        return
+      }
+      window.open(ZHIHU_WRITE_URL, '_blank', 'noopener,noreferrer')
+      const formulas = (html.match(/\beeimg\b/gi) ?? []).length
+      const hasTable = /<table\b/i.test(html)
+      const tips: string[] = []
+      if (formulas > 0) tips.push(`含 ${formulas} 个公式`)
+      if (images > 0) tips.push(`有 ${images} 张图片建议用扩展一键导入以免知乎拒收内嵌图`)
+      if (hasTable) tips.push('有表格建议用扩展一键导入以保留表格结构')
+      if (videos > 0) tips.push(`${videos} 个视频以链接形式保留`)
+      setExportMsg({
+        ok: true,
+        text: `已复制知乎格式正文${tips.length ? `（${tips.join('；')}）` : ''}并打开知乎写作页，切过去直接按 Ctrl+V 即可；标题可点「复制标题」。`,
+      })
+    } catch (e) {
+      setExportMsg({ ok: false, text: '复制失败：' + String(e).slice(0, 120) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** 通过浏览器扩展一键直达知乎草稿箱（网页端与单文件版均可直接使用，无需 42MB 本机助手） */
+  const pushViaExtension = async (preview?: DraftPreview) => {
+    if (!editor || busy) return
+    setBusy(true)
+    setResult(null)
+    setDraftPreview(null)
+    setPhase('正在准备正文与图表…')
+    const controller = new AbortController()
+    abortRef.current = controller
+    const name = preview?.title ?? (title.trim() || '未命名文档')
+    try {
+      const projectedHtml = preview?.html ?? (await exportDiagrams(buildExportBody(editor, 'zhihu'), 'docx')).html
+      const { html, images, videos } = prepareZhihuHtml(projectedHtml)
+      const stats = zhihuImageStats(html)
+      setImgCheck(stats)
+      if (stats.local > 0) {
+        setResult({ ok: false, error: localImageBlockText(stats) })
+        return
+      }
+      if (looksEmpty(html)) {
+        setResult({ ok: false, error: '正文为空。请添加内容后再保存至知乎草稿箱。' })
+        return
+      }
+      setPhase('正在通过浏览器扩展打开知乎并写入草稿…')
+      const res = await pushZhihuDraftViaExtension({ title: name, html }, controller.signal, setPhase)
+      const extra: string[] = [...(preview?.warnings ?? [])]
+      if (videos > 0) extra.push(`${videos} 个视频以链接形式保存。`)
+      setResult({
+        ...res,
+        title: name,
+        imagesExpected: images,
+        warnings: [...(res.warnings ?? []), ...extra],
+      })
+    } catch (e) {
+      setResult({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e).slice(0, 160),
+      })
+    } finally {
+      abortRef.current = null
+      setBusy(false)
+      setPhase('')
     }
   }
 
@@ -457,6 +551,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
   const startZhihuExport = (target: ZhihuExportTarget) => {
     onExportReady(target)
     if (target === 'zhihu') void exportZhihuMd()
+    else if (extState.available && assistantUp !== true) void pushViaExtension()
     else void showDraftPreview()
   }
 
@@ -527,40 +622,50 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
         </div>
 
         <div className="zh-modal__body">
-          {/* 推荐路线：导出 .md，用知乎自带的「导入 Markdown」 */}
+          {/* 网页端快捷路线：浏览器扩展一键直达草稿箱 / 零安装一键复制并打开写作页 / 导出 .md */}
           <div className="zh-zhihu__export">
-            <div className="zh-zhihu__export-title">导出到知乎</div>
-            <ol className="zh-zhihu__export-steps">
-              <li>选择「导出知乎用 Markdown」，下载文件。</li>
-              <li>打开知乎写作页，选择「导入」，打开已下载的文件。</li>
-              <li>选择「复制标题」，将标题粘贴到知乎的标题栏。</li>
-            </ol>
+            <div className="zh-zhihu__export-title">网页端一键导入知乎草稿箱</div>
+            <div
+              className="zh-zhihu__ext-state"
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                fontSize: 12,
+                marginBottom: 8,
+                background: extState.available ? 'rgba(34, 197, 94, 0.12)' : 'rgba(148, 163, 184, 0.14)',
+              }}
+            >
+              {!extState.checked
+                ? '正在检测知乎浏览器扩展…'
+                : extState.available
+                  ? `✅ 已连接知乎浏览器扩展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，一键直达草稿箱）`
+                  : '未检测到新版知乎浏览器扩展（v1.2.0+）· 可直接使用下方「一键复制并打开写作页」'}
+            </div>
             <div className="zh-zhihu__export-btns">
-              <button type="button" className="zh-pill zh-pill--primary" disabled={busy} onClick={() => requestZhihuExport('zhihu')}>
+              {extState.available && (
+                <button type="button" className="zh-pill zh-pill--primary" disabled={busy} onClick={() => void pushViaExtension()}>
+                  {busy ? '正在写入草稿…' : '一键存到知乎草稿箱（扩展）'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={extState.available ? 'zh-pill' : 'zh-pill zh-pill--primary'}
+                disabled={busy}
+                onClick={() => void copyRichAndOpen()}
+              >
+                一键复制并打开知乎写作页
+              </button>
+              <button type="button" className="zh-pill" disabled={busy} onClick={() => requestZhihuExport('zhihu')}>
                 导出知乎用 Markdown
               </button>
-              <a className="zh-pill zh-zhihu__write-link" href={ZHIHU_WRITE_URL} target="_blank" rel="noopener noreferrer">
-                打开知乎写作页
-              </a>
               <button type="button" className="zh-pill" onClick={copyTitle}>
                 复制标题
               </button>
             </div>
             <div className="zh-zhihu__tips">
-              <div>
-                Markdown 导出会转换公式，并将内嵌图片上传至已配置的图床。
-              </div>
-              <div>
-                直接保存草稿时，正文、公式和图片由知乎助手导入。图片由知乎托管。
-              </div>
-              <div>
-                未取得公开链接的图片会在导出文件中标记。请在知乎草稿中补充这些图片。
-              </div>
-              <div>· 标题、加粗、列表、引用、代码块、表格都照常带过去；标题要单独填，点「复制标题」</div>
-              <div>
-                · 给知乎看的那份里，公式在别的软件里是一个指向知乎的链接，别的软件抓不到就显示"加载图片失败"
-                —— 那是它们的限制，不影响知乎导入（知乎读的是标签里的 LaTeX 原文）
-              </div>
+              <div>· <b>扩展一键直达（推荐）</b>：启用 Dadealbit 知乎提取器扩展 v1.2.0+ 后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
+              <div>· <b>零安装快捷粘贴</b>：点「一键复制并打开知乎写作页」，切到新页面按 <b>Ctrl+V</b> 即可（纯文字与公式直接生效；含多张图片或表格建议用扩展一键导入）。</div>
+              <div>· <b>备用方案</b>：也可点「导出知乎用 Markdown」，再在知乎写作页点「导入」选择该文件。</div>
             </div>
             {exportMsg && (
               <div className={`zh-zhihu__result zh-zhihu__result--${exportMsg.ok ? 'ok' : 'bad'}`}>{exportMsg.text}</div>
@@ -872,11 +977,17 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
           <button
             type="button"
             className="zh-btn-solid"
-            disabled={busy || (__BUILD_MODE__ !== 'effect' && !token.trim())}
-            title={assistantUp === false ? '未连接知乎助手。请启动助手并检查地址和令牌。' : ''}
+            disabled={busy || (!extState.available && __BUILD_MODE__ !== 'effect' && !token.trim())}
+            title={
+              extState.available
+                ? '通过浏览器扩展一键写入知乎草稿箱'
+                : assistantUp === false
+                  ? '未连接知乎助手。可启用知乎浏览器扩展，或启动本机助手并检查地址与令牌。'
+                  : ''
+            }
             onClick={() => requestZhihuExport('zhihu-draft')}
           >
-            {busy ? '正在上传…' : '存到草稿箱'}
+            {busy ? '正在上传…' : extState.available && assistantUp !== true ? '一键存到草稿箱（扩展）' : '存到草稿箱'}
           </button>
         </div>
       </div>

@@ -21,6 +21,15 @@
   font: inherit;
 }
 .zh-cloud-note, .zh-cloud-list time { color: var(--zh-secondary); }
+.zh-cloud-autosave {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  font-size: .875rem;
+  color: var(--zh-text);
+  cursor: pointer;
+}
+.zh-cloud-autosave input { margin-top: .2rem; flex: none; accent-color: var(--zh-accent); }
 .zh-cloud-error { color: var(--zh-text); font-weight: 600; }
 .zh-cloud-actions, .zh-cloud-account {
   display: flex;

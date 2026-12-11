@@ -94,11 +94,12 @@ import CloudSyncModal from './sync/CloudSyncModal'
 import { cloudConfig } from './sync/cloudConfig'
 import { embedLocalImages } from './sync/portableImages'
 import type { CloudDocumentBinding } from './sync/cloudDocuments'
+import { loadCloudAutoSavePref, saveCloudAutoSavePref, useCloudAutoSave } from './sync/useCloudAutoSave'
 import { mergeDocumentBackup, parseDocumentBackup, serializeDocumentBackup } from './workspace/documentBackup'
 import ShortcutModal from './ShortcutModal'
 import TypographyMenu from './TypographyMenu'
 import ZhihuModal from './ZhihuModal'
-import CircleEntry, { circlePassSaved } from '../online/CircleEntry'
+import { copyZhihuRichContent } from './zhihuExtensionDraft'
 import { applyTypography, loadTypography, saveTypography, type Typography } from './typography'
 import {
   applyPageBackground,
@@ -258,7 +259,11 @@ export default function DadealbitEditor() {
   const [docsOpen, setDocsOpen] = useState(false)
   const [zhihuOpen, setZhihuOpen] = useState(false)
   const [zhihuResume, setZhihuResume] = useState<ZhihuExportTarget>()
-  const [zhihuUnlocked, setZhihuUnlocked] = useState(() => import.meta.env.MODE !== 'online' || circlePassSaved())
+  const [cloudAutoSave, setCloudAutoSaveState] = useState(() => loadCloudAutoSavePref())
+  const setCloudAutoSave = useCallback((enabled: boolean) => {
+    setCloudAutoSaveState(enabled)
+    saveCloudAutoSavePref(enabled)
+  }, [])
   const [typography, setTypography] = useState<Typography>(() => loadTypography())
   const [pageBackground, setPageBackground] = useState<PageBackground>(() => loadPageBackground())
   const [typographyOpen, setTypographyOpen] = useState(false)
@@ -1416,6 +1421,22 @@ export default function DadealbitEditor() {
       : !cloudBinding ? 'unlinked'
         : pendingDraftIds.has(currentId) || cloudBinding.localAt !== cloudDocument?.at
           ? 'pending' : 'synced'
+  useCloudAutoSave({
+    config: cloudConfig,
+    enabled: cloudAutoSave,
+    paused: cloudOpen,
+    currentDoc: cloudDocument,
+    cloudState,
+    draftPending: pendingDraftIds.has(currentId),
+    prepareDocument: prepareCloudDocument,
+    onLinked: linkCloudDocument,
+    onSaveStatus: useCallback((id: string, value: 'saving' | 'failed' | 'saved') => {
+      setCloudSaveStatus({ id, value })
+    }, []),
+    onConflict: useCallback(() => {
+      flash('云端版本有更新，已暂停自动同步。请打开「云端文档」解决冲突。')
+    }, [flash]),
+  })
   useEffect(() => {
     if (!workspaceRoot) return
     let active = true
@@ -2011,6 +2032,34 @@ export default function DadealbitEditor() {
       return
     }
     const instance = editorRef.current
+    if (format === 'zhihu-copy') {
+      if (!instance || instance.isDestroyed) return
+      void (async () => {
+        try {
+          const projected = await exportDiagrams(actions.buildExportBody(instance, 'zhihu'), 'docx')
+          const html = projected.html
+          const textOnly = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+          if (!textOnly && !/<img|data-video-src|data-latex/.test(html)) {
+            flash('正文为空，请先输入内容再复制。')
+            return
+          }
+          const copied = await copyZhihuRichContent(html)
+          if (!copied) {
+            flash('无法访问剪贴板，请改用「存到知乎草稿箱」或「导出知乎用 Markdown」。')
+            return
+          }
+          window.open('https://zhuanlan.zhihu.com/write', '_blank', 'noopener,noreferrer')
+          const formulas = (html.match(/\beeimg\b/gi) ?? []).length
+          const hasImg = /<img[^>]*src="data:/i.test(html)
+          const hasTable = /<table\b/i.test(html)
+          const note = hasImg || hasTable ? '（含图片/表格时用扩展「存到知乎草稿箱」效果更稳）' : ''
+          flash(`已复制知乎格式${formulas ? `（含 ${formulas} 个公式）` : ''}并打开写作页，切过去按 Ctrl+V 即可${note}。`)
+        } catch {
+          flash('复制知乎格式失败，请改用「存到知乎草稿箱」面板。')
+        }
+      })()
+      return
+    }
     if (LOCAL_FILE_EDITING && instance && !instance.isDestroyed && (format === 'editions' ||
       ((format === 'docx' || format === 'pdf' || format === 'zhihu') && hasEditionBlocks(instance.state.doc)))) {
       setEditionRequest({
@@ -2707,6 +2756,8 @@ export default function DadealbitEditor() {
         onOpenDoc={openCloudDocument}
         onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
         retryDocumentId={retryCloudId}
+        autoSaveEnabled={cloudAutoSave}
+        onAutoSaveChange={setCloudAutoSave}
       />}
       {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
         onApply={applyPlot} onClose={closePlot} />}
@@ -2761,11 +2812,8 @@ export default function DadealbitEditor() {
         totalMs={totalUsageMs(sessionStartedAt())}
       />
       <ShortcutModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      {zhihuOpen && !zhihuUnlocked && (
-        <CircleEntry onPass={() => setZhihuUnlocked(true)} onClose={() => setZhihuOpen(false)} />
-      )}
       <ZhihuModal
-        open={zhihuOpen && zhihuUnlocked}
+        open={zhihuOpen}
         editor={editor}
         title={title}
         resumeExport={zhihuResume}
