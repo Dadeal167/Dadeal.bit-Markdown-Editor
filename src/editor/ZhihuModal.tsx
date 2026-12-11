@@ -144,6 +144,7 @@ function looksEmpty(html: string): boolean {
 
 /** 「存到知乎草稿箱」：通过本机助手（scripts/zhihu-assistant.mjs）驱动你已登录的知乎写作页 */
 export default function ZhihuModal({ open, editor, title, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
+  const onlineSimple = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
   /** 导出 .md 的反馈（和助手上传的 result 分开，互不干扰） */
   const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [addr, setAddr] = useState(() => loadAssistantConfig().address)
@@ -156,7 +157,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     available: false,
   })
   const [extGuideOpen, setExtGuideOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const extProbeSeq = useRef(0)
+  const autoStartedRef = useRef(false)
+  const pushViaExtensionRef = useRef<() => Promise<void>>(() => Promise.resolve())
   const [assistantUp, setAssistantUp] = useState<boolean | null>(null)
   const [assistantOperation, setAssistantOperation] = useState<'start' | 'stop'>()
   const managedConnection = useRef<{ address: string; token: string } | null>(null)
@@ -202,37 +206,49 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     setImgCheck(editor ? zhihuImageStats(editor.getHTML()) : null)
   }, [editor])
 
-  const reprobeExtension = useCallback(() => {
+  const reprobeExtension = useCallback((allowAutoStart = false) => {
     const seq = ++extProbeSeq.current
     setExtState({ checked: false, available: false })
-    void probeZhihuDraftExtension().then((res) => {
-      if (seq === extProbeSeq.current) {
-        setExtState({ checked: true, available: res.available, version: res.version })
+    void probeZhihuDraftExtension(onlineSimple ? 350 : 400).then((res) => {
+      if (seq !== extProbeSeq.current) return
+      setExtState({ checked: true, available: res.available, version: res.version })
+      if (allowAutoStart && onlineSimple && res.available && !autoStartedRef.current) {
+        autoStartedRef.current = true
+        void pushViaExtensionRef.current()
       }
     })
-  }, [])
+  }, [onlineSimple])
 
   useEffect(() => {
     if (!open) {
       previewSequence.current++
+      extProbeSeq.current++
+      autoStartedRef.current = false
+      setAdvancedOpen(false)
       setDraftPreview(null)
       return
     }
     setResult(null)
+    setExportMsg(null)
     setPhase('')
     recheckImages()
-    reprobeExtension()
+    reprobeExtension(onlineSimple && !resumeExport)
     // 每次打开面板都重新读一遍配置：启动器可能刚把令牌写进 localStorage（见 DadealbitEditor 里的
     // 「#zhihu-token=…」处理），而面板是在编辑器第一次渲染时就挂载的，不重读会拿着旧值。
     const connection = managedConnection.current ?? loadAssistantConfig()
     setAddr(connection.address)
     setToken(connection.token)
-    probe(connection.address, connection.token)
+    if (onlineSimple) {
+      // 在线版默认隐藏本机助手，不在打开弹窗时探测 127.0.0.1:5174（避免无意义连接报错），仅在展开高级区时按需探测
+      setAssistantUp(null)
+    } else {
+      probe(connection.address, connection.token)
+    }
     // 依赖里**不要**放 addr / token：`save()` 只在失焦时才写 localStorage，
     // 一旦 addr 进了依赖，打字 → 重跑本效果 → 从 localStorage 读回旧值 → 把刚打的字改回去，
     // 地址栏会变成完全打不进字（audit:zhihu 逮到过这个）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, probe, recheckImages, reprobeExtension])
+  }, [open, onlineSimple, probe, recheckImages, reprobeExtension])
 
   useEffect(() => {
     return () => {
@@ -392,6 +408,7 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
       setPhase('')
     }
   }
+  pushViaExtensionRef.current = () => pushViaExtension()
 
   /** 导出「给知乎导入用的 .md」
    *  实现放在 saveFormats.ts —— 工具栏「保存」菜单、右下角按钮、这个面板用的是同一份逻辑，
@@ -617,6 +634,311 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
     </section>
   </div>
 
+  const imageBedBlock = (
+    <div className="zh-zhihu__bed">
+      <button
+        type="button"
+        className="zh-zhihu__bed-toggle"
+        onClick={() => setBedOpen((v) => !v)}
+        aria-expanded={bedOpen}
+      >
+        {bedOpen ? '▾' : '▸'} 图床设置（不开助手也能让图片进知乎）
+        <span className={`zh-zhihu__bed-dot${bed.repo && bed.token ? ' zh-zhihu__bed-dot--on' : ''}`} />
+      </button>
+      {bedOpen && (
+        <div className="zh-zhihu__bed-body">
+          <div className="zh-zhihu__tips">
+            <div>
+              · 开了助手时不用管这里：导出时图片会自动上传（助手走的是本机 git，不需要令牌）
+            </div>
+            <div>
+              · 没开助手 / 用的是分享版：在这里填一次「图床仓库 + GitHub 令牌」，
+              以后导出「导出知乎 .md」时图片会由编辑器直接传上去、换成公开网址，知乎导入就能把图带过去
+            </div>
+            <div>
+              · 令牌只存在这台电脑的浏览器里，只发给 api.github.com；建议用 fine-grained 令牌，
+              只勾选图床这一个仓库的 <b>Contents: Read and write</b>
+            </div>
+          </div>
+          <label className="zh-zhihu__field">
+            <span>图床仓库</span>
+            <input
+              type="text"
+              value={bed.repo}
+              placeholder={DEFAULT_BED_REPO}
+              onChange={(e) => setBed({ ...bed, repo: e.target.value })}
+              onBlur={() => saveImageBedConfig(bed)}
+            />
+          </label>
+          <label className="zh-zhihu__field">
+            <span>GitHub 令牌</span>
+            <input
+              type="password"
+              value={bed.token}
+              placeholder="粘贴 GitHub 令牌（只勾选图床仓库的 Contents 读写）"
+              onChange={(e) => setBed({ ...bed, token: e.target.value })}
+              onBlur={() => saveImageBedConfig(bed)}
+            />
+          </label>
+          <div className="zh-zhihu__bed-actions">
+            <button
+              type="button"
+              className="zh-pill"
+              onClick={() => {
+                saveImageBedConfig(bed)
+                setExportMsg({
+                  ok: true,
+                  text: '图床设置已保存（存在这台电脑的浏览器里）。现在导出「导出知乎 .md」时，本机图片会自动上传换成公开网址。',
+                })
+              }}
+            >
+              保存图床设置
+            </button>
+            {bed.token && (
+              <button
+                type="button"
+                className="zh-pill"
+                onClick={() => {
+                  const cleared = { ...bed, token: '' }
+                  setBed(cleared)
+                  saveImageBedConfig(cleared)
+                  setExportMsg({ ok: true, text: '令牌已清掉（图床设置里的仓库名还留着）。' })
+                }}
+              >
+                清掉令牌
+              </button>
+            )}
+          </div>
+          <div className="zh-zhihu__msg">
+            {bed.repo && bed.token
+              ? `已配置：${bed.repo}（不开助手也能上传）`
+              : '还没配置完整：不配也能导出，只是本机图片换不到网址，会在每张图上面加一行提示'}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+
+  const localAssistantBlock = (
+    <>
+      <div className="zh-zhihu__or">自动保存草稿（需要本机助手）</div>
+
+      <div className={`zh-zhihu__state zh-zhihu__state--${assistantUp === null ? 'wait' : assistantUp ? 'ok' : 'bad'}`}>
+        {assistantUp === null
+          ? '正在检查助手…'
+          : assistantUp
+            ? '✅ 助手已连接'
+            : '未连接知乎助手'}
+        {assistantUp && (
+          <button type="button" className="zh-zhihu__login" disabled={busy || !!assistantOperation} onClick={openLogin}>
+            登录知乎 / 检查登录
+          </button>
+        )}
+      </div>
+      {desktop && <div className="zh-zhihu__row">
+        {!assistantUp && !managedAssistant && <button type="button" className="zh-btn-plain"
+          disabled={busy || !!assistantOperation} onClick={() => void manageAssistant('start')}>
+          {assistantOperation === 'start' ? '正在启动助手…' : '启动知乎助手'}
+        </button>}
+        {managedAssistant && <button type="button" className="zh-btn-plain"
+          disabled={busy || selfChecking || !!assistantOperation} onClick={() => void manageAssistant('stop')}>
+          {assistantOperation === 'stop' ? '正在关闭助手…' : '停止知乎助手'}
+        </button>}
+      </div>}
+      {browserLauncher && assistantUp !== true && (
+        <div className="zh-zhihu__row">
+          <button type="button" className="zh-btn-plain" disabled={busy || !!assistantOperation}
+            onClick={() => void startBrowserAssistant()}>
+            {assistantOperation === 'start' ? '正在启动助手…' : '启动知乎助手'}
+          </button>
+        </div>
+      )}
+      {!desktop && assistantUp === false && (
+        <p className="zh-zhihu__msg">
+          首次连接请下载并解压知乎助手包，运行「安装知乎助手.bat」。
+          {' '}<a href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/releases/latest"
+            target="_blank" rel="noopener noreferrer">下载知乎助手包</a>
+        </p>
+      )}
+      {loginMsg && <div className="zh-zhihu__msg">{loginMsg}</div>}
+
+      <label className="zh-zhihu__field">
+        <span>助手地址</span>
+        <input
+          type="text"
+          value={addr}
+          readOnly={managedAssistant}
+          placeholder={DEFAULT_ADDR}
+          onChange={(e) => setAddr(e.target.value)}
+          onBlur={save}
+        />
+      </label>
+
+      <label className="zh-zhihu__field">
+        <span>助手令牌</span>
+        <input
+          type="text"
+          value={token}
+          readOnly={managedAssistant}
+          placeholder="粘贴助手窗口里显示的令牌（启动时会自动复制到剪贴板）"
+          onChange={(e) => setToken(e.target.value)}
+          onBlur={() => {
+            save()
+            probe(addr, token)
+          }}
+        />
+      </label>
+      <div className="zh-zhihu__row">
+        <button type="button" className="zh-zhihu__recheck" onClick={() => probe(addr, token)}>
+          重新检测助手
+        </button>
+        <button
+          type="button"
+          className="zh-zhihu__recheck"
+          onClick={runSelfCheckNow}
+          disabled={selfChecking}
+          title="拿一篇临时草稿真跑一遍：正文 / 公式 / 图片 / 表格能不能存进知乎"
+        >
+          {selfChecking ? '正在自检…（约半分钟）' : '检查一下能不能用（自检）'}
+        </button>
+      </div>
+
+      {selfCheck && (
+        <div className={`zh-zhihu__result zh-zhihu__result--${selfCheck.ok ? 'ok' : 'bad'}`}>
+          <div>{selfCheck.summary ?? selfCheck.error ?? '自检没通过'}</div>
+          <ul className="zh-zhihu__warn">
+            {selfCheck.steps?.map((s) => (
+              <li key={s.name}>
+                {s.ok ? '✅' : '❌'} {s.name}
+                {s.detail ? `（${s.detail}）` : ''}
+              </li>
+            ))}
+          </ul>
+          {selfCheck.note && <div className="zh-zhihu__dim">{selfCheck.note}</div>}
+          {!selfCheck.ok && (
+            <div className="zh-zhihu__row">
+              <button
+                type="button"
+                className="zh-zhihu__recheck"
+                onClick={async () => {
+                  try {
+                    const r = await fetch(`${addr}/snapshot`, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json', 'x-dadealbit-token': token },
+                      body: '{}',
+                    }).then((x) => x.json())
+                    setExportMsg(
+                      r?.ok
+                        ? { ok: true, text: `现场已存到：${r.failureDir}（把整个文件夹发给开发者即可）` }
+                        : { ok: false, text: '存现场失败：' + (r?.error ?? '看助手窗口的日志') },
+                    )
+                  } catch (e) {
+                    setExportMsg({ ok: false, text: '存现场失败：' + String(e).slice(0, 100) })
+                  }
+                }}
+              >
+                把现场存下来（截图 + 页面 + 日志）
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="zh-zhihu__tips">
+        <div>· 使用本机知乎登录会话保存草稿。草稿箱中已有同名文章时，助手会更新该草稿。</div>
+        <div>· 保存后可在知乎草稿箱核对正文、公式、图片和表格。</div>
+        <div>· 处理图片时，助手会打开浏览器窗口并临时使用剪贴板。</div>
+      </div>
+    </>
+  )
+
+  const localImageWarningBlock = imgCheck && imgCheck.local > 0 && (
+    <div className="zh-zhihu__result zh-zhihu__result--bad zh-zhihu__imgwarn">
+      <div>
+        🖼 有 <b>{imgCheck.local}</b> 张图片还是本地路径
+        {imgCheck.localNames.length ? `（${imgCheck.localNames.join('、')}${imgCheck.local > imgCheck.localNames.length ? ' 等' : ''}）` : ''}
+        ：知乎读不到你电脑上的文件，这样传过去，草稿里只会显示「图片导入失败，请重新上传」。
+      </div>
+      <div className="zh-zhihu__row">
+        {onRepairImages && (
+          <button type="button" className="zh-zhihu__recheck" onClick={() => onRepairImages(recheckImages)}>
+            选图片文件夹修复
+          </button>
+        )}
+        <button type="button" className="zh-zhihu__recheck" onClick={recheckImages}>
+          重新检查
+        </button>
+      </div>
+      <div className="zh-zhihu__dim">
+        点「选图片文件夹修复」，选那个装着 assets 的文件夹（例如「知乎导出_文章名」），
+        编辑器会按文件名把图片嵌进文档 —— 嵌进去以后再传，图片由知乎自己托管。
+      </div>
+    </div>
+  )
+
+  const progressAndResultBlock = (
+    <>
+      {phase && (
+        <div className="zh-zhihu__phase">
+          {phase}
+        </div>
+      )}
+
+      {result && (
+        <div className={`zh-zhihu__result zh-zhihu__result--${result.ok ? 'ok' : 'bad'}`}>
+          {result.saved || result.ok ? (
+            <>
+              <div>
+                {result.reusedDraft ? '已更新同名草稿' : '已保存草稿'}「{result.title}」
+                {!result.ok && '，部分内容未通过核验。'}
+              </div>
+              {result.draftUrl && /^https:\/\/zhuanlan\.zhihu\.com\/p\/\d+\/edit$/.test(result.draftUrl)
+                ? <a href={result.draftUrl} target="_blank" rel="noopener noreferrer">打开这篇知乎草稿</a>
+                : <a href={DRAFT_LIST_URL} target="_blank" rel="noopener noreferrer">打开知乎草稿箱</a>}
+              <div className="zh-zhihu__dim">
+                公式 {result.formulasInDraft ?? result.formulasInserted ?? 0} 个
+                {typeof result.tablesInDraft === 'number' ? ` · 表格 ${result.tablesInDraft} 个` : ''}
+                {typeof result.imagesExpected === 'number' && result.imagesExpected > 0
+                  ? ` · 图片 ${result.imagesInDraft ?? 0}/${result.imagesExpected} 张`
+                  : ''}
+              </div>
+            </>
+          ) : (
+            <div>{result.error ?? (result.needLogin ? '请先登录知乎，再保存草稿。' : '未能确认草稿已保存。')}</div>
+          )}
+          {!!result.warnings?.length && (
+            <ul className="zh-zhihu__warn">
+              {result.warnings.slice(0, 4).map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+          {result.failureDir && (
+            <div className="zh-zhihu__dim">
+              失败现场已经存下来了
+              <button
+                type="button"
+                className="zh-zhihu__recheck"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(String(result.failureDir))
+                    setExportMsg({ ok: true, text: '失败现场的文件夹路径已复制到剪贴板。' })
+                  } catch {
+                    setExportMsg({ ok: false, text: '复制失败，可以到用户目录下的 .dadealbit\\failures 里找。' })
+                  }
+                }}
+              >
+                复制路径
+              </button>
+              （里面有截图、当时的页面和日志 —— 把整个文件夹发给开发者，就能直接看出是不是知乎改版了。
+              界面上不直接显示完整路径，免得截图把用户名带出去。）
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  )
+
   return (
     <div
       className="zh-modal-mask"
@@ -625,10 +947,10 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
         if (e.target === e.currentTarget && !busy) onClose()
       }}
     >
-      <div className="zh-modal zh-modal--zhihu" role="dialog" aria-modal="true" aria-label="存到知乎草稿箱">
+      <div className="zh-modal zh-modal--zhihu" role="dialog" aria-modal="true" aria-label={onlineSimple ? '发到知乎草稿箱' : '存到知乎草稿箱'}>
         <div className="zh-modal__head">
           <span>
-            存到知乎草稿箱
+            {onlineSimple ? '发到知乎草稿箱' : '存到知乎草稿箱'}
             <span className="zh-modal__sub">保存后可在知乎草稿箱继续编辑</span>
           </span>
           <button type="button" className="zh-modal__close" onClick={onClose} disabled={busy} aria-label="关闭">
@@ -637,383 +959,216 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
         </div>
 
         <div className="zh-modal__body">
-          {/* 网页端快捷路线：浏览器扩展一键直达草稿箱 / 零安装一键复制并打开写作页 / 导出 .md */}
-          <div className="zh-zhihu__export">
-            <div className="zh-zhihu__export-title">网页端一键导入知乎草稿箱</div>
-            <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
-              <div>
-                {!extState.checked
-                  ? '正在检测 Dadealbit Markdown编辑器专用拓展…'
-                  : extState.available
-                    ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
-                    : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
-              </div>
-              {extState.checked && !extState.available && (
-                <>
-                  <div className="zh-zhihu__ext-actions">
-                    <a
-                      className="zh-zhihu__ext-link"
-                      href={ZHIHU_EXT_DOWNLOAD_URL}
-                      download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
-                    >
-                      官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）
-                    </a>
-                    <a
-                      className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
-                      href={ZHIHU_EXT_REPO_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      问题反馈
-                    </a>
-                    <button
-                      type="button"
-                      className="zh-zhihu__ext-btn"
-                      aria-expanded={extGuideOpen}
-                      onClick={() => setExtGuideOpen((v) => !v)}
-                    >
-                      {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
-                    </button>
-                    <button type="button" className="zh-zhihu__ext-btn" onClick={reprobeExtension}>
-                      重新检测扩展
-                    </button>
-                  </div>
-                  {extGuideOpen && (
-                    <ol className="zh-zhihu__ext-guide">
-                      <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
-                      <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
-                      <li>回到编辑器刷新页面（或点「重新检测扩展」），即可直接点「一键存到知乎草稿箱（扩展）」。</li>
-                    </ol>
-                  )}
-                </>
-              )}
-            </div>
-            <div className="zh-zhihu__export-btns">
-              {extState.available && (
-                <button type="button" className="zh-pill zh-pill--primary" disabled={busy} onClick={() => void pushViaExtension()}>
-                  {busy ? '正在写入草稿…' : '一键存到知乎草稿箱（扩展）'}
-                </button>
-              )}
-              <button
-                type="button"
-                className={extState.available ? 'zh-pill' : 'zh-pill zh-pill--primary'}
-                disabled={busy}
-                onClick={() => void copyRichAndOpen()}
-              >
-                一键复制并打开知乎写作页
-              </button>
-              <button type="button" className="zh-pill" disabled={busy} onClick={() => requestZhihuExport('zhihu')}>
-                导出知乎用 Markdown
-              </button>
-              <button type="button" className="zh-pill" onClick={copyTitle}>
-                复制标题
-              </button>
-            </div>
-            <div className="zh-zhihu__tips">
-              <div>· <b>扩展一键直达（推荐）</b>：安装 Dadealbit Markdown编辑器专用拓展（v{ZHIHU_EXT_VERSION}，含知乎与方程描图）后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
-              <div>· <b>零安装快捷粘贴</b>：点「一键复制并打开知乎写作页」，切到新页面按 <b>Ctrl+V</b> 即可（纯文字与公式直接生效；含多张图片或表格建议用扩展一键导入）。</div>
-              <div>· <b>备用方案</b>：也可点「导出知乎用 Markdown」，再在知乎写作页点「导入」选择该文件。</div>
-            </div>
-            {exportMsg && (
-              <div className={`zh-zhihu__result zh-zhihu__result--${exportMsg.ok ? 'ok' : 'bad'}`}>{exportMsg.text}</div>
-            )}
-
-            {/* 图床设置：不开助手也能把图片换成公开网址（编辑器直接用你的 GitHub 令牌上传） */}
-            <div className="zh-zhihu__bed">
-              <button
-                type="button"
-                className="zh-zhihu__bed-toggle"
-                onClick={() => setBedOpen((v) => !v)}
-                aria-expanded={bedOpen}
-              >
-                {bedOpen ? '▾' : '▸'} 图床设置（不开助手也能让图片进知乎）
-                <span className={`zh-zhihu__bed-dot${bed.repo && bed.token ? ' zh-zhihu__bed-dot--on' : ''}`} />
-              </button>
-              {bedOpen && (
-                <div className="zh-zhihu__bed-body">
-                  <div className="zh-zhihu__tips">
-                    <div>
-                      · 开了助手时不用管这里：导出时图片会自动上传（助手走的是本机 git，不需要令牌）
-                    </div>
-                    <div>
-                      · 没开助手 / 用的是分享版：在这里填一次「图床仓库 + GitHub 令牌」，
-                      以后导出「导出知乎 .md」时图片会由编辑器直接传上去、换成公开网址，知乎导入就能把图带过去
-                    </div>
-                    <div>
-                      · 令牌只存在这台电脑的浏览器里，只发给 api.github.com；建议用 fine-grained 令牌，
-                      只勾选图床这一个仓库的 <b>Contents: Read and write</b>
-                    </div>
-                  </div>
-                  <label className="zh-zhihu__field">
-                    <span>图床仓库</span>
-                    <input
-                      type="text"
-                      value={bed.repo}
-                      placeholder={DEFAULT_BED_REPO}
-                      onChange={(e) => setBed({ ...bed, repo: e.target.value })}
-                      onBlur={() => saveImageBedConfig(bed)}
-                    />
-                  </label>
-                  <label className="zh-zhihu__field">
-                    <span>GitHub 令牌</span>
-                    <input
-                      type="password"
-                      value={bed.token}
-                      placeholder="粘贴 GitHub 令牌（只勾选图床仓库的 Contents 读写）"
-                      onChange={(e) => setBed({ ...bed, token: e.target.value })}
-                      onBlur={() => saveImageBedConfig(bed)}
-                    />
-                  </label>
-                  <div className="zh-zhihu__bed-actions">
-                    <button
-                      type="button"
-                      className="zh-pill"
-                      onClick={() => {
-                        saveImageBedConfig(bed)
-                        setExportMsg({
-                          ok: true,
-                          text: '图床设置已保存（存在这台电脑的浏览器里）。现在导出「导出知乎 .md」时，本机图片会自动上传换成公开网址。',
-                        })
-                      }}
-                    >
-                      保存图床设置
-                    </button>
-                    {bed.token && (
+          {onlineSimple ? (
+            <>
+              <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
+                <div>
+                  {!extState.checked
+                    ? '正在连接 Dadealbit Markdown编辑器专用拓展…'
+                    : extState.available
+                      ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}`
+                      : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}）· 安装后可一键写入知乎草稿箱`}
+                </div>
+                {extState.checked && !extState.available && (
+                  <>
+                    <div className="zh-zhihu__ext-actions">
+                      <a
+                        className="zh-zhihu__ext-link"
+                        href={ZHIHU_EXT_DOWNLOAD_URL}
+                        download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
+                      >
+                        官网下载专用拓展 ZIP（v{ZHIHU_EXT_VERSION}）
+                      </a>
                       <button
                         type="button"
-                        className="zh-pill"
-                        onClick={() => {
-                          const cleared = { ...bed, token: '' }
-                          setBed(cleared)
-                          saveImageBedConfig(cleared)
-                          setExportMsg({ ok: true, text: '令牌已清掉（图床设置里的仓库名还留着）。' })
-                        }}
+                        className="zh-zhihu__ext-btn"
+                        aria-expanded={extGuideOpen}
+                        onClick={() => setExtGuideOpen((v) => !v)}
                       >
-                        清掉令牌
+                        {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
                       </button>
+                      <button type="button" className="zh-zhihu__ext-btn" onClick={() => reprobeExtension(false)}>
+                        重新检测扩展
+                      </button>
+                      <a
+                        className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
+                        href={ZHIHU_EXT_REPO_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        问题反馈
+                      </a>
+                    </div>
+                    {extGuideOpen && (
+                      <ol className="zh-zhihu__ext-guide">
+                        <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                        <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
+                        <li>回到编辑器刷新页面（或点「重新检测扩展」），再次点「发到知乎草稿箱」即可自动写入。</li>
+                      </ol>
                     )}
-                  </div>
-                  <div className="zh-zhihu__msg">
-                    {bed.repo && bed.token
-                      ? `已配置：${bed.repo}（不开助手也能上传）`
-                      : '还没配置完整：不配也能导出，只是本机图片换不到网址，会在每张图上面加一行提示'}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="zh-zhihu__or">自动保存草稿（需要本机助手）</div>
-
-          <div className={`zh-zhihu__state zh-zhihu__state--${assistantUp === null ? 'wait' : assistantUp ? 'ok' : 'bad'}`}>
-            {assistantUp === null
-              ? '正在检查助手…'
-              : assistantUp
-                ? '✅ 助手已连接'
-                : '未连接知乎助手'}
-            {assistantUp && (
-              <button type="button" className="zh-zhihu__login" disabled={busy || !!assistantOperation} onClick={openLogin}>
-                登录知乎 / 检查登录
-              </button>
-            )}
-          </div>
-          {desktop && <div className="zh-zhihu__row">
-            {!assistantUp && !managedAssistant && <button type="button" className="zh-btn-plain"
-              disabled={busy || !!assistantOperation} onClick={() => void manageAssistant('start')}>
-              {assistantOperation === 'start' ? '正在启动助手…' : '启动知乎助手'}
-            </button>}
-            {managedAssistant && <button type="button" className="zh-btn-plain"
-              disabled={busy || selfChecking || !!assistantOperation} onClick={() => void manageAssistant('stop')}>
-              {assistantOperation === 'stop' ? '正在关闭助手…' : '停止知乎助手'}
-            </button>}
-          </div>}
-          {browserLauncher && assistantUp !== true && (
-            <div className="zh-zhihu__row">
-              <button type="button" className="zh-btn-plain" disabled={busy || !!assistantOperation}
-                onClick={() => void startBrowserAssistant()}>
-                {assistantOperation === 'start' ? '正在启动助手…' : '启动知乎助手'}
-              </button>
-            </div>
-          )}
-          {!desktop && assistantUp === false && (
-            <p className="zh-zhihu__msg">
-              首次连接请下载并解压知乎助手包，运行「安装知乎助手.bat」。
-              {' '}<a href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/releases/latest"
-                target="_blank" rel="noopener noreferrer">下载知乎助手包</a>
-            </p>
-          )}
-          {loginMsg && <div className="zh-zhihu__msg">{loginMsg}</div>}
-
-          <label className="zh-zhihu__field">
-            <span>助手地址</span>
-            <input
-              type="text"
-              value={addr}
-              readOnly={managedAssistant}
-              placeholder={DEFAULT_ADDR}
-              onChange={(e) => setAddr(e.target.value)}
-              onBlur={save}
-            />
-          </label>
-
-          <label className="zh-zhihu__field">
-            <span>助手令牌</span>
-            <input
-              type="text"
-              value={token}
-              readOnly={managedAssistant}
-              placeholder="粘贴助手窗口里显示的令牌（启动时会自动复制到剪贴板）"
-              onChange={(e) => setToken(e.target.value)}
-              onBlur={() => {
-                save()
-                probe(addr, token)
-              }}
-            />
-          </label>
-          <div className="zh-zhihu__row">
-            <button type="button" className="zh-zhihu__recheck" onClick={() => probe(addr, token)}>
-              重新检测助手
-            </button>
-            <button
-              type="button"
-              className="zh-zhihu__recheck"
-              onClick={runSelfCheckNow}
-              disabled={selfChecking}
-              title="拿一篇临时草稿真跑一遍：正文 / 公式 / 图片 / 表格能不能存进知乎"
-            >
-              {selfChecking ? '正在自检…（约半分钟）' : '检查一下能不能用（自检）'}
-            </button>
-          </div>
-
-          {selfCheck && (
-            <div className={`zh-zhihu__result zh-zhihu__result--${selfCheck.ok ? 'ok' : 'bad'}`}>
-              <div>{selfCheck.summary ?? selfCheck.error ?? '自检没通过'}</div>
-              <ul className="zh-zhihu__warn">
-                {selfCheck.steps?.map((s) => (
-                  <li key={s.name}>
-                    {s.ok ? '✅' : '❌'} {s.name}
-                    {s.detail ? `（${s.detail}）` : ''}
-                  </li>
-                ))}
-              </ul>
-              {selfCheck.note && <div className="zh-zhihu__dim">{selfCheck.note}</div>}
-              {!selfCheck.ok && (
-                <div className="zh-zhihu__row">
-                  <button
-                    type="button"
-                    className="zh-zhihu__recheck"
-                    onClick={async () => {
-                      try {
-                        const r = await fetch(`${addr}/snapshot`, {
-                          method: 'POST',
-                          headers: { 'content-type': 'application/json', 'x-dadealbit-token': token },
-                          body: '{}',
-                        }).then((x) => x.json())
-                        setExportMsg(
-                          r?.ok
-                            ? { ok: true, text: `现场已存到：${r.failureDir}（把整个文件夹发给开发者即可）` }
-                            : { ok: false, text: '存现场失败：' + (r?.error ?? '看助手窗口的日志') },
-                        )
-                      } catch (e) {
-                        setExportMsg({ ok: false, text: '存现场失败：' + String(e).slice(0, 100) })
-                      }
-                    }}
-                  >
-                    把现场存下来（截图 + 页面 + 日志）
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="zh-zhihu__tips">
-            <div>· 使用本机知乎登录会话保存草稿。草稿箱中已有同名文章时，助手会更新该草稿。</div>
-            <div>· 保存后可在知乎草稿箱核对正文、公式、图片和表格。</div>
-            <div>· 处理图片时，助手会打开浏览器窗口并临时使用剪贴板。</div>
-          </div>
-
-          {/* 本地路径的图片：知乎读不到，传过去只会是「图片导入失败」——所以在按钮上面就摆明 */}
-          {imgCheck && imgCheck.local > 0 && (
-            <div className="zh-zhihu__result zh-zhihu__result--bad zh-zhihu__imgwarn">
-              <div>
-                🖼 有 <b>{imgCheck.local}</b> 张图片还是本地路径
-                {imgCheck.localNames.length ? `（${imgCheck.localNames.join('、')}${imgCheck.local > imgCheck.localNames.length ? ' 等' : ''}）` : ''}
-                ：知乎读不到你电脑上的文件，这样传过去，草稿里只会显示「图片导入失败，请重新上传」。
-              </div>
-              <div className="zh-zhihu__row">
-                {onRepairImages && (
-                  <button type="button" className="zh-zhihu__recheck" onClick={() => onRepairImages(recheckImages)}>
-                    选图片文件夹修复
-                  </button>
+                  </>
                 )}
-                <button type="button" className="zh-zhihu__recheck" onClick={recheckImages}>
-                  重新检查
-                </button>
               </div>
-              <div className="zh-zhihu__dim">
-                点「选图片文件夹修复」，选那个装着 assets 的文件夹（例如「知乎导出_文章名」），
-                编辑器会按文件名把图片嵌进文档 —— 嵌进去以后再传，图片由知乎自己托管。
-              </div>
-            </div>
-          )}
 
-          {phase && (
-            <div className="zh-zhihu__phase">
-              {phase}
-            </div>
-          )}
-
-          {result && (
-            <div className={`zh-zhihu__result zh-zhihu__result--${result.ok ? 'ok' : 'bad'}`}>
-              {result.saved || result.ok ? (
+              {extState.checked && !extState.available && (
                 <>
-                  <div>
-                    {result.reusedDraft ? '已更新同名草稿' : '已保存草稿'}「{result.title}」
-                    {!result.ok && '，部分内容未通过核验。'}
+                  <div className="zh-zhihu__export-btns">
+                    <button
+                      type="button"
+                      className="zh-pill zh-pill--primary"
+                      disabled={busy}
+                      onClick={() => void copyRichAndOpen()}
+                    >
+                      一键复制并打开知乎写作页
+                    </button>
+                    <button type="button" className="zh-pill" onClick={copyTitle}>
+                      复制标题
+                    </button>
                   </div>
-                  {result.draftUrl && /^https:\/\/zhuanlan\.zhihu\.com\/p\/\d+\/edit$/.test(result.draftUrl)
-                    ? <a href={result.draftUrl} target="_blank" rel="noopener noreferrer">打开这篇知乎草稿</a>
-                    : <a href={DRAFT_LIST_URL} target="_blank" rel="noopener noreferrer">打开知乎草稿箱</a>}
-                  <div className="zh-zhihu__dim">
-                    公式 {result.formulasInDraft ?? result.formulasInserted ?? 0} 个
-                    {typeof result.tablesInDraft === 'number' ? ` · 表格 ${result.tablesInDraft} 个` : ''}
-                    {typeof result.imagesExpected === 'number' && result.imagesExpected > 0
-                      ? ` · 图片 ${result.imagesInDraft ?? 0}/${result.imagesExpected} 张`
-                      : ''}
+                  <div className="zh-zhihu__tips">
+                    <div>纯文字与公式可直接粘贴（Ctrl+V）；含多张图片、GIF 动图或表格，建议安装上方专用拓展一键直达。</div>
                   </div>
                 </>
-              ) : (
-                <div>{result.error ?? (result.needLogin ? '请先登录知乎，再保存草稿。' : '未能确认草稿已保存。')}</div>
               )}
-              {!!result.warnings?.length && (
-                <ul className="zh-zhihu__warn">
-                  {result.warnings.slice(0, 4).map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
+
+              {localImageWarningBlock}
+              {exportMsg && (
+                <div className={`zh-zhihu__result zh-zhihu__result--${exportMsg.ok ? 'ok' : 'bad'}`}>{exportMsg.text}</div>
               )}
-              {result.failureDir && (
-                <div className="zh-zhihu__dim">
-                  失败现场已经存下来了
+              {progressAndResultBlock}
+
+              <div className="zh-zhihu__bed">
+                <button
+                  type="button"
+                  className="zh-zhihu__bed-toggle"
+                  aria-expanded={advancedOpen}
+                  onClick={() => {
+                    const next = !advancedOpen
+                    setAdvancedOpen(next)
+                    if (next && assistantUp === null) probe(addr, token)
+                  }}
+                >
+                  {advancedOpen ? '▾' : '▸'} 高级与备用方式（导出知乎 .md / 图床 / Windows 助手）
+                </button>
+                {advancedOpen && (
+                  <div className="zh-zhihu__bed-body">
+                    <div className="zh-zhihu__export-btns">
+                      <button type="button" className="zh-pill" disabled={busy} onClick={() => requestZhihuExport('zhihu')}>
+                        导出知乎用 Markdown
+                      </button>
+                      {extState.available && (
+                        <>
+                          <button type="button" className="zh-pill" disabled={busy} onClick={() => void copyRichAndOpen()}>
+                            一键复制并打开知乎写作页
+                          </button>
+                          <button type="button" className="zh-pill" onClick={copyTitle}>
+                            复制标题
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {imageBedBlock}
+                    <div style={{ marginTop: 12 }}>
+                      {localAssistantBlock}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* 网页端快捷路线：浏览器扩展一键直达草稿箱 / 零安装一键复制并打开写作页 / 导出 .md */}
+              <div className="zh-zhihu__export">
+                <div className="zh-zhihu__export-title">网页端一键导入知乎草稿箱</div>
+                <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>
+                  <div>
+                    {!extState.checked
+                      ? '正在检测 Dadealbit Markdown编辑器专用拓展…'
+                      : extState.available
+                        ? `✅ 已连接 Dadealbit Markdown编辑器专用拓展${extState.version ? ` v${extState.version}` : ''}（无需本机助手，点击下方按钮一键直达知乎草稿箱）`
+                        : `未检测到 Dadealbit Markdown编辑器专用拓展（v${ZHIHU_EXT_VERSION}，含知乎与方程描图）· 安装后可一键写入知乎草稿箱`}
+                  </div>
+                  {extState.checked && !extState.available && (
+                    <>
+                      <div className="zh-zhihu__ext-actions">
+                        <a
+                          className="zh-zhihu__ext-link"
+                          href={ZHIHU_EXT_DOWNLOAD_URL}
+                          download={`Dadealbit-Browser-Extension-v${ZHIHU_EXT_VERSION}.zip`}
+                        >
+                          官网下载统一扩展 ZIP（v{ZHIHU_EXT_VERSION}）
+                        </a>
+                        <a
+                          className="zh-zhihu__ext-link zh-zhihu__ext-link--sub"
+                          href={ZHIHU_EXT_REPO_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          问题反馈
+                        </a>
+                        <button
+                          type="button"
+                          className="zh-zhihu__ext-btn"
+                          aria-expanded={extGuideOpen}
+                          onClick={() => setExtGuideOpen((v) => !v)}
+                        >
+                          {extGuideOpen ? '▾ 收起安装步骤' : '▸ 如何安装（3 步）'}
+                        </button>
+                        <button type="button" className="zh-zhihu__ext-btn" onClick={() => reprobeExtension(false)}>
+                          重新检测扩展
+                        </button>
+                      </div>
+                      {extGuideOpen && (
+                        <ol className="zh-zhihu__ext-guide">
+                          <li>下载并解压 <code>Dadealbit-Browser-Extension-v{ZHIHU_EXT_VERSION}.zip</code>（确保当前浏览器已登录知乎）。</li>
+                          <li>在 Edge / Chrome 地址栏打开 <code>edge://extensions</code>（或 <code>chrome://extensions</code>），打开右上角「开发人员模式」，点「加载解压缩的扩展」并选择解压后的文件夹。</li>
+                          <li>回到编辑器刷新页面（或点「重新检测扩展」），即可直接点「一键存到知乎草稿箱（扩展）」。</li>
+                        </ol>
+                      )}
+                    </>
+                  )}
+                </div>
+                <div className="zh-zhihu__export-btns">
+                  {extState.available && (
+                    <button type="button" className="zh-pill zh-pill--primary" disabled={busy} onClick={() => void pushViaExtension()}>
+                      {busy ? '正在写入草稿…' : '一键存到知乎草稿箱（扩展）'}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="zh-zhihu__recheck"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(String(result.failureDir))
-                        setExportMsg({ ok: true, text: '失败现场的文件夹路径已复制到剪贴板。' })
-                      } catch {
-                        setExportMsg({ ok: false, text: '复制失败，可以到用户目录下的 .dadealbit\\failures 里找。' })
-                      }
-                    }}
+                    className={extState.available ? 'zh-pill' : 'zh-pill zh-pill--primary'}
+                    disabled={busy}
+                    onClick={() => void copyRichAndOpen()}
                   >
-                    复制路径
+                    一键复制并打开知乎写作页
                   </button>
-                  （里面有截图、当时的页面和日志 —— 把整个文件夹发给开发者，就能直接看出是不是知乎改版了。
-                  界面上不直接显示完整路径，免得截图把用户名带出去。）
+                  <button type="button" className="zh-pill" disabled={busy} onClick={() => requestZhihuExport('zhihu')}>
+                    导出知乎用 Markdown
+                  </button>
+                  <button type="button" className="zh-pill" onClick={copyTitle}>
+                    复制标题
+                  </button>
                 </div>
-              )}
-            </div>
+                <div className="zh-zhihu__tips">
+                  <div>· <b>扩展一键直达（推荐）</b>：安装 Dadealbit Markdown编辑器专用拓展（v{ZHIHU_EXT_VERSION}，含知乎与方程描图）后，直接复用浏览器已登录的知乎账号，自动填标题、正文、公式、表格与内嵌图片（含动图）并保存草稿。</div>
+                  <div>· <b>零安装快捷粘贴</b>：点「一键复制并打开知乎写作页」，切到新页面按 <b>Ctrl+V</b> 即可（纯文字与公式直接生效；含多张图片或表格建议用扩展一键导入）。</div>
+                  <div>· <b>备用方案</b>：也可点「导出知乎用 Markdown」，再在知乎写作页点「导入」选择该文件。</div>
+                </div>
+                {exportMsg && (
+                  <div className={`zh-zhihu__result zh-zhihu__result--${exportMsg.ok ? 'ok' : 'bad'}`}>{exportMsg.text}</div>
+                )}
+
+                {/* 图床设置：不开助手也能把图片换成公开网址（编辑器直接用你的 GitHub 令牌上传） */}
+                {imageBedBlock}
+              </div>
+
+              {localAssistantBlock}
+
+              {/* 本地路径的图片：知乎读不到，传过去只会是「图片导入失败」——所以在按钮上面就摆明 */}
+              {localImageWarningBlock}
+
+              {progressAndResultBlock}
+            </>
           )}
         </div>
 
@@ -1021,21 +1176,43 @@ export default function ZhihuModal({ open, editor, title, resumeExport, onResume
           <button type="button" className="zh-btn-plain" onClick={onClose} disabled={busy}>
             关闭
           </button>
-          <button
-            type="button"
-            className="zh-btn-solid"
-            disabled={busy || (!extState.available && __BUILD_MODE__ !== 'effect' && !token.trim())}
-            title={
-              extState.available
-                ? '通过浏览器扩展一键写入知乎草稿箱'
-                : assistantUp === false
-                  ? '未连接知乎助手。可启用知乎浏览器扩展，或启动本机助手并检查地址与令牌。'
-                  : ''
-            }
-            onClick={() => requestZhihuExport('zhihu-draft')}
-          >
-            {busy ? '正在上传…' : extState.available && assistantUp !== true ? '一键存到草稿箱（扩展）' : '存到草稿箱'}
-          </button>
+          {onlineSimple ? (
+            extState.available ? (
+              <button
+                type="button"
+                className="zh-btn-solid"
+                disabled={busy}
+                onClick={() => void pushViaExtension()}
+              >
+                {busy ? '正在写入草稿…' : result?.ok || result?.saved ? '再次存到知乎草稿箱' : '一键存到知乎草稿箱'}
+              </button>
+            ) : advancedOpen && assistantUp ? (
+              <button
+                type="button"
+                className="zh-btn-solid"
+                disabled={busy || (__BUILD_MODE__ !== 'effect' && !token.trim())}
+                onClick={() => requestZhihuExport('zhihu-draft')}
+              >
+                {busy ? '正在上传…' : '用本机助手存草稿'}
+              </button>
+            ) : null
+          ) : (
+            <button
+              type="button"
+              className="zh-btn-solid"
+              disabled={busy || (!extState.available && __BUILD_MODE__ !== 'effect' && !token.trim())}
+              title={
+                extState.available
+                  ? '通过浏览器扩展一键写入知乎草稿箱'
+                  : assistantUp === false
+                    ? '未连接知乎助手。可启用知乎浏览器扩展，或启动本机助手并检查地址与令牌。'
+                    : ''
+              }
+              onClick={() => requestZhihuExport('zhihu-draft')}
+            >
+              {busy ? '正在上传…' : extState.available && assistantUp !== true ? '一键存到草稿箱（扩展）' : '存到草稿箱'}
+            </button>
+          )}
         </div>
       </div>
     </div>

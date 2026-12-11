@@ -33,6 +33,7 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
   const menu = useRef<HTMLDivElement>(null)
   useAnchoredMenu(open, ref, menu, direction)
   const fullEditor = __BUILD_MODE__ === 'effect'
+  const onlineSimple = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
 
   useLayoutEffect(() => {
     if (open) menu.current?.querySelector('button')?.focus({ preventScroll: true })
@@ -116,33 +117,40 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
             {group ? <button type="button" className="zh-save-back" onClick={() => showGroup()} aria-label="返回保存与导出">
               <span aria-hidden="true">‹</span> 返回
             </button> : <IconExport />}
-            <span>{group ? groupLabels[group] : '保存与导出'}</span>
+            <span>{group ? groupLabels[group] : onlineSimple ? '导出' : '保存与导出'}</span>
           </div>
-          {!group && <>
-            {localFileName && action('local', '保存到原文件', localFileName)}
-            {action('plain', '下载 Markdown（.md）')}
-            {(fullEditor || localFileName) && choose('markdown')}
+          {onlineSimple ? <>
+            {action('zhihu-draft', '发到知乎草稿箱', '已装专用拓展时直接一键写入')}
+            {action('plain', 'Markdown（.md）')}
             {fullEditor && action('docx', 'Word（.docx）')}
             {action('pdf', 'PDF')}
-            {choose('web')}
-            {choose('zhihu')}
-          </>}
-          {group === 'markdown' && <>
-            {fullEditor && action('zip', '连图片一起打包（ZIP）', '打包 Markdown 和本地图片，保留动图。')}
-            {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
-            {fullEditor && action('editions', '一稿多版')}
-          </>}
-          {group === 'web' && <>
-            {fullEditor && <label className="zh-save-option">
-              <input type="checkbox" checked={interactiveHtml} onChange={(event) => setInteractiveHtml(event.target.checked)} />
-              保留答题和函数图交互
-            </label>}
-            {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
-          </>}
-          {group === 'zhihu' && <>
-            {action('zhihu-draft', '存到知乎草稿箱', '通过浏览器扩展一键导入（无需本机助手），也兼容 Windows 助手。')}
-            {action('zhihu-copy', '复制知乎格式并打开写作页', '零安装：一键复制排版与公式并打开知乎，过去按 Ctrl+V 即可。')}
-            {action('zhihu', '导出知乎用 Markdown（.md）', '下载文件后，在知乎写作页选择「导入」。内嵌图片需要公开链接。')}
+          </> : <>
+            {!group && <>
+              {localFileName && action('local', '保存到原文件', localFileName)}
+              {action('plain', '下载 Markdown（.md）')}
+              {(fullEditor || localFileName) && choose('markdown')}
+              {fullEditor && action('docx', 'Word（.docx）')}
+              {action('pdf', 'PDF')}
+              {choose('web')}
+              {choose('zhihu')}
+            </>}
+            {group === 'markdown' && <>
+              {fullEditor && action('zip', '连图片一起打包（ZIP）', '打包 Markdown 和本地图片，保留动图。')}
+              {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
+              {fullEditor && action('editions', '一稿多版')}
+            </>}
+            {group === 'web' && <>
+              {fullEditor && <label className="zh-save-option">
+                <input type="checkbox" checked={interactiveHtml} onChange={(event) => setInteractiveHtml(event.target.checked)} />
+                保留答题和函数图交互
+              </label>}
+              {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
+            </>}
+            {group === 'zhihu' && <>
+              {action('zhihu-draft', '存到知乎草稿箱', '通过浏览器扩展一键导入（无需本机助手），也兼容 Windows 助手。')}
+              {action('zhihu-copy', '复制知乎格式并打开写作页', '零安装：一键复制排版与公式并打开知乎，过去按 Ctrl+V 即可。')}
+              {action('zhihu', '导出知乎用 Markdown（.md）', '下载文件后，在知乎写作页选择「导入」。内嵌图片需要公开链接。')}
+            </>}
           </>}
         </div>
       )}

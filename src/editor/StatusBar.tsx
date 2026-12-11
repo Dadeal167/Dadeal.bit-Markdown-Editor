@@ -193,7 +193,13 @@ const StatusBar = memo(function StatusBar(props: Props) {
               title={saveFailed ? '浏览器存储不可用。请将文档导出到本地。' : localFileName || draftLocation}>{saveState}</span>}
         </div>
         <span className="zh-statusbar__spacer" />
-        <SaveMenu pill direction="up" label="保存 .md" localFileName={localFileName} onPick={onExport} />
+        <SaveMenu
+          pill
+          direction="up"
+          label={import.meta.env.MODE === 'online' && location.protocol !== 'file:' ? '导出' : '保存 .md'}
+          localFileName={localFileName}
+          onPick={onExport}
+        />
       </div>
     </div>
   )
