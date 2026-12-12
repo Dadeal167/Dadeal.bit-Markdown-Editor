@@ -13,6 +13,9 @@ export interface WechatCopyResult {
 
 const FONT_STACK = '-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif'
 const MONO_STACK = '"SFMono-Regular",Consolas,"Liberation Mono",Menlo,Courier,monospace'
+const ALERT_COLORS: Record<string, string> = {
+  NOTE: '#3158d7', TIP: '#26723e', IMPORTANT: '#7045aa', WARNING: '#8f560d', CAUTION: '#ad3442',
+}
 
 function applyStyle(el: Element, style: string) {
   const prev = el.getAttribute('style')?.trim()
@@ -50,6 +53,21 @@ export async function buildWechatHtml(rawHtml: string, title?: string): Promise<
       node.replaceWith(wrapper)
     }
   }
+
+  for (const alert of tpl.content.querySelectorAll<HTMLElement>('blockquote[data-github-alert]')) {
+    const accent = ALERT_COLORS[alert.dataset.githubAlert ?? ''] ?? ALERT_COLORS.NOTE
+    applyStyle(alert, `border-left-color:${accent}`)
+    const caption = alert.querySelector(':scope > .zh-alert-caption')
+    if (caption) applyStyle(caption, 'margin:0 0 4px')
+    const label = alert.querySelector(':scope > .zh-alert-caption .zh-alert-label')
+    if (label) applyStyle(label, `color:${accent}`)
+  }
+  for (const ul of tpl.content.querySelectorAll('ul')) {
+    if (ul.querySelector(':scope > li[data-task-checked]')) {
+      applyStyle(ul, 'list-style:none;padding-left:4px')
+    }
+  }
+  for (const task of tpl.content.querySelectorAll('li[data-task-checked]')) applyStyle(task, 'list-style-type:none')
 
   // 清除多余 class/data-*（保留刚生成的 <svg> 属性）
   for (const el of tpl.content.querySelectorAll('*')) {

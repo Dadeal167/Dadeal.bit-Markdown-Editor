@@ -34,6 +34,7 @@ export interface ToolbarHandlers {
   openFeedback(): void
   /** 打开搜索框（工具栏「搜索」与 Ctrl+F 都走它） */
   openSearch(): void
+  openCommandPalette(): void
   markdownInput: boolean
   toggleMarkdownInput(): void
   derivationCheck: boolean
@@ -152,6 +153,8 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
   ]
   const outline: ToolbarItem = { key: 'outline', label: '大纲', shortcut: 'outline', icon: <IconOutline />, onClick: () => api.toggleOutline() }
   const searchDocument: ToolbarItem = { key: 'search', label: '搜索', icon: <IconSearch />, keywords: '查找 查找替换 搜索正文', onClick: handlers.openSearch }
+  const commandPalette: ToolbarItem = { key: 'command-palette', label: '命令面板', shortcut: 'commandPalette',
+    icon: <span className="zh-glyph" aria-hidden="true">⌘</span>, keywords: '命令 搜索文档 跳转章节', onClick: handlers.openCommandPalette }
   const readingMode: ToolbarItem[] = handlers.toggleReadingMode
     ? [{ key: 'reading-mode', label: '阅读模式', icon: <span className="zh-glyph" aria-hidden="true">阅</span>,
       shortcut: 'readingMode', keywords: '只读 沉浸', onClick: handlers.toggleReadingMode }] : []
@@ -242,6 +245,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         { key: 'check-doc', label: '检查图片与公式（自动修复公式）', keywords: '公式修复 文档体检', onClick: handlers.checkDocument },
       ]),
       ...section('视图', [
+        commandPalette,
         ...readingMode,
         ...(__BUILD_MODE__ === 'effect' ? [outline] : []),
         ...writingMode,

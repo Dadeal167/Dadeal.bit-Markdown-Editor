@@ -30,6 +30,7 @@ function inlineMarkdown(node: Node): string {
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as Element
   const tag = el.tagName.toLowerCase()
+  if (el.classList.contains('zh-task-mark')) return ''
   if (el.hasAttribute('data-latex') || el.classList.contains('katex') || tag === 'math') {
     const math = extractMathLatex(el)
     if (math) return math.display ? `\n$$\n${math.tex}\n$$\n` : `$${math.tex}$`
@@ -80,6 +81,22 @@ function extractCloneMarkdown(docEl: Element): string {
         const txt = inlineMarkdown(child).trim()
         if (txt) blocks.push(txt)
       } else if (tag === 'blockquote') {
+        const alertKind = child.getAttribute('data-github-alert')?.toUpperCase()
+        if (alertKind) {
+          const fold = child.getAttribute('data-alert-fold')
+          const safeFold = fold === '+' || fold === '-' ? fold : ''
+          const titleAttr = child.getAttribute('data-alert-title')?.trim()
+          const bodyContainer = child.querySelector(':scope > [data-alert-content]') ?? child
+          const bodyLines = [...bodyContainer.children]
+            .filter((c) => !c.classList.contains('zh-alert-caption') && !c.classList.contains('zh-alert-label'))
+            .map((c) => inlineMarkdown(c).trim())
+            .filter(Boolean)
+            .join('\n')
+          const header = `> [!${alertKind}]${safeFold}${titleAttr ? ` ${titleAttr}` : ''}`
+          const quoted = bodyLines ? bodyLines.split('\n').map((l) => `> ${l}`).join('\n') : '>'
+          blocks.push(`${header}\n${quoted}`)
+          continue
+        }
         const txt = [...child.children].length
           ? [...child.children].map((c) => inlineMarkdown(c).trim()).filter(Boolean).join('\n')
           : inlineMarkdown(child).trim()
@@ -91,7 +108,13 @@ function extractCloneMarkdown(docEl: Element): string {
         blocks.push(`\`\`\`${lang}\n${text}\n\`\`\``)
       } else if (tag === 'ul' || tag === 'ol') {
         const items = [...child.children].filter((c) => c.tagName.toLowerCase() === 'li')
-          .map((li, i) => `${tag === 'ol' ? `${i + 1}.` : '-'} ${inlineMarkdown(li).trim()}`)
+          .map((li, i) => {
+            const checkedAttr = li.getAttribute('data-task-checked')
+            if (checkedAttr === 'true' || checkedAttr === 'false') {
+              return `- [${checkedAttr === 'true' ? 'x' : ' '}] ${inlineMarkdown(li).trim()}`
+            }
+            return `${tag === 'ol' ? `${i + 1}.` : '-'} ${inlineMarkdown(li).trim()}`
+          })
         if (items.length) blocks.push(items.join('\n'))
       } else if (tag === 'table') {
         const rows = [...child.querySelectorAll('tr')].map((tr) =>

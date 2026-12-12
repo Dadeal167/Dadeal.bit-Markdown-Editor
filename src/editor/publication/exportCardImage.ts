@@ -228,8 +228,12 @@ function cardStyleCss(t: CardThemeSpec): string {
     .db-card-body p { margin: 0 0 12px; }
     .db-card-body ul, .db-card-body ol { margin: 0 0 12px; padding-left: 22px; }
     .db-card-body li { margin: 3px 0; }
+    .db-card-body li[data-task-checked] { list-style: none; }
+    .db-card-body .zh-task-mark { color: ${t.accent}; }
     .db-card-body blockquote { margin: 12px 0; padding: 10px 14px; border-left: 3.5px solid ${t.accent}; background: ${t.quoteBg}; border-radius: 0 8px 8px 0; color: ${t.muted}; }
     .db-card-body blockquote p:last-child { margin-bottom: 0; }
+    .db-card-body .zh-alert-caption { margin-bottom: 4px; }
+    .db-card-body .zh-alert-caption strong { color: ${t.accent}; }
     .db-card-body pre { margin: 12px 0; padding: 11px 13px; background: ${t.codeBg}; border: 1px solid ${t.codeBorder}; border-radius: 8px; font-family: ${MONO_STACK}; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; overflow: hidden; }
     .db-card-body code { font-family: ${MONO_STACK}; font-size: 13px; background: ${t.codeBg}; border: 1px solid ${t.codeBorder}; padding: 1px 5px; border-radius: 4px; }
     .db-card-body pre code { border: none; padding: 0; background: transparent; font-size: 12.5px; }

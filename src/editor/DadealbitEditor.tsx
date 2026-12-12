@@ -13,6 +13,8 @@ import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
 import { useLaunchConfig } from './useLaunchConfig'
 import { useEditorShortcuts } from './useEditorShortcuts'
+import { CommandPalette, SlashCommandMenu, filterCommandItems, type CommandItem } from './commands/CommandMenu'
+import { dismissSlashCommands, removeSlashCommand, type SlashCommandMatch } from './commands/SlashCommands'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
 import { useDocumentTabs } from './useDocumentTabs'
 import MathModal from './MathModal'
@@ -146,6 +148,7 @@ const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'f
 
 interface MathSeed {
   caret?: number
+  startWithOcr?: boolean
   latex: string
   display: boolean
   pos: number | null
@@ -229,6 +232,10 @@ export default function DadealbitEditor() {
   const [editionRequest, setEditionRequest] = useState<EditionRequest | null>(null)
   const [editionBlockPicker, setEditionBlockPicker] = useState(false)
   const [reading, setReading] = useState(false)
+  const [commandPaletteMode, setCommandPaletteMode] = useState<'commands' | 'documents'>()
+  const [slashMatch, setSlashMatch] = useState<SlashCommandMatch | null>(null)
+  const [slashChoice, setSlashChoice] = useState<{ from: number; query: string; index: number }>()
+  const slashKeys = useRef<(event: KeyboardEvent, match: SlashCommandMatch) => boolean>(() => false)
   const [scratchOpen, setScratchOpen] = useState(false)
   const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
   const [practiceOpen, setPracticeOpen] = useState(false)
@@ -1096,6 +1103,13 @@ export default function DadealbitEditor() {
   /* ---------- 内核 ---------- */
   const editor = useMarkdownEditor({
     initialMarkdown: mdRef.current,    markdownInput,
+    slash: {
+      onChange: (match) => {
+        setSlashMatch(match)
+        if (!match) setSlashChoice(undefined)
+      },
+      onKeyDown: (event, match) => slashKeys.current(event, match),
+    },
     onPasteLink: ZHIHU_LINK_IMPORT ? (instance, text, label) => {
       const share = readZhihuShare(text)
       if (!share || !instance.isEditable) return false
@@ -2278,6 +2292,11 @@ export default function DadealbitEditor() {
   const openDocsModal = useCallback(() => setDocsOpen(true), [])
   const openSearchModal = useCallback(() => setSearchOpen(true), [])
   const openShortcutsModal = useCallback(() => setShortcutsOpen(true), [])
+  const openCommandPalette = useCallback((documentsFirst = false) => {
+    const instance = editorRef.current
+    if (instance && !instance.isDestroyed) dismissSlashCommands(instance)
+    setCommandPaletteMode(documentsFirst ? 'documents' : 'commands')
+  }, [])
 
   useEditorShortcuts({
     api,
@@ -2289,6 +2308,7 @@ export default function DadealbitEditor() {
     openDocs: openDocsModal,
     openSearch: openSearchModal,
     openShortcuts: openShortcutsModal,
+    openCommandPalette,
   })
 
   const handlers: ToolbarHandlers = useMemo(
@@ -2303,6 +2323,7 @@ export default function DadealbitEditor() {
       openHelp: () => setHelpOpen(true),
       openFeedback: () => setFeedbackOpen(true),
       openSearch: () => setSearchOpen(true),
+      openCommandPalette,
       openShortcuts: () => setShortcutsOpen(true),
       markdownInput,
       toggleMarkdownInput,
@@ -2374,9 +2395,109 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
   )
+
+  const insertCommands = useMemo<CommandItem[]>(() => {
+    const items: CommandItem[] = []
+    const add = (id: string, label: string, keywords: string, run?: () => void) => {
+      if (run) items.push({ id, label, keywords, group: '插入', run })
+    }
+    add('formula', '公式', '插入公式 数学 LaTeX', handlers.openFormula)
+    add('table', '表格', '插入表格 table', handlers.openTable)
+    add('code', '代码块', '程序 code', api.toggleCodeBlock)
+    add('diagram', '流程图', 'Mermaid 图表', handlers.insertMermaidDiagram)
+    add('ocr', '截图识公式', '图片识别 OCR 截图转 LaTeX', () => {
+      setMathSeed({ latex: '', display: false, pos: null, startWithOcr: true })
+      setMathOpen(true)
+    })
+    add('plot', '函数图', '坐标绘图 plot 曲线', handlers.openPlot ?? (handlers.insertLectureBlock
+      ? () => handlers.insertLectureBlock?.('dadealbit-plot') : undefined))
+    if (editor?.schema.nodes.githubAlert) add('callout', '提示块', 'Callout TIP NOTE 警告 定理', () => {
+      editor.chain().focus().insertContent({ type: 'githubAlert', attrs: { kind: 'TIP' },
+        content: [{ type: 'paragraph' }] }).run()
+    })
+    add('tasks', '任务清单', 'TODO 复选框 待办 checklist', () => editor?.chain().focus().toggleTaskList().run())
+    add('image', '图片', '照片 image', handlers.pickImage)
+    add('link', '插入链接', '网址 link', handlers.openLink)
+    add('heading', '一级标题', '章节 heading h1', () => api.setHeading(1))
+    return items
+  }, [api, editor, handlers])
+
+  const chooseSlashCommand = (match: SlashCommandMatch, item: CommandItem) => {
+    const instance = editorRef.current
+    if (instance && !instance.isDestroyed && removeSlashCommand(instance, match)) item.run()
+  }
+  const slashIndex = (match: SlashCommandMatch) =>
+    slashChoice?.from === match.from && slashChoice.query === match.query ? slashChoice.index : 0
+  slashKeys.current = (event, match) => {
+    const matches = filterCommandItems(insertCommands, match.query)
+    if (!matches.length) return false
+    const index = slashIndex(match) % matches.length
+    if (event.key === 'Enter') chooseSlashCommand(match, matches[index])
+    else {
+      const delta = event.key === 'ArrowUp' ? -1 : 1
+      setSlashChoice({ from: match.from, query: match.query, index: (index + delta + matches.length) % matches.length })
+    }
+    return true
+  }
+
+  const paletteItems = useMemo(() => {
+    if (!commandPaletteMode) return []
+    const documents = [...activeDocs].sort((left, right) => Number(openDocumentIds.includes(right.id)) -
+      Number(openDocumentIds.includes(left.id)))
+    const documentItems: CommandItem[] = documents.map((doc) => ({
+      id: `doc:${doc.id}`, label: docLabel(doc.id === currentId ? { ...doc, title } : doc), group: '文档',
+      keywords: '笔记 草稿 标签页 打开 切换', description: doc.id === currentId ? '当前文档' :
+        openDocumentIds.includes(doc.id) ? '已打开' : undefined,
+      run: () => { if (switchDoc(doc.id)) api.focus() },
+    }))
+    const headingItems: CommandItem[] = editor ? actions.getOutline(editor).map(({ pos, text, level }) => ({
+      id: `heading:${pos}`, label: text, keywords: '章节 标题 大纲 跳转', group: '章节', description: `H${level}`,
+      run: () => { if (!editor.isDestroyed) actions.gotoPos(editor, pos) },
+    })) : []
+    const view: CommandItem[] = [
+      { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
+      { id: 'theme-light', label: '切换浅色主题', keywords: '白天 亮色 light', group: '视图', run: () => api.setTheme('light') },
+      { id: 'theme-system', label: '主题跟随系统', keywords: '自动 system', group: '视图', run: () => api.setTheme('system') },
+    ]
+    const editing: CommandItem[] = reading ? [] : [
+      ...insertCommands,
+      ...([
+        ['wechat', '复制微信公众号排版', '微信 公众号 SVG'],
+        ['card-image', '导出高清长图与知识卡片', '卡片 长图 PNG 海报 四季'],
+        ...(cloudConfig ? [['cloud-share', '生成公开分享链接', '分享 只读 链接 云端'] as const] : []),
+        ['zhihu-copy', '复制知乎排版', '知乎 富文本'],
+        ['zhihu-draft', '存到知乎草稿箱', '知乎 存草稿'],
+        ['plain', '下载 Markdown（.md）', '保存 导出 md'],
+        ['docx', '导出 Word', '报告 docx'],
+        ['pdf', '导出 PDF', '打印 文档'],
+      ] as const).map(([format, label, keywords]) => ({
+        id: format, label, keywords, group: '导出', run: () => chooseSaveFormat(format),
+      })),
+      { id: 'new-document', label: '新建文档', group: '文档', keywords: '草稿 新标签页', run: () => createDocument() },
+      { id: 'search-document', label: '查找和替换正文', group: '文档', keywords: '搜索 内容 Ctrl F', run: handlers.openSearch },
+      ...(handlers.openMarkdownSource ? [{ id: 'markdown-source', label: '编辑 Markdown 源码', group: '文档',
+        keywords: '原文 source', run: handlers.openMarkdownSource }] : []),
+    ]
+    return commandPaletteMode === 'documents' ? [...documentItems, ...headingItems, ...editing, ...view] :
+      [...editing, ...documentItems, ...headingItems, ...view]
+  }, [activeDocs, api, chooseSaveFormat, commandPaletteMode, createDocument, currentId, editor, handlers,
+    insertCommands, openDocumentIds, reading, switchDoc, title])
+
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || !slashMatch || commandPaletteMode || reading) return
+    const selected = slashIndex(slashMatch)
+    const count = filterCommandItems(insertCommands, slashMatch.query).length
+    const surface = editor.view.dom
+    surface.setAttribute('aria-controls', 'zh-slash-command-list')
+    if (selected < count) surface.setAttribute('aria-activedescendant', `zh-slash-command-list-${selected}`)
+    return () => {
+      surface.removeAttribute('aria-controls')
+      surface.removeAttribute('aria-activedescendant')
+    }
+  }, [editor, commandPaletteMode, insertCommands, reading, slashChoice, slashMatch])
 
   const confirmMath = useCallback(
     (latex: string, display: boolean) => {
@@ -2398,6 +2519,10 @@ export default function DadealbitEditor() {
 
   return (
     <div className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+      {commandPaletteMode && <CommandPalette items={paletteItems} onClose={() => setCommandPaletteMode(undefined)} />}
+      {slashMatch && !commandPaletteMode && !reading && <SlashCommandMenu items={insertCommands} query={slashMatch.query}
+        anchor={slashMatch.anchor} listId="zh-slash-command-list" selectedIndex={slashIndex(slashMatch)}
+        onSelect={(item) => chooseSlashCommand(slashMatch, item)} />}
       <style>{interactivePublicationCss}</style>
       {!reading && scratchOpen && currentId && <ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} />}
       {lesson && <TeachingMode {...lesson} onClose={() => setLesson(null)} />}
@@ -2834,6 +2959,7 @@ export default function DadealbitEditor() {
         initialLatex={mathSeed.latex}
         initialCaret={mathSeed.caret}
         initialDisplay={mathSeed.display}
+        startWithOcr={mathSeed.startWithOcr}
         onClose={() => setMathOpen(false)}
         onConfirm={confirmMath}
         onPlot={PLOT_TOOLS && mathSeed.pos !== null ? plotMath : undefined}

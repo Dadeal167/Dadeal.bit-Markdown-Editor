@@ -21,6 +21,7 @@ import { projectZhihuMarkdown } from './zhihuCompatibility'
 import { documentMacros } from './math/documentMacros'
 import { expandDocumentMacros } from './math/expandDocumentMacros'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
+import { projectPortableMarkdown } from './tiptap/portableMarkdown'
 
 export const ZHIHU_ADDR_KEY = 'md-editor-zhihu-addr-v1'
 export const ZHIHU_TOKEN_KEY = 'md-editor-zhihu-v1'
@@ -91,7 +92,7 @@ export async function exportZhihuMarkdown(
 ): Promise<ExportOutcome> {
   const source = opts.doc ?? editor.state.doc
   const doc = __BUILD_MODE__ === 'effect' && hasEditionBlocks(source) ? editionDocument(source, 'zhihu') : source
-  const raw = projectImportedImages(getMarkdown(editor, doc), false)
+  const raw = projectImportedImages(getMarkdown(editor, projectPortableMarkdown(doc)), false)
   const macros = documentMacros(doc).macros
   const resolveEquation = createEquationExportResolver(editor, (latex) => expandDocumentMacros(latex, macros).latex, doc)
   const mdWithCaptions = __BUILD_MODE__ === 'effect' ? await projectZhihuMarkdown(projectObjectMarkdown(raw, doc), doc) : raw

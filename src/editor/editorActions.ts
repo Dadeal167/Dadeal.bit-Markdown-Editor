@@ -817,8 +817,8 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | '
   if (!root) return raw
   if (format === 'interactive') markHandoutGeometryImages(root, content)
   const { macros } = documentMacros(content)
+  projectPortableBlocks(root, format === 'zhihu')
   if (__BUILD_MODE__ === 'effect') {
-    projectPortableBlocks(root)
     for (const code of root.querySelectorAll(`pre > code.language-${MACRO_LANGUAGE}`)) code.parentElement?.remove()
   }
   if (__BUILD_MODE__ === 'effect') projectObjectHtml(root, content, format === 'zhihu')

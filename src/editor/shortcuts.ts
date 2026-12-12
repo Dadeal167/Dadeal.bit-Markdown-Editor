@@ -43,20 +43,22 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
 
   { id: 'formula', group: '插入', label: '插入公式', def: 'Mod-Shift-M' },
   { id: 'table', group: '插入', label: '插入表格', def: 'Mod-Shift-T' },
-  { id: 'link', group: '插入', label: '插入链接', def: 'Mod-K' },
+  { id: 'link', group: '插入', label: '插入链接', def: 'Mod-Alt-L' },
   // 原本是 Mod-Shift-I，但那是 Chrome/Edge 打开开发者工具的保留键，网页拦不住
   { id: 'image', group: '插入', label: '插入图片', def: 'Mod-Shift-P' },
   { id: 'video', group: '插入', label: '插入视频', def: null },
 
   { id: 'save', group: '文件', label: '保存 .md', def: 'Mod-S' },
   { id: 'open', group: '文件', label: '打开 .md', def: 'Mod-O' },
-  { id: 'exportPdf', group: '文件', label: '存为 PDF', def: 'Mod-P' },
+  { id: 'exportPdf', group: '文件', label: '存为 PDF', def: 'Mod-Alt-P' },
   { id: 'exportHtml', group: '文件', label: '导出 HTML', def: null },
   { id: 'newDoc', group: '文件', label: '新建文档', def: 'Mod-Alt-N' },
   { id: 'docs', group: '文件', label: '我的文档', def: 'Mod-Alt-D' },
+  { id: 'quickOpen', group: '文件', label: '命令面板（文档）', def: 'Mod-P' },
 
   { id: 'markdownInput', group: '视图', label: '切换 Markdown 输入', def: 'Mod-Shift-K' },
   { id: 'outline', group: '视图', label: '大纲', def: 'Mod-Alt-O' },
+  { id: 'commandPalette', group: '视图', label: '命令面板', def: 'Mod-K' },
   { id: 'fullscreen', group: '视图', label: '全屏', def: 'Mod-Shift-F' },
   ...(__BUILD_MODE__ === 'effect' ? [{ id: 'toolbarOrb', group: '视图' as const, label: '显示悬浮球', def: 'Mod-Alt-T' }] : []),
   ...(__BUILD_MODE__ === 'effect' ? [{ id: 'readingMode', group: '视图' as const, label: '切换阅读模式', def: 'Mod-Alt-R' }] : []),
@@ -82,6 +84,9 @@ export function loadBindings(): Bindings {
     const raw = localStorage.getItem(SHORTCUTS_KEY)
     if (!raw) return base
     const saved = JSON.parse(raw) as Bindings
+    // 旧版本保存了默认值，迁移曾由链接与 PDF 占用的两个默认组合。
+    if (!Object.hasOwn(saved, 'commandPalette') && saved.link === 'Mod-K') delete saved.link
+    if (!Object.hasOwn(saved, 'quickOpen') && saved.exportPdf === 'Mod-P') delete saved.exportPdf
     for (const a of SHORTCUT_ACTIONS) {
       if (Object.prototype.hasOwnProperty.call(saved, a.id)) {
         const v = saved[a.id]

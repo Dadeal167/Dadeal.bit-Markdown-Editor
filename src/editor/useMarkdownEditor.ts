@@ -3,7 +3,6 @@ import DOMPurify from 'dompurify'
 import { useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
-import StarterKit from '@tiptap/starter-kit'
 import { CharacterCount, Placeholder } from '@tiptap/extensions'
 import { TableKit } from '@tiptap/extension-table'
 import { SafeImage } from './tiptap/SafeImage'
@@ -38,6 +37,7 @@ import { WikiLink } from './tiptap/WikiLink'
 import { EditionBlock } from './tiptap/EditionBlock'
 import { ReadingMode } from './tiptap/ReadingMode'
 import { FrontMatter, GithubAlert, StarterKitWithTasks } from './tiptap/portableMarkdown'
+import { SlashCommands, type SlashCommandMatch } from './commands/SlashCommands'
 
 interface MarkdownStorage {
   parser?: { parse: (content: string, options?: { inline?: boolean }) => string }
@@ -102,6 +102,10 @@ interface Options {
   onReady?(editor: Editor): void
   captureImageTarget?(): { isCurrent(): boolean; save?(dataUrl: string): Promise<string | undefined> }
   onPasteLink?(editor: Editor, address: string, label?: string): boolean
+  slash: {
+    onChange(match: SlashCommandMatch | null): void
+    onKeyDown(event: KeyboardEvent, match: SlashCommandMatch): boolean
+  }
 }
 
 /**
@@ -161,7 +165,7 @@ function singleClipboardLink(html: string) {
   return address ? { address, label } : undefined
 }
 
-export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, onReady, captureImageTarget, onPasteLink }: Options) {
+export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, onReady, captureImageTarget, onPasteLink, slash }: Options) {
   const editorRef = useRef<Editor | null>(null)
   /* 界面的 onUpdate 是每次渲染新建的闭包，而编辑器只建一次 —— 存进 ref 里拿最新的，
      否则会一直调用第一次渲染时那个（它捕获的 state 可能早就过期了） */
@@ -171,6 +175,8 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
   imageTargetRef.current = captureImageTarget
   const pasteLinkRef = useRef(onPasteLink)
   pasteLinkRef.current = onPasteLink
+  const slashRef = useRef(slash)
+  slashRef.current = slash
   /** 待办的那次"交 Markdown"；null = 没有待办 */
   const pendingTimer = useRef<number | null>(null)
   /** 这一轮"脏"是从什么时候开始的（用来算最大等待） */
@@ -248,7 +254,11 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
 
   const editor = useEditor({
     extensions: [
-      (__BUILD_MODE__ === 'effect' ? StarterKitWithTasks : StarterKit).configure({
+      SlashCommands.configure({
+        onChange: (match) => slashRef.current.onChange(match),
+        onKeyDown: (event, match) => slashRef.current.onKeyDown(event, match),
+      }),
+      StarterKitWithTasks.configure({
         codeBlock: false,
         undoRedo: false,
         heading: { levels: __BUILD_MODE__ === 'effect' ? [1, 2, 3, 4, 5, 6] : [1, 2, 3] },
@@ -284,8 +294,9 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
       DimColorFix,
       // 搜索高亮：也是 decoration，搜完不会在文档里留下任何痕迹
       SearchHighlight,
+      GithubAlert,
       ...(__BUILD_MODE__ === 'effect' ? [WritingFocus, EquationNumbering, ObjectNumbering, ObjectReference, ChapterManagement,
-        ScholarReference, FootnoteDefinition, MathStatement, WikiLink, EditionBlock, ReadingMode, FrontMatter, GithubAlert] : []),
+        ScholarReference, FootnoteDefinition, MathStatement, WikiLink, EditionBlock, ReadingMode, FrontMatter] : []),
     ],
     // ⚠️ 初始内容**不能**交给 content: 直接解析 —— 那会绕过公式保护，
     //    $…$ 里的 \{ \} \% \# 会被 Markdown 的转义规则吃掉（实测：$\left \{ x \right \}$

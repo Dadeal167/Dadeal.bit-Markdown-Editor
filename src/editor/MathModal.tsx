@@ -83,13 +83,14 @@ interface Props {
   initialLatex: string
   initialCaret?: number
   initialDisplay: boolean
+  startWithOcr?: boolean
   macros?: MathMacros
   onClose(): void
   onConfirm(latex: string, display: boolean): void
   onPlot?(latex: string, display: boolean, caret?: number): void
 }
 
-export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, macros = EMPTY_MACROS, onClose, onConfirm, onPlot }: Props) {
+export default function MathModal({ open, initialLatex, initialCaret, initialDisplay, startWithOcr, macros = EMPTY_MACROS, onClose, onConfirm, onPlot }: Props) {
   const [display, setDisplay] = useState(initialDisplay)
   const [tex, setTex] = useState(initialLatex)
   const [openCat, setOpenCat] = useState<string | null>(null)
@@ -202,11 +203,13 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
     setDropdown(null)
     setFullscreen(false)
     setLibraryOpen(false)
+    setOcrOpen(Boolean(startWithOcr))
+    setOcrSeedImage(null)
     const position = initialCaret ?? initialLatex.length
     setCaret(position)
     setAcIndex(0)
     setAcDismissed(true)
-    if (initialCaret !== undefined) return
+    if (initialCaret !== undefined || startWithOcr) return
     const frame = requestAnimationFrame(() => {
       const ta = taRef.current
       if (!ta || ta.closest('[role="dialog"]')?.contains(document.activeElement)) return

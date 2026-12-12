@@ -19,6 +19,7 @@ interface UseEditorShortcutsOptions {
   openDocs: () => void
   openSearch: () => void
   openShortcuts: () => void
+  openCommandPalette: (documentsFirst?: boolean) => void
 }
 
 /** 集中管理全局快捷键绑定、回调注册与键盘事件拦截（修复每次渲染重复注册 32 个闭包的问题） */
@@ -32,6 +33,7 @@ export function useEditorShortcuts({
   openDocs,
   openSearch,
   openShortcuts,
+  openCommandPalette,
 }: UseEditorShortcutsOptions): void {
   useEffect(() => {
     shortcuts.applyBindings(loadBindings())
@@ -64,24 +66,35 @@ export function useEditorShortcuts({
       exportHtml: () => api.exportHtmlFile(),
       newDoc: () => createDocument(),
       docs: openDocs,
+      quickOpen: () => openCommandPalette(true),
       markdownInput: () => api.toggleMarkdownInput(),
       outline: () => api.toggleOutline(),
+      commandPalette: () => openCommandPalette(),
       fullscreen: () => api.toggleFullscreen(),
       toolbarOrb: () => window.dispatchEvent(new Event(TOOLBAR_ORB_REVEAL_EVENT)),
       tools: () => window.dispatchEvent(new Event(TOOLBAR_TOOLS_EVENT)),
       readingMode: toggleReading,
       shortcuts: openShortcuts,
     })
-  }, [api, saveCurrentFile, createDocument, toggleReading, openDocs, openShortcuts])
+  }, [api, saveCurrentFile, createDocument, toggleReading, openDocs, openShortcuts, openCommandPalette])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 设置面板自己在录制；其它弹窗开着时也不抢键
-      if (shortcutsOpen) return
-      if (document.querySelector('.zh-modal-mask')) return
-
+      if (shortcutsOpen || e.isComposing || e.keyCode === 229) return
       const key = normalizeEvent(e)
       const id = key ? shortcuts.match(key) : null
+      if (document.querySelector('[data-command-palette][open]')) {
+        if (id === 'commandPalette' || id === 'quickOpen') e.preventDefault()
+        return
+      }
+      if (document.querySelector('.zh-modal-mask')) return
+      if (id === 'commandPalette' || id === 'quickOpen') {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) shortcuts.run(id)
+        return
+      }
       if (reading && (e.key === 'Escape' || id === 'readingMode')) {
         e.preventDefault()
         e.stopPropagation()
