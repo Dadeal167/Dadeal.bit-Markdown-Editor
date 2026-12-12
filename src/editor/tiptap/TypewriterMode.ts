@@ -12,7 +12,7 @@ const SMOOTH_DURATION = 220
 const NAVIGATION_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
 const EDIT_KEYS = new Set(['Enter', 'Backspace', 'Delete'])
 const INPUT_TYPES = new Set(['insertText', 'insertParagraph', 'insertLineBreak', 'deleteContentBackward', 'deleteContentForward'])
-const BLOCKING_UI = 'dialog[open], [role="dialog"]:not(dialog), .zh-modal-mask, .zh-menu, .zh-search, .zh-editor-context, [data-slash-command-menu]'
+const BLOCKING_UI = 'dialog[open], [role="dialog"]:not(dialog), .zh-modal-mask, .zh-menu, .zh-search, .zh-editor-context, [data-slash-command-menu], [data-academic-assistant]'
 
 export function loadTypewriterMode() {
   try { return localStorage.getItem(STORAGE_KEY) === 'on' }

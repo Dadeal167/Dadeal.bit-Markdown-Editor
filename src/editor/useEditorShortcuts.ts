@@ -13,6 +13,7 @@ interface UseEditorShortcutsOptions {
   api: EditorApi
   reading: boolean
   shortcutsOpen: boolean
+  academicAssistantOpen: boolean
   saveCurrentFile: () => void
   createDocument: () => void
   toggleReading: () => void
@@ -27,6 +28,7 @@ export function useEditorShortcuts({
   api,
   reading,
   shortcutsOpen,
+  academicAssistantOpen,
   saveCurrentFile,
   createDocument,
   toggleReading,
@@ -81,7 +83,7 @@ export function useEditorShortcuts({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // 设置面板自己在录制；其它弹窗开着时也不抢键
-      if (shortcutsOpen || e.isComposing || e.keyCode === 229) return
+      if (shortcutsOpen || academicAssistantOpen || e.isComposing || e.keyCode === 229) return
       const key = normalizeEvent(e)
       const id = key ? shortcuts.match(key) : null
       if (document.querySelector('[data-command-palette][open]')) {
@@ -134,5 +136,5 @@ export function useEditorShortcuts({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [reading, shortcutsOpen, toggleReading, openSearch])
+  }, [reading, shortcutsOpen, academicAssistantOpen, toggleReading, openSearch])
 }

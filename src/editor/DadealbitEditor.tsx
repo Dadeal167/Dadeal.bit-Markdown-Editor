@@ -152,6 +152,7 @@ const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'f
 const SlideDeckModal = lazy(() => import('./publication/SlideDeckModal'))
 const KnowledgeGraphModal = lazy(() => import('./workspace/KnowledgeGraphModal'))
 const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
+const AcademicAssistantDrawer = lazy(() => import('./ai/AcademicAssistantDrawer'))
 
 interface MathSeed {
   caret?: number
@@ -251,6 +252,8 @@ export default function DadealbitEditor() {
   const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
   const [slideDeck, setSlideDeck] = useState<SlideDeck | null>(null)
   const [knowledgeGraph, setKnowledgeGraph] = useState<{ drafts: GraphDraft[]; currentId: string; initialView: KnowledgeGraphView }>()
+  const [academicAssistantOpen, setAcademicAssistantOpen] = useState(false)
+  const closeAcademicAssistant = useCallback(() => setAcademicAssistantOpen(false), [])
   const [splitOpen, setSplitOpen] = useState(false)
   const [splitRatio, setSplitRatio] = useState(50)
   const [practiceOpen, setPracticeOpen] = useState(false)
@@ -1199,7 +1202,7 @@ export default function DadealbitEditor() {
     if (editor) editorRef.current = editor
   }, [editor])
 
-  const typewriterActive = typewriter && !reading && !splitOpen && !lesson && !slideDeck && !knowledgeGraph
+  const typewriterActive = typewriter && !reading && !splitOpen && !lesson && !slideDeck && !knowledgeGraph && !academicAssistantOpen
   const typewriterMounted = useRef(false)
   useLayoutEffect(() => {
     if (!typewriterMounted.current) {
@@ -2413,6 +2416,7 @@ export default function DadealbitEditor() {
     api,
     reading,
     shortcutsOpen,
+    academicAssistantOpen,
     saveCurrentFile,
     createDocument,
     toggleReading,
@@ -2421,6 +2425,8 @@ export default function DadealbitEditor() {
     openShortcuts: openShortcutsModal,
     openCommandPalette,
   })
+
+  const getAssistantDocumentId = useCallback(() => currentIdRef.current, [])
 
   const handlers: ToolbarHandlers = useMemo(
     () => ({
@@ -2438,6 +2444,7 @@ export default function DadealbitEditor() {
       openSlideDeck,
       openBacklinks: () => openKnowledgeGraph('links'),
       openKnowledgeGraph: () => openKnowledgeGraph('graph'),
+      openAcademicAssistant: () => setAcademicAssistantOpen(true),
       toggleSplitView: () => setSplitOpen((open) => !open),
       splitView: splitOpen,
       toggleTypewriterMode,
@@ -2588,6 +2595,8 @@ export default function DadealbitEditor() {
       ...(!reading ? [{ id: 'split-view', label: '切换左右分屏（对照草稿 / 源码）', keywords: '双栏 左右双栏分屏 Markdown split',
         group: '视图', run: handlers.toggleSplitView }] : []),
       ...(!reading ? [
+        { id: 'academic-assistant', label: '打开 AI 学术助手（润色 / 推导检查）', keywords: 'AI 润色 诊断 学术', group: '视图',
+          run: handlers.openAcademicAssistant },
         { id: 'typewriter', label: '切换打字机居中模式', keywords: '光标 居中 跟随 typewriter', group: '视图', run: handlers.toggleTypewriterMode },
         { id: 'writing-goal', label: '设置写作字数目标', keywords: '字数 进度 阅读 goal', group: '视图', run: handlers.openWritingGoal },
       ] : []),
@@ -2665,6 +2674,9 @@ export default function DadealbitEditor() {
       </Suspense>}
       {knowledgeGraph && <Suspense fallback={null}>
         <KnowledgeGraphModal {...knowledgeGraph} onOpen={openGraphDraft} onClose={() => setKnowledgeGraph(undefined)} />
+      </Suspense>}
+      {academicAssistantOpen && editor && !reading && <Suspense fallback={null}>
+        <AcademicAssistantDrawer editor={editor} documentId={currentId} getDocumentId={getAssistantDocumentId} onClose={closeAcademicAssistant} />
       </Suspense>}
       {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
       {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
