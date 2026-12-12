@@ -198,6 +198,15 @@ function escapeXmlText(text: string): string {
     .replace(/"/g, '&quot;')
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
 async function fetchImageAsDataUrl(url: string): Promise<string | null> {
   if (url.startsWith('data:image/')) return url
   if (!/^https?:\/\//i.test(url)) return null
@@ -205,15 +214,55 @@ async function fetchImageAsDataUrl(url: string): Promise<string | null> {
     const resp = await fetch(url, { mode: 'cors', credentials: 'omit' })
     if (!resp.ok) return null
     const blob = await resp.blob()
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-      reader.onerror = () => reject(reader.error)
-      reader.readAsDataURL(blob)
-    })
+    const dataUrl = await blobToDataUrl(blob)
+    return dataUrl.startsWith('data:image/') ? dataUrl : null
   } catch {
     return null
   }
+}
+
+/** 仅用于导出副本：把超大原图等比压缩到卡片所需分辨率，缩小 SVG 体积并避免内存/画布超限 */
+async function optimizeCardImageDataUrl(dataUrl: string): Promise<string> {
+  if (!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml') || dataUrl.length <= 160_000) {
+    return dataUrl
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('decode failed'))
+      el.src = dataUrl
+    })
+    const w = img.naturalWidth
+    const h = img.naturalHeight
+    if (!(w > 0 && h > 0)) return dataUrl
+    const maxW = 1280
+    const maxH = 1920
+    const ratio = Math.min(1, maxW / w, maxH / h)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w * ratio))
+    canvas.height = Math.max(1, Math.round(h * ratio))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return dataUrl
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const jpeg = canvas.toDataURL('image/jpeg', 0.86)
+    return jpeg.length > 0 && jpeg.length < dataUrl.length ? jpeg : dataUrl
+  } catch {
+    return dataUrl
+  }
+}
+
+async function waitForImages(root: ParentNode): Promise<void> {
+  const imgs = [...root.querySelectorAll('img')]
+  if (!imgs.length) return
+  await Promise.all(
+    imgs.map((img) => {
+      if (img.complete && img.naturalWidth > 0) return Promise.resolve()
+      return img.decode().catch(() => undefined)
+    }),
+  )
 }
 
 function cardStyleCss(t: CardThemeSpec): string {
@@ -282,20 +331,20 @@ async function prepareBodyBlocks(editor: Editor, theme: CardThemeSpec): Promise<
     }
   }
 
-  // 2. 把外部图片转成 data URI，防止 canvas 污染；无法跨域读取的图片降级为安全文字提示
+  // 2. 把外部图片转成 data URI，并对超大嵌入图做导出副本压缩，防止 canvas 污染或 SVG 体积爆炸
   for (const img of [...tpl.content.querySelectorAll('img')]) {
     if (img.closest('svg')) continue
+    img.removeAttribute('srcset')
+    img.removeAttribute('loading')
     const src = img.getAttribute('src') || ''
-    if (!src.startsWith('data:image/')) {
-      const dataUrl = await fetchImageAsDataUrl(src)
-      if (dataUrl) {
-        img.setAttribute('src', dataUrl)
-      } else {
-        const note = document.createElement('div')
-        note.style.cssText = `padding:8px 10px;border:1px dashed ${theme.cardBorder};border-radius:6px;font-size:12px;color:${theme.muted};text-align:center;margin:8px 0;`
-        note.textContent = `〔外链图片${img.alt ? ` · ${img.alt}` : ''}〕`
-        img.replaceWith(note)
-      }
+    const dataUrl = src.startsWith('data:image/') ? src : await fetchImageAsDataUrl(src)
+    if (dataUrl && dataUrl.startsWith('data:image/')) {
+      img.setAttribute('src', await optimizeCardImageDataUrl(dataUrl))
+    } else {
+      const note = document.createElement('div')
+      note.style.cssText = `padding:8px 10px;border:1px dashed ${theme.cardBorder};border-radius:6px;font-size:12px;color:${theme.muted};text-align:center;margin:8px 0;`
+      note.textContent = `〔外链图片${img.alt ? ` · ${img.alt}` : ''}〕`
+      img.replaceWith(note)
     }
   }
 
@@ -319,8 +368,8 @@ async function renderMarkupToPng(
   width: number,
   height: number,
   scale: 2 | 3,
-): Promise<{ blob: Blob; dataUrl: string }> {
-  const safeHeight = Math.max(120, Math.min(12000, Math.ceil(height)))
+): Promise<{ blob: Blob; dataUrl: string; pixelWidth: number; pixelHeight: number }> {
+  const safeHeight = Math.max(120, Math.min(24000, Math.ceil(height)))
   const safeXhtml = innerXhtml.replace(/&nbsp;/g, '&#160;')
   const svgDoc = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${safeHeight}" viewBox="0 0 ${width} ${safeHeight}">
@@ -340,30 +389,28 @@ async function renderMarkupToPng(
       el.src = src
     })
 
-  let img: HTMLImageElement
-  if (svgDoc.length <= 1_200_000) {
-    try {
-      img = await loadSvgImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgDoc)}`)
-    } catch {
-      const blobUrl = URL.createObjectURL(new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' }))
-      try { img = await loadSvgImage(blobUrl) } finally { URL.revokeObjectURL(blobUrl) }
-    }
-  } else {
-    const blobUrl = URL.createObjectURL(new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' }))
-    try { img = await loadSvgImage(blobUrl) } finally { URL.revokeObjectURL(blobUrl) }
-  }
+  // 关键：Chromium/Edge 对 blob: URL 的 SVG foreignObject 绘制到 Canvas 会触发 Tainted canvas 报错，
+  // 必须始终使用 data:image/svg+xml;base64,...（通过原生 FileReader 编码，无大小限制且永不污染画布）。
+  const svgDataUrl = await blobToDataUrl(new Blob([svgDoc], { type: 'image/svg+xml;charset=utf-8' }))
+  const img = await loadSvgImage(svgDataUrl)
+
+  const maxCanvasHeight = 16000
+  const effectiveScale = safeHeight * scale > maxCanvasHeight ? Math.max(1, maxCanvasHeight / safeHeight) : scale
+  const pixelWidth = Math.max(1, Math.round(width * effectiveScale))
+  const pixelHeight = Math.max(1, Math.round(safeHeight * effectiveScale))
+
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(width * scale)
-  canvas.height = Math.round(safeHeight * scale)
+  canvas.width = pixelWidth
+  canvas.height = pixelHeight
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('浏览器不支持 Canvas 2D 渲染')
-  ctx.scale(scale, scale)
+  ctx.scale(effectiveScale, effectiveScale)
   ctx.drawImage(img, 0, 0, width, safeHeight)
   const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('生成 PNG 失败'))), 'image/png')
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('生成 PNG 失败，文章过长时建议改用「3:4 知识卡片」分页导出'))), 'image/png')
   })
-  const dataUrl = canvas.toDataURL('image/png')
-  return { blob, dataUrl }
+  const dataUrl = await blobToDataUrl(blob)
+  return { blob, dataUrl, pixelWidth, pixelHeight }
 }
 
 function serializeToXhtml(el: Element): string {
@@ -445,10 +492,11 @@ export async function renderDocumentCardImages(
       const width = 640
       const pageEl = buildPageContainer(theme, width, null, cleanTitle, blocks, 1, 1, options.watermark)
       stage.appendChild(pageEl)
+      await waitForImages(pageEl)
       const measuredHeight = Math.max(320, Math.ceil(pageEl.getBoundingClientRect().height))
       const xhtml = serializeToXhtml(pageEl)
-      const { blob, dataUrl } = await renderMarkupToPng(xhtml, css, width, measuredHeight, options.scale)
-      return [{ index: 1, width: width * options.scale, height: measuredHeight * options.scale, blob, dataUrl }]
+      const { blob, dataUrl, pixelWidth, pixelHeight } = await renderMarkupToPng(xhtml, css, width, measuredHeight, options.scale)
+      return [{ index: 1, width: pixelWidth, height: pixelHeight, blob, dataUrl }]
     }
 
     // 3:4 知识卡片模式（540 × 720 逻辑像素 -> 2× 为 1080 × 1440，3× 为 1620 × 2160）
@@ -472,6 +520,7 @@ export async function renderDocumentCardImages(
     for (const block of blocks) {
       probe.innerHTML = ''
       probe.appendChild(block.cloneNode(true))
+      await waitForImages(probe)
       const bh = Math.ceil(probe.getBoundingClientRect().height) + 12
       const limit = groups.length === 0 ? maxBodyHFirst : maxBodyHNext
       if (current.length > 0 && currentH + bh > limit) {
@@ -498,14 +547,15 @@ export async function renderDocumentCardImages(
         options.watermark,
       )
       stage.appendChild(pageEl)
+      await waitForImages(pageEl)
       const actualH = Math.max(cardH, Math.ceil(pageEl.getBoundingClientRect().height))
       const xhtml = serializeToXhtml(pageEl)
       pageEl.remove()
-      const { blob, dataUrl } = await renderMarkupToPng(xhtml, css, cardW, actualH, options.scale)
+      const { blob, dataUrl, pixelWidth, pixelHeight } = await renderMarkupToPng(xhtml, css, cardW, actualH, options.scale)
       pages.push({
         index: i + 1,
-        width: cardW * options.scale,
-        height: actualH * options.scale,
+        width: pixelWidth,
+        height: pixelHeight,
         blob,
         dataUrl,
       })
