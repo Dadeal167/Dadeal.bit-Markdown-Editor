@@ -54,6 +54,7 @@ export interface ToolbarHandlers {
   toggleReadingMode?: () => void
   toggleScratchPad?: () => void
   openTeachingMode?: () => void
+  openSlideDeck(): void
   openPracticeTools?: () => void
   openVariantTools?: () => void
   insertLectureBlock?: (language: 'dadealbit-plot' | 'dadealbit-quiz') => void
@@ -246,6 +247,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ]),
       ...section('视图', [
         commandPalette,
+        { key: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 幻灯片 四季 放映 slides', onClick: handlers.openSlideDeck },
         ...readingMode,
         ...(__BUILD_MODE__ === 'effect' ? [outline] : []),
         ...writingMode,

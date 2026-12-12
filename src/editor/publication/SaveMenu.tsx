@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconExport, IconSave } from '../icons'
 import { useAnchoredMenu } from '../useAnchoredMenu'
 
-import type { SaveFormat } from './saveOptions'
+import { LATEX_EXPORT_LABEL, type SaveFormat } from './saveOptions'
 
 const groupLabels = {
   markdown: 'Markdown 选项',
@@ -127,6 +127,7 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
             {action('plain', 'Markdown（.md）')}
             {fullEditor && action('docx', 'Word（.docx）')}
             {action('pdf', 'PDF')}
+            {action('latex', LATEX_EXPORT_LABEL, '用 XeLaTeX 编译。含图片或参考文献时打包 ZIP。')}
           </> : <>
             {!group && <>
               {localFileName && action('local', '保存到原文件', localFileName)}
@@ -139,6 +140,7 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
             </>}
             {group === 'markdown' && <>
               {fullEditor && action('zip', '连图片一起打包（ZIP）', '打包 Markdown 和本地图片，保留动图。')}
+              {action('latex', LATEX_EXPORT_LABEL, '用 XeLaTeX 编译。含图片或参考文献时打包 ZIP。')}
               {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
               {fullEditor && action('editions', '一稿多版')}
             </>}

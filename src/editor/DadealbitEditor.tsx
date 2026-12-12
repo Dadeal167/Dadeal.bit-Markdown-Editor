@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -36,6 +36,7 @@ import SearchBox from './SearchBox'
 import MarkdownSourceModal from './workspace/MarkdownSourceModal'
 import PublicationLayoutModal from './publication/PublicationLayoutModal'
 import TeachingMode from './publication/TeachingMode'
+import type { SlideDeck } from './publication/slideDeck'
 import PracticeTools from './publication/PracticeTools'
 import VariantTools from './publication/VariantTools'
 import { interactivePublicationCss, projectInteractiveHandout } from './publication/interactiveHandout'
@@ -82,7 +83,7 @@ import * as actions from './editorActions'
 import SaveMenu from './publication/SaveMenu'
 import ExportCardModal from './publication/ExportCardModal'
 import { copyForWechatOfficialAccount } from './publication/wechatExport'
-import type { PublicationFormat, SaveFormat } from './publication/saveOptions'
+import { LATEX_EXPORT_LABEL, type PublicationFormat, type SaveFormat } from './publication/saveOptions'
 import { loadLocalMarkdownFiles, storeLocalMarkdownFile } from './docStore'
 import {
   includeSourceFrontMatter, localFileMatches, localFilePickers, markdownHash, markdownTypes, projectImportedImages,
@@ -145,6 +146,7 @@ const SAVE_DELAY_MS = 1200
 const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
 const ZHIHU_LINK_IMPORT = LOCAL_FILE_EDITING || import.meta.env.MODE === 'online'
 const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
+const SlideDeckModal = lazy(() => import('./publication/SlideDeckModal'))
 
 interface MathSeed {
   caret?: number
@@ -238,6 +240,7 @@ export default function DadealbitEditor() {
   const slashKeys = useRef<(event: KeyboardEvent, match: SlashCommandMatch) => boolean>(() => false)
   const [scratchOpen, setScratchOpen] = useState(false)
   const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
+  const [slideDeck, setSlideDeck] = useState<SlideDeck | null>(null)
   const [practiceOpen, setPracticeOpen] = useState(false)
   const [variantsOpen, setVariantsOpen] = useState(false)
   const exportingWord = useRef(false)
@@ -2092,6 +2095,20 @@ export default function DadealbitEditor() {
       return
     }
     const instance = editorRef.current
+    if (format === 'latex') {
+      if (!instance || instance.isDestroyed) return
+      const source = instance.state.doc
+      const title = titleRef.current
+      flash('正在生成 LaTeX 源码…')
+      void import('./publication/exportLatex')
+        .then(({ exportLatex }) => exportLatex(instance, title, source))
+        .then(({ blob, filename, warnings }) => {
+          actions.downloadBlob(filename, blob)
+          flash(`已导出「${filename}」。请用 XeLaTeX 编译。${warnings.join('。')}`, 'export')
+        })
+        .catch((error: unknown) => flash(error instanceof Error ? `LaTeX 导出失败。${error.message}` : 'LaTeX 导出失败。'))
+      return
+    }
     if (format === 'wechat') {
       if (!instance || instance.isDestroyed) return
       flash('正在生成微信公众号矢量公式排版…')
@@ -2146,7 +2163,7 @@ export default function DadealbitEditor() {
       finishExportReview(format)
     }
     void saveAs(format, layout)
-  }, [assetScope, exportContentsTitle, finishExportReview, publication, saveAs])
+  }, [assetScope, exportContentsTitle, finishExportReview, flash, publication, saveAs])
 
   const chooseSaveFormat = useCallback((format: SaveFormat) => {
     if (LOCAL_FILE_EDITING && (format === 'docx' || format === 'pdf')) setPublicationFormat(format)
@@ -2297,6 +2314,19 @@ export default function DadealbitEditor() {
     if (instance && !instance.isDestroyed) dismissSlashCommands(instance)
     setCommandPaletteMode(documentsFirst ? 'documents' : 'commands')
   }, [])
+  const openSlideDeck = useCallback(() => {
+    const instance = editorRef.current
+    if (!instance || instance.isDestroyed) return
+    const id = currentIdRef.current
+    const title = titleRef.current
+    const source = instance.state.doc
+    void import('./publication/slideDeck')
+      .then(({ buildSlideDeck }) => buildSlideDeck(instance, title, source))
+      .then((deck) => {
+        if (!instance.isDestroyed && currentIdRef.current === id) setSlideDeck(deck)
+      })
+      .catch(() => flash('无法生成幻灯片，请重试。'))
+  }, [flash])
 
   useEditorShortcuts({
     api,
@@ -2324,6 +2354,7 @@ export default function DadealbitEditor() {
       openFeedback: () => setFeedbackOpen(true),
       openSearch: () => setSearchOpen(true),
       openCommandPalette,
+      openSlideDeck,
       openShortcuts: () => setShortcutsOpen(true),
       markdownInput,
       toggleMarkdownInput,
@@ -2395,7 +2426,7 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
   )
 
@@ -2422,6 +2453,7 @@ export default function DadealbitEditor() {
     add('image', '图片', '照片 image', handlers.pickImage)
     add('link', '插入链接', '网址 link', handlers.openLink)
     add('heading', '一级标题', '章节 heading h1', () => api.setHeading(1))
+    add('page-break', '分页', '分隔线 幻灯片 slide break', api.insertHr)
     return items
   }, [api, editor, handlers])
 
@@ -2458,6 +2490,7 @@ export default function DadealbitEditor() {
       run: () => { if (!editor.isDestroyed) actions.gotoPos(editor, pos) },
     })) : []
     const view: CommandItem[] = [
+      { id: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 四季 放映 slides', group: '视图', run: handlers.openSlideDeck },
       { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
       { id: 'theme-light', label: '切换浅色主题', keywords: '白天 亮色 light', group: '视图', run: () => api.setTheme('light') },
       { id: 'theme-system', label: '主题跟随系统', keywords: '自动 system', group: '视图', run: () => api.setTheme('system') },
@@ -2472,6 +2505,7 @@ export default function DadealbitEditor() {
         ['zhihu-draft', '存到知乎草稿箱', '知乎 存草稿'],
         ['plain', '下载 Markdown（.md）', '保存 导出 md'],
         ['docx', '导出 Word', '报告 docx'],
+        ['latex', LATEX_EXPORT_LABEL, 'tex XeLaTeX 论文 报告 BibTeX'],
         ['pdf', '导出 PDF', '打印 文档'],
       ] as const).map(([format, label, keywords]) => ({
         id: format, label, keywords, group: '导出', run: () => chooseSaveFormat(format),
@@ -2526,6 +2560,9 @@ export default function DadealbitEditor() {
       <style>{interactivePublicationCss}</style>
       {!reading && scratchOpen && currentId && <ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} />}
       {lesson && <TeachingMode {...lesson} onClose={() => setLesson(null)} />}
+      {slideDeck && <Suspense fallback={null}>
+        <SlideDeckModal deck={slideDeck} onClose={() => setSlideDeck(null)} />
+      </Suspense>}
       {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
       {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
       {reading && <button className="zh-reading-exit" type="button" onClick={toggleReading} title="退出阅读模式（Esc）">退出阅读模式</button>}

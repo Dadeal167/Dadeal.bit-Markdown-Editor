@@ -88,7 +88,7 @@ export function useEditorShortcuts({
         if (id === 'commandPalette' || id === 'quickOpen') e.preventDefault()
         return
       }
-      if (document.querySelector('.zh-modal-mask')) return
+      if (document.querySelector('.zh-modal-mask, [data-slide-deck][open]')) return
       if (id === 'commandPalette' || id === 'quickOpen') {
         e.preventDefault()
         e.stopPropagation()
