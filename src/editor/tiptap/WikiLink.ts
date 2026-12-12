@@ -5,6 +5,10 @@ import { Plugin } from '@tiptap/pm/state'
 export const WIKI_LINK = /\[\[([^\[\]\r\n|#\\]*)(#[^\[\]\r\n|\\]+)?(\\?\|[^\[\]\r\n]+)?\]\]/gu
 export const wikiLinkEvent = 'dadealbit:wiki-link'
 
+export function wikiTitleKey(title: string) {
+  return title.trim().normalize('NFC').toLowerCase()
+}
+
 export function parseWikiLink(raw: string) {
   const match = new RegExp(WIKI_LINK.source, 'u').exec(raw)
   if (match?.[0] !== raw) return null

@@ -1,0 +1,79 @@
+.zh-graph-dialog {
+  box-sizing: border-box;
+  width: min(920px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  border: 1px solid var(--zh-line);
+  border-radius: 18px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  overflow: auto;
+}
+.zh-graph-dialog::backdrop { background: rgb(15 18 28 / 55%); }
+.zh-graph-head, .zh-graph-controls, .zh-graph-link-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.zh-graph-head, .zh-graph-link-head { justify-content: space-between; }
+.zh-graph-head h2 { margin: 0; font-size: 20px; }
+.zh-graph-head p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.zh-graph-controls { flex-wrap: wrap; margin-block: 12px; }
+.zh-graph-zoom { display: flex; gap: 5px; margin-inline-start: auto; }
+.zh-graph-dialog :is(button, input, select) {
+  min-height: 34px;
+  max-width: 100%;
+  border: 1px solid var(--zh-line);
+  border-radius: 9px;
+  padding: 5px 9px;
+  background: var(--zh-bg);
+  color: inherit;
+  font: inherit;
+}
+.zh-graph-dialog button { cursor: pointer; }
+.zh-graph-dialog button[aria-pressed=true] { background: var(--zh-text); color: var(--zh-card); }
+[data-theme='dark'] .zh-graph-dialog select,
+[data-theme='dark'] .zh-graph-dialog option { color-scheme: dark; background: var(--zh-card); color: var(--zh-text); }
+.zh-graph-dialog :focus-visible { outline: 2px solid var(--zh-blue); outline-offset: 2px; }
+.zh-graph-link-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.zh-graph-links { border: 1px solid var(--zh-line); border-radius: 12px; padding: 10px 12px; }
+.zh-graph-links h3 { margin: 0; font-size: 15px; }
+.zh-graph-links ul { margin: 0; padding: 0; list-style: none; }
+.zh-graph-links li { padding-block: 9px; border-bottom: 1px solid var(--zh-line); }
+.zh-graph-links li:last-child { border-bottom: 0; }
+.zh-graph-link-head > :last-child { flex: 0 0 auto; font-size: 12px; }
+.zh-graph-links p, .zh-graph-legend { margin: 7px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.zh-graph-link-head button { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.zh-graph-stage {
+  position: relative;
+  border: 1px solid var(--zh-line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--zh-bg);
+}
+.zh-graph-stage svg { display: block; width: 100%; height: clamp(230px, 51dvh, 560px); touch-action: none; cursor: grab; }
+.zh-graph-stage svg:active { cursor: grabbing; }
+.zh-graph-stage .is-dim { opacity: .25; }
+.zh-graph-empty { position: absolute; inset: 42% 0 auto; text-align: center; pointer-events: none; }
+.zh-graph-stage line { stroke: color-mix(in srgb, var(--zh-text) 44%, transparent); stroke-width: 1.5; }
+.zh-graph-stage line.is-related { stroke: var(--zh-blue); stroke-width: 3; }
+.zh-graph-dot { fill: color-mix(in srgb, var(--zh-blue) 24%, var(--zh-card)); stroke: var(--zh-blue); stroke-width: 2; }
+.zh-graph-ring { fill: none; stroke: transparent; stroke-width: 2; }
+.zh-graph-stage :is([data-current], [data-graph-node]:focus-visible) .zh-graph-ring { stroke: var(--zh-text); }
+.zh-graph-stage [data-ghost] .zh-graph-dot { fill: var(--zh-card); stroke-dasharray: 3 3; stroke: var(--zh-text); }
+.zh-graph-stage [data-graph-node] { cursor: pointer; outline: none; }
+.zh-graph-stage text {
+  paint-order: stroke;
+  stroke: var(--zh-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  fill: var(--zh-text);
+  font: 600 14px system-ui, sans-serif;
+  user-select: none;
+}
+@media (max-width: 600px) {
+  .zh-graph-dialog { padding: 12px; }
+  .zh-graph-link-columns { grid-template-columns: minmax(0, 1fr); }
+  .zh-graph-zoom { margin-inline-start: 0; }
+}
+@media print { .zh-graph-dialog { display: none !important; } }

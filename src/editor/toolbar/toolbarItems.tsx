@@ -55,6 +55,10 @@ export interface ToolbarHandlers {
   toggleScratchPad?: () => void
   openTeachingMode?: () => void
   openSlideDeck(): void
+  openBacklinks(): void
+  openKnowledgeGraph(): void
+  toggleSplitView(): void
+  splitView: boolean
   openPracticeTools?: () => void
   openVariantTools?: () => void
   insertLectureBlock?: (language: 'dadealbit-plot' | 'dadealbit-quiz') => void
@@ -248,6 +252,9 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
       ...section('视图', [
         commandPalette,
         { key: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 幻灯片 四季 放映 slides', onClick: handlers.openSlideDeck },
+        { key: 'backlinks', label: '反向链接', keywords: '出链 双链 引用', onClick: handlers.openBacklinks },
+        { key: 'knowledge-graph', label: '知识图谱', keywords: '草稿 关系 SVG', onClick: handlers.openKnowledgeGraph },
+        { key: 'split-view', label: '左右双栏分屏', keywords: '对照草稿 预览 双栏', active: handlers.splitView, onClick: handlers.toggleSplitView },
         ...readingMode,
         ...(__BUILD_MODE__ === 'effect' ? [outline] : []),
         ...writingMode,

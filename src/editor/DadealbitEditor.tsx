@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -56,7 +56,9 @@ import { workspaceFormulaMatcher, type WorkspaceSearchResult } from './workspace
 import { findMatches, scrollToMatch } from './search'
 import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedWorkspaceLinks, resolveWikiPath,
   workspaceBacklinks, workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
-import { parseWikiLink, wikiLinkEvent } from './tiptap/WikiLink'
+import { parseWikiLink, wikiLinkEvent, wikiTitleKey } from './tiptap/WikiLink'
+import type { KnowledgeGraphView } from './workspace/KnowledgeGraphModal'
+import type { GraphDraft, GraphNode } from './workspace/noteGraph'
 import { packMarkdownAssets, storeClipboardAsset } from './markdownAssets'
 import { loadPublicationLayout, printPublicationCss, printWithPublicationLayout, savePublicationLayout, type PublicationLayout } from './publication/publicationLayout'
 import { renderSourcePreview, reviewSource } from './workspace/sourceReview'
@@ -147,6 +149,8 @@ const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
 const ZHIHU_LINK_IMPORT = LOCAL_FILE_EDITING || import.meta.env.MODE === 'online'
 const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
 const SlideDeckModal = lazy(() => import('./publication/SlideDeckModal'))
+const KnowledgeGraphModal = lazy(() => import('./workspace/KnowledgeGraphModal'))
+const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
 
 interface MathSeed {
   caret?: number
@@ -241,6 +245,9 @@ export default function DadealbitEditor() {
   const [scratchOpen, setScratchOpen] = useState(false)
   const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
   const [slideDeck, setSlideDeck] = useState<SlideDeck | null>(null)
+  const [knowledgeGraph, setKnowledgeGraph] = useState<{ drafts: GraphDraft[]; currentId: string; initialView: KnowledgeGraphView }>()
+  const [splitOpen, setSplitOpen] = useState(false)
+  const [splitRatio, setSplitRatio] = useState(50)
   const [practiceOpen, setPracticeOpen] = useState(false)
   const [variantsOpen, setVariantsOpen] = useState(false)
   const exportingWord = useRef(false)
@@ -908,27 +915,31 @@ export default function DadealbitEditor() {
   }, [closeDocumentView, openDocumentIds, switchDoc])
 
   /** 新建一篇空文档并切过去（示例内容只留给第一次打开时的第一篇） */
-  const createDocument = useCallback(() => {
+  const createDraft = useCallback((name: string) => {
     const ed = editorRef.current
     const currentMd = ed ? actions.getMarkdown(ed) : mdRef.current
     const saved = withCurrentContent(currentMd, Date.now())
-    const fresh = createDoc('', '')
+    const fresh = createDoc(name, '')
     if (!writeStore([fresh, ...saved], fresh.id)) {
       window.alert('新建失败：浏览器无法保存文档，请检查可用存储空间。')
       return false
     }
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
-    titleRef.current = ''
-    setTitle('')
+    titleRef.current = fresh.title
+    setTitle(fresh.title)
     mdRef.current = ''
     setSavedAt(fresh.at)
     if (ed) {
       actions.setMarkdown(ed, '')
       scanIssues()
     }
-    requestAnimationFrame(() => editorRef.current?.commands.focus('start'))
+    requestAnimationFrame(() => {
+      if (currentIdRef.current === fresh.id) editorRef.current?.commands.focus('start')
+    })
     return true
   }, [scanIssues, withCurrentContent, writeStore])
+
+  const createDocument = useCallback(() => createDraft(''), [createDraft])
 
   const applyArtworkToDraft = useCallback((artwork: ArtworkImage, targetId: string) => {
     if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
@@ -1418,6 +1429,13 @@ export default function DadealbitEditor() {
     if (workspaceRoot && activeWorkspacePath) return { root: workspaceRoot, folder: activeWorkspacePath.split('/').slice(0, -1) }
     if (localFile?.directory) return { root: localFile.directory, folder: [] }
   }, [activeWorkspacePath, localFile?.directory, workspaceRoot])
+  const resolveSplitAsset = useCallback((id: string, src: string) => {
+    const path = workspacePaths.get(id)
+    const directory = localFiles.get(id)?.directory
+    if (workspaceRoot && path) return resolveProjectAsset({ root: workspaceRoot, folder: path.split('/').slice(0, -1) }, src)
+    if (directory) return resolveProjectAsset({ root: directory, folder: [] }, src)
+    return Promise.resolve(null)
+  }, [localFiles, workspacePaths, workspaceRoot])
   const prepareCloudDocument = useCallback(async (doc: Doc) => {
     const live = editorRef.current
     if (!live || live.isDestroyed || currentIdRef.current !== doc.id) throw new Error('请先打开要同步的草稿。')
@@ -1511,8 +1529,49 @@ export default function DadealbitEditor() {
     else flash('文档内容已更新，请刷新工作区后重新检索。')
   }
 
+  const openDraftAt = useCallback((id: string, fragment = '') => {
+    if (!switchDoc(id)) return false
+    requestAnimationFrame(() => {
+      const ed = editorRef.current
+      if (!ed || ed.isDestroyed || currentIdRef.current !== id) return
+      if (!fragment) {
+        ed.commands.focus()
+        return
+      }
+      const heading = actions.getOutline(ed).find((item) => headingMatches(item.text, fragment))
+      if (heading) actions.gotoPos(ed, heading.pos)
+      else flash('目标草稿中找不到该标题。')
+    })
+    return true
+  }, [flash, switchDoc])
+
+  const findWikiDrafts = useCallback((name: string) => {
+    const key = wikiTitleKey(name)
+    return docsRef.current.filter((doc) => !doc.trashedAt &&
+      wikiTitleKey(doc.id === currentIdRef.current ? titleRef.current : doc.title) === key)
+  }, [])
+
+  const openKnowledgeGraph = useCallback((initialView: KnowledgeGraphView) => {
+    const currentId = currentIdRef.current
+    const ed = editorRef.current
+    const drafts = docsRef.current.filter((doc) => !doc.trashedAt).map((doc) => {
+      const snapshot = doc.id === currentId
+        ? { ...doc, title: titleRef.current, md: ed && !ed.isDestroyed ? actions.getMarkdown(ed) : mdRef.current }
+        : doc
+      return { id: snapshot.id, title: snapshot.title, md: snapshot.md, label: docLabel(snapshot) }
+    })
+    setKnowledgeGraph({ drafts, currentId, initialView })
+  }, [])
+
+  const openGraphDraft = useCallback((node: GraphNode, fragment?: string) => {
+    if (node.draftId !== undefined) return openDraftAt(node.draftId, fragment)
+    const matches = findWikiDrafts(node.title)
+    if (matches.length > 1) return false
+    if (matches.length === 1) return openDraftAt(matches[0].id, fragment)
+    return createDraft(node.title)
+  }, [createDraft, findWikiDrafts, openDraftAt])
+
   useEffect(() => {
-    if (!LOCAL_FILE_EDITING) return
     const follow = (event: Event) => {
       const link = parseWikiLink((event as CustomEvent<string>).detail)
       if (!link) return
@@ -1525,13 +1584,19 @@ export default function DadealbitEditor() {
       }
       const path = resolveWikiPath(workspace.files.map((file) => file.path), workspacePaths.get(currentIdRef.current) ?? '', link.name)
       const file = workspace.files.find((item) => item.path === path)
-      if (file) void openWorkspaceFile(file, link.fragment)
+      if (file) {
+        void openWorkspaceFile(file, link.fragment)
+        return
+      }
+      const drafts = findWikiDrafts(link.name)
+      if (drafts.length === 1) openDraftAt(drafts[0].id, link.fragment)
+      else if (drafts.length > 1) flash('找到多篇同名草稿。请先区分草稿标题。')
       else if (workspace.status === 'permission') { workspace.setVisible(true); flash('请先重新连接工作区。') }
-      else flash(workspaceRoot ? '找不到唯一的链接目标。可在链接中指定文件夹路径。' : '请打开包含目标文档的本地工作区。')
+      else flash('找不到目标草稿。可在「反向链接」中创建，或指定工作区文件路径。')
     }
     window.addEventListener(wikiLinkEvent, follow)
     return () => window.removeEventListener(wikiLinkEvent, follow)
-  }, [flash, openWorkspaceFile, workspace.files, workspace.status, workspace.setVisible, workspacePaths, workspaceRoot])
+  }, [findWikiDrafts, flash, openDraftAt, openWorkspaceFile, workspace.files, workspace.status, workspace.setVisible, workspacePaths])
 
   const previewSource = useCallback(async (value: string) => {
     const ed = editorRef.current
@@ -2355,6 +2420,10 @@ export default function DadealbitEditor() {
       openSearch: () => setSearchOpen(true),
       openCommandPalette,
       openSlideDeck,
+      openBacklinks: () => openKnowledgeGraph('links'),
+      openKnowledgeGraph: () => openKnowledgeGraph('graph'),
+      toggleSplitView: () => setSplitOpen((open) => !open),
+      splitView: splitOpen,
       openShortcuts: () => setShortcutsOpen(true),
       markdownInput,
       toggleMarkdownInput,
@@ -2427,7 +2496,7 @@ export default function DadealbitEditor() {
       exportMathDiag,
     }),
     [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
-      workspace.setVisible, workspaceRoot, writingFocus, toggleReading],
+      workspace.setVisible, workspaceRoot, writingFocus, toggleReading, openKnowledgeGraph, splitOpen],
   )
 
   const insertCommands = useMemo<CommandItem[]>(() => {
@@ -2452,6 +2521,9 @@ export default function DadealbitEditor() {
     add('tasks', '任务清单', 'TODO 复选框 待办 checklist', () => editor?.chain().focus().toggleTaskList().run())
     add('image', '图片', '照片 image', handlers.pickImage)
     add('link', '插入链接', '网址 link', handlers.openLink)
+    if (editor?.schema.nodes.wikiLink) add('wiki-link', '双链', '草稿 笔记 双向引用 wikilink', () => {
+      editor.chain().focus().insertContent({ type: 'text', text: '[[' }).run()
+    })
     add('heading', '一级标题', '章节 heading h1', () => api.setHeading(1))
     add('page-break', '分页', '分隔线 幻灯片 slide break', api.insertHr)
     return items
@@ -2491,6 +2563,10 @@ export default function DadealbitEditor() {
     })) : []
     const view: CommandItem[] = [
       { id: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 四季 放映 slides', group: '视图', run: handlers.openSlideDeck },
+      { id: 'backlinks', label: '反向链接', keywords: '出链 双链 引用 backlinks', group: '视图', run: handlers.openBacklinks },
+      { id: 'knowledge-graph', label: '知识图谱', keywords: '草稿 关系 SVG graph', group: '视图', run: handlers.openKnowledgeGraph },
+      ...(!reading ? [{ id: 'split-view', label: '切换左右分屏（对照草稿 / 源码）', keywords: '双栏 左右双栏分屏 Markdown split',
+        group: '视图', run: handlers.toggleSplitView }] : []),
       { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
       { id: 'theme-light', label: '切换浅色主题', keywords: '白天 亮色 light', group: '视图', run: () => api.setTheme('light') },
       { id: 'theme-system', label: '主题跟随系统', keywords: '自动 system', group: '视图', run: () => api.setTheme('system') },
@@ -2562,6 +2638,9 @@ export default function DadealbitEditor() {
       {lesson && <TeachingMode {...lesson} onClose={() => setLesson(null)} />}
       {slideDeck && <Suspense fallback={null}>
         <SlideDeckModal deck={slideDeck} onClose={() => setSlideDeck(null)} />
+      </Suspense>}
+      {knowledgeGraph && <Suspense fallback={null}>
+        <KnowledgeGraphModal {...knowledgeGraph} onOpen={openGraphDraft} onClose={() => setKnowledgeGraph(undefined)} />
       </Suspense>}
       {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
       {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
@@ -2741,6 +2820,9 @@ export default function DadealbitEditor() {
             setAutoAssets(enabled)
             try { localStorage.setItem('dadealbit-auto-assets', enabled ? 'on' : 'off') } catch { /* 当前会话仍可使用。 */ }
           }} />}
+        <div className="zh-split-layout" style={splitOpen
+          ? { '--zh-split-left': `${splitRatio}fr`, '--zh-split-right': `${100 - splitRatio}fr` } as CSSProperties
+          : undefined}>
         <div className="editor-card" data-writing-focus={!reading && writingFocus || undefined}
           id={LOCAL_FILE_EDITING && !reading ? 'zh-document-panel' : undefined}
           role={LOCAL_FILE_EDITING && !reading ? 'tabpanel' : undefined}
@@ -2771,6 +2853,12 @@ export default function DadealbitEditor() {
             <EditorContent editor={editor} />
             {LOCAL_FILE_EDITING && editor && <ScholarBibliography editor={editor} />}
           </div>
+        </div>
+        {splitOpen && editor && <Suspense fallback={null}>
+          <SplitViewPane active={!reading && !slideDeck && !lesson} editor={editor} drafts={activeDocs} currentId={currentId}
+            ratio={splitRatio} onResize={setSplitRatio} onEdit={openDraftAt} onClose={() => setSplitOpen(false)}
+            resolveAsset={resolveSplitAsset} />
+        </Suspense>}
         </div>
 
         {/* 光标进表格时，表格上方浮出加行 / 加列 / 删除等操作 */}

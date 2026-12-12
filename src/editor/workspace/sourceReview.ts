@@ -67,7 +67,8 @@ export async function renderSourcePreview(editor: Editor, source: string, resolv
       img, svg, math { max-width: 100%; } figure { margin-inline: 0; }
       a, [data-wiki-link] { color: LinkText; }
       pre, code, blockquote, [data-scholar-statement] { background: color-mix(in srgb, CanvasText 6%, Canvas); }
-      pre { overflow: auto; padding: .75em; } blockquote, [data-scholar-statement] { margin-inline: 0; padding: .4em .9em; }
+      pre { overflow: auto; padding: .75em; } blockquote, [data-scholar-statement] { margin-inline: 0; padding: .4em .9em; border-inline-start: 3px solid color-mix(in srgb, CanvasText 30%, transparent); }
+      li[data-task-checked] { list-style: none; } ul:has(> li[data-task-checked]) { padding-inline-start: .3em; }
       table { border-collapse: collapse; } th, td { border: 1px solid GrayText; padding: .25em .55em; }
       [data-math-block] { text-align: center; margin: 1em 0; overflow: auto; }
     </style><body>${body}</body></html>`

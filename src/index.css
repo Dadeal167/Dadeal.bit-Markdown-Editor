@@ -58,6 +58,8 @@ body {
   min-height: calc(100vh - 98px);
 }
 
+.zh-split-layout { display: contents; }
+
 .editor-card {
   --paper-ink: var(--doc-ink, var(--zh-text));
   --paper-muted: var(--doc-muted, var(--zh-secondary));
