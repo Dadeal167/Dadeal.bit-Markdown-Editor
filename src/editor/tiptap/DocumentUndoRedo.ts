@@ -1,9 +1,13 @@
 import { UndoRedo } from '@tiptap/extensions'
 import { history } from '@tiptap/pm/history'
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 
 const historyKey = history().spec.key
 export const restoreDocumentHistoryKey = new PluginKey<{ history: unknown }>('restoreDocumentHistory')
+
+export function isDocumentHistoryTransaction(transaction: Transaction) {
+  return Boolean((historyKey && transaction.getMeta(historyKey)) || transaction.getMeta(restoreDocumentHistoryKey))
+}
 
 export function documentHistory(state: EditorState): unknown {
   return historyKey?.getState(state)

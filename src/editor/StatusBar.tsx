@@ -1,5 +1,7 @@
 interface Props {
   onBackupReminder?(): void
+  documentId: string
+  goalRequest: number
   wordCount: number
   savedAt: number | null
   draftPending?: boolean
@@ -17,10 +19,11 @@ interface Props {
 
 import SaveMenu from './publication/SaveMenu'
 import type { SaveFormat } from './publication/saveOptions'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { formatDuration, sessionStartedAt } from './usageTime'
 import { displayKey, shortcuts } from './shortcuts'
 import { useAnchoredMenu } from './useAnchoredMenu'
+import { loadWritingGoal, MAX_WRITING_GOAL, parseWritingGoal, saveWritingGoal, writingGoalProgress } from './writingGoal'
 
 const editorBuild = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.href
   .match(/\/releases\/(\d+\.\d+\.\d+-[a-f\d]{12})\//)?.[1] ?? __BUILD_TIME__
@@ -98,9 +101,62 @@ function StatusClock() {
   )
 }
 
+function WritingGoalDetails({ goal, wordCount, inputRef, onSave }: {
+  goal: number
+  wordCount: number
+  inputRef: Ref<HTMLInputElement>
+  onSave(value: number): boolean
+}) {
+  const [input, setInput] = useState(() => goal ? String(goal) : '')
+  const [error, setError] = useState('')
+  const inputId = useId()
+  const errorId = useId()
+  const { percent, remaining, extra, readingMinutes } = writingGoalProgress(wordCount, goal)
+
+  function save(value: number) {
+    if (!onSave(value)) {
+      setError('浏览器存储不可用，字数目标未保存。')
+      return
+    }
+    setInput(value ? String(value) : '')
+    setError('')
+  }
+
+  return <section className="zh-writing-goal" aria-labelledby={inputId + '-heading'}>
+    <h2 id={inputId + '-heading'}>写作字数目标</h2>
+    <div className="zh-writing-goal__presets" role="group" aria-label="预设目标">
+      {[500, 1000, 2000, 5000].map((value) =>
+        <button type="button" className="zh-btn-plain" key={value} aria-pressed={value === goal}
+          onClick={() => save(value)}>{value}</button>)}
+    </div>
+    <form className="zh-writing-goal__form" onSubmit={(event) => {
+      event.preventDefault()
+      const value = parseWritingGoal(input)
+      if (value !== undefined) save(value)
+      else setError(`请输入 1 到 ${MAX_WRITING_GOAL.toLocaleString('zh-CN')} 之间的整数。`)
+    }}>
+      <label htmlFor={inputId}>目标字数</label>
+      <input id={inputId} ref={inputRef} inputMode="numeric" value={input}
+        aria-invalid={Boolean(error) || undefined} aria-describedby={error ? errorId : undefined}
+        onChange={(event) => { setInput(event.target.value); setError('') }} />
+      <button type="submit" className="zh-btn-plain">保存目标</button>
+      <button type="button" className="zh-btn-plain" disabled={!goal} onClick={() => save(0)}>清除目标</button>
+    </form>
+    {error && <p id={errorId} role="alert">{error}</p>}
+    {goal > 0 && <>
+      <progress value={percent} max={100} aria-label="写作目标进度" />
+      <p className="zh-writing-goal__progress">
+        <strong>{percent}%</strong>
+        <span>{remaining ? `还差 ${remaining} 字` : extra ? `已达成目标（超出 ${extra} 字）` : '已达成目标'}</span>
+      </p>
+    </>}
+    <p>预计阅读 {wordCount === 0 ? '0 分钟' : wordCount < 300 ? '不到 1 分钟' : `约 ${readingMinutes} 分钟`}</p>
+  </section>
+}
+
 const StatusBar = memo(function StatusBar(props: Props) {
   const { wordCount, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
-    draftPending, cloudState, cloudSyncedAt, onCloudStatus, onExport } = props
+    draftPending, cloudState, cloudSyncedAt, onCloudStatus, onExport, documentId, goalRequest } = props
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const [offlineReady, setOfflineReady] = useState(false)
@@ -108,8 +164,28 @@ const StatusBar = memo(function StatusBar(props: Props) {
   const detailsWrap = useRef<HTMLDivElement>(null)
   const detailsPanel = useRef<HTMLDivElement>(null)
   const detailsTrigger = useRef<HTMLButtonElement>(null)
+  const goalInput = useRef<HTMLInputElement>(null)
+  const handledGoalRequest = useRef(goalRequest)
+  const focusGoal = useRef(false)
+  const [savedGoal, setSavedGoal] = useState<{ id: string; goal: number }>()
+  const goal = useMemo(() => savedGoal?.id === documentId ? savedGoal.goal : loadWritingGoal(documentId), [documentId, savedGoal])
   const onlineEditor = Boolean(onCloudStatus)
   useAnchoredMenu(detailsOpen, detailsWrap, detailsPanel, 'up')
+  useLayoutEffect(() => {
+    if (handledGoalRequest.current === goalRequest) return
+    handledGoalRequest.current = goalRequest
+    focusGoal.current = true
+    setNow(Date.now())
+    setDetailsOpen(true)
+  }, [goalRequest])
+  useEffect(() => {
+    if (!detailsOpen || !focusGoal.current) return
+    const frame = requestAnimationFrame(() => {
+      focusGoal.current = false
+      goalInput.current?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [detailsOpen, goalRequest])
   useEffect(() => {
     if (!onlineEditor || !navigator.serviceWorker) return
     let active = true
@@ -157,9 +233,11 @@ const StatusBar = memo(function StatusBar(props: Props) {
           detailsTrigger.current?.focus()
         }}>
           <button type="button" ref={detailsTrigger} className="zh-statusbar__count"
+            data-writing-goal={goal > 0 || undefined}
+            data-goal-complete={goal > 0 && wordCount >= goal || undefined}
             title="查看文档详情" aria-expanded={detailsOpen} aria-controls={detailsOpen ? detailsId : undefined}
             onClick={() => { setNow(Date.now()); setDetailsOpen(!detailsOpen) }}>
-            字数：{wordCount}
+            字数：{wordCount}{goal > 0 && `/${goal}`}
           </button>
           {detailsOpen && <div className="zh-menu zh-menu--up zh-statusbar__details-panel" ref={detailsPanel} id={detailsId}>
             <span className="zh-statusbar__elapsed">用时：{formatDuration(Math.max(0, now - sessionStartedAt()))}</span>
@@ -183,14 +261,21 @@ const StatusBar = memo(function StatusBar(props: Props) {
               setDetailsOpen(false)
               props.onBackupReminder?.()
             }}>草稿已三天没有备份</button>}
+            <WritingGoalDetails key={documentId} goal={goal} wordCount={wordCount} inputRef={goalInput}
+              onSave={(value) => {
+                if (!saveWritingGoal(documentId, value)) return false
+                setSavedGoal({ id: documentId, goal: value })
+                return true
+              }} />
           </div>}
         </div>
         <StatusClock />
         <div className={`zh-statusbar__save-state${saveWarning ? ' zh-statusbar__draft--warn' : ''}`}>
           {onCloudStatus ? <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
-            title={cloudLabel} aria-label={cloudLabel}><span role="status">{saveState}</span></button>
+            title={cloudLabel} aria-label={cloudLabel}><span role="status">{saveWarning && <span aria-hidden="true">⚠ </span>}{saveState}</span></button>
             : <span role="status" className={localFileName ? 'zh-statusbar__file' : undefined}
-              title={saveFailed ? '浏览器存储不可用。请将文档导出到本地。' : localFileName || draftLocation}>{saveState}</span>}
+              aria-label={saveWarning ? saveState : undefined}
+              title={saveFailed ? '浏览器存储不可用。请将文档导出到本地。' : localFileName || draftLocation}>{saveWarning && <span aria-hidden="true">⚠ </span>}{saveState}</span>}
         </div>
         <span className="zh-statusbar__spacer" />
         <SaveMenu

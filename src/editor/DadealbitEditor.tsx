@@ -79,6 +79,7 @@ import { expandDocumentMacros } from './math/expandDocumentMacros'
 import { QUANTITY_LANGUAGE, QUANTITY_SAMPLE } from './math/quantity'
 import { diagramsIn, exportDiagrams, loadDiagram, MERMAID_LANGUAGE, MERMAID_SAMPLE } from './mermaidDiagrams'
 import { writingFocusKey } from './tiptap/WritingFocus'
+import { loadTypewriterMode, saveTypewriterMode, useTypewriterMode } from './tiptap/TypewriterMode'
 import { sessionMs, sessionStartedAt, totalUsageMs } from './usageTime'
 import type { EditorApi, OutlineItem } from './types'
 import * as actions from './editorActions'
@@ -228,6 +229,10 @@ export default function DadealbitEditor() {
     try { return localStorage.getItem('dadealbit-auto-assets') !== 'off' } catch { return true }
   })
   const [writingFocus, setWritingFocus] = useState(false)
+  const [typewriter, setTypewriter] = useState(loadTypewriterMode)
+  const [goalRequest, setGoalRequest] = useState(0)
+  const toggleTypewriterMode = useCallback(() => setTypewriter((enabled) => !enabled), [])
+  const openWritingGoal = useCallback(() => setGoalRequest((request) => request + 1), [])
   const [equationToolsOpen, setEquationToolsOpen] = useState(false)
   const [objectToolsOpen, setObjectToolsOpen] = useState(false)
   const [scholarTab, setScholarTab] = useState<ScholarTab | null>(null)
@@ -1193,6 +1198,17 @@ export default function DadealbitEditor() {
   useEffect(() => {
     if (editor) editorRef.current = editor
   }, [editor])
+
+  const typewriterActive = typewriter && !reading && !splitOpen && !lesson && !slideDeck && !knowledgeGraph
+  const typewriterMounted = useRef(false)
+  useLayoutEffect(() => {
+    if (!typewriterMounted.current) {
+      typewriterMounted.current = true
+      return
+    }
+    saveTypewriterMode(typewriter)
+  }, [typewriter])
+  useTypewriterMode(editor, typewriterActive, currentId)
 
   useLayoutEffect(() => {
     if (editor?.isInitialized && !editor.isDestroyed) setDerivationCheck(editor, currentId, derivationCheck)
@@ -2424,6 +2440,9 @@ export default function DadealbitEditor() {
       openKnowledgeGraph: () => openKnowledgeGraph('graph'),
       toggleSplitView: () => setSplitOpen((open) => !open),
       splitView: splitOpen,
+      toggleTypewriterMode,
+      typewriter,
+      openWritingGoal,
       openShortcuts: () => setShortcutsOpen(true),
       markdownInput,
       toggleMarkdownInput,
@@ -2496,7 +2515,8 @@ export default function DadealbitEditor() {
       exportMathDiag,
     }),
     [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
-      workspace.setVisible, workspaceRoot, writingFocus, toggleReading, openKnowledgeGraph, splitOpen],
+      workspace.setVisible, workspaceRoot, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
+      toggleTypewriterMode, typewriter, openWritingGoal],
   )
 
   const insertCommands = useMemo<CommandItem[]>(() => {
@@ -2567,6 +2587,10 @@ export default function DadealbitEditor() {
       { id: 'knowledge-graph', label: '知识图谱', keywords: '草稿 关系 SVG graph', group: '视图', run: handlers.openKnowledgeGraph },
       ...(!reading ? [{ id: 'split-view', label: '切换左右分屏（对照草稿 / 源码）', keywords: '双栏 左右双栏分屏 Markdown split',
         group: '视图', run: handlers.toggleSplitView }] : []),
+      ...(!reading ? [
+        { id: 'typewriter', label: '切换打字机居中模式', keywords: '光标 居中 跟随 typewriter', group: '视图', run: handlers.toggleTypewriterMode },
+        { id: 'writing-goal', label: '设置写作字数目标', keywords: '字数 进度 阅读 goal', group: '视图', run: handlers.openWritingGoal },
+      ] : []),
       { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
       { id: 'theme-light', label: '切换浅色主题', keywords: '白天 亮色 light', group: '视图', run: () => api.setTheme('light') },
       { id: 'theme-system', label: '主题跟随系统', keywords: '自动 system', group: '视图', run: () => api.setTheme('system') },
@@ -2824,6 +2848,7 @@ export default function DadealbitEditor() {
           ? { '--zh-split-left': `${splitRatio}fr`, '--zh-split-right': `${100 - splitRatio}fr` } as CSSProperties
           : undefined}>
         <div className="editor-card" data-writing-focus={!reading && writingFocus || undefined}
+          data-typewriter={typewriterActive || undefined}
           id={LOCAL_FILE_EDITING && !reading ? 'zh-document-panel' : undefined}
           role={LOCAL_FILE_EDITING && !reading ? 'tabpanel' : undefined}
           aria-labelledby={LOCAL_FILE_EDITING && !reading ? documentTabId(currentId) : undefined}>
@@ -2902,6 +2927,8 @@ export default function DadealbitEditor() {
 
       <StatusBar
         onBackupReminder={draftBackup.reminder ? () => setDocsOpen(true) : undefined}
+        documentId={currentId}
+        goalRequest={goalRequest}
         wordCount={wordCount}
         savedAt={savedAt}
         draftPending={pendingDraftIds.has(currentId)}
