@@ -189,6 +189,7 @@ async function checkSlides(page) {
   await activePage(2).getByText('分隔线前的一级标题', { exact: true }).waitFor()
   await activePage(2).getByText('分隔线前的二级标题', { exact: true }).waitFor()
   await activePage(2).locator('math').waitFor({ state: 'attached' })
+  assert.doesNotMatch(await activePage(2).innerText(), /\\frac/, '幻灯片公式不应把 MathML annotation 原始 LaTeX 源码渲染到页面上')
   await page.keyboard.press('Space')
   await position(3, 3)
   await activePage(3).getByText('分隔线后的幻灯片', { exact: true }).waitFor()

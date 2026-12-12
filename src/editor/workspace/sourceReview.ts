@@ -25,7 +25,10 @@ export async function renderSourcePreview(editor: Editor, source: string, resolv
   tpl.innerHTML = DOMPurify.sanitize(raw, { FORBID_TAGS: ['style', 'iframe', 'form'], FORBID_ATTR: ['style', 'srcset', 'target'] })
   projectPortableBlocks(tpl.content)
   for (const math of tpl.content.querySelectorAll('[data-math-inline],[data-math-block]')) {
-    math.innerHTML = DOMPurify.sanitize(renderMathml(math.getAttribute('data-latex') ?? '', math.hasAttribute('data-math-block'), macros))
+    math.innerHTML = DOMPurify.sanitize(
+      renderMathml(math.getAttribute('data-latex') ?? '', math.hasAttribute('data-math-block'), macros),
+      { ADD_FORBID_CONTENTS: ['annotation'] },
+    )
   }
   for (const code of tpl.content.querySelectorAll('pre > code.language-' + MACRO_LANGUAGE)) code.parentElement?.remove()
   const statements = tpl.content.querySelectorAll<HTMLElement>('[data-scholar-statement]')

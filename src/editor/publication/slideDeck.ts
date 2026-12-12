@@ -34,6 +34,7 @@ export async function buildSlideDeck(editor: Editor, title: string, source = edi
   const fragment = DOMPurify.sanitize(withDiagrams, {
     RETURN_DOM_FRAGMENT: true,
     USE_PROFILES: { html: true, mathMl: true, svg: true },
+    ADD_FORBID_CONTENTS: ['annotation'],
     FORBID_TAGS: ['audio', 'button', 'embed', 'form', 'iframe', 'input', 'object', 'select', 'style', 'textarea', 'video'],
     FORBID_ATTR: ['autofocus', 'contenteditable', 'id', 'srcset', 'style', 'tabindex', 'target'],
   })

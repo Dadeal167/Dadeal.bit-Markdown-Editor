@@ -6,6 +6,7 @@ import { initializeHandoutGeometry } from './interactiveGeometry'
 function divideSlides(html: string) {
   const fragment = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
+    ADD_FORBID_CONTENTS: ['annotation'],
     FORBID_TAGS: ['iframe', 'style', 'script'],
     FORBID_ATTR: ['action', 'formaction'],
   })

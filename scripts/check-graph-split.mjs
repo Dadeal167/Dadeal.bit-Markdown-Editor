@@ -161,6 +161,7 @@ async function checkSplit(page) {
   const preview = panel.frameLocator('iframe')
   await preview.getByRole('heading', { name: '目标小节', exact: true }).waitFor()
   await preview.locator('math').first().waitFor()
+  assert.doesNotMatch(await preview.locator('body').innerText(), /x\^2\+y\^2=1/, '分屏草稿预览公式不应泄露原始 LaTeX annotation 源码')
   await preview.locator('table').waitFor()
   await preview.locator('pre').getByText('对照中的代码块').waitFor()
   await preview.getByText('注意定义域').waitFor()

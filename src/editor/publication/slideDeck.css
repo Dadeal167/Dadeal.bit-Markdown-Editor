@@ -151,7 +151,16 @@
   font-family: 'Latin Modern Math', 'STIX Two Math', 'Cambria Math', serif;
   max-width: 100%;
 }
-.zh-slide-deck__content math[display='block'] { display: block; overflow-x: auto; overflow-y: hidden; }
+.zh-slide-deck__content div:has(> .katex > math[display='block']) {
+  margin: .75em 0;
+  text-align: center;
+}
+.zh-slide-deck__content math[display='block'] {
+  display: block;
+  margin-inline: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
 .zh-slide-deck__content .equation-export-number { color: var(--slide-muted); font-size: .85em; }
 .zh-slide-deck__content li[data-task-checked] { list-style: none; }
 .zh-slide-deck__content ul:has(> li[data-task-checked]) { padding-inline-start: .25em; }

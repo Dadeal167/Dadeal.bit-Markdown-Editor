@@ -32,7 +32,11 @@ export interface EditionRequest { doc: PMNode; title: string; format?: EditionFo
 
 async function preparePreview(html: string, scope?: AssetScope) {
   const template = document.createElement('template')
-  template.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ['iframe', 'form', 'style'], FORBID_ATTR: ['srcset'] })
+  template.innerHTML = DOMPurify.sanitize(html, {
+    ADD_FORBID_CONTENTS: ['annotation'],
+    FORBID_TAGS: ['iframe', 'form', 'style'],
+    FORBID_ATTR: ['srcset'],
+  })
   const assets = new Map<string, Promise<string | null>>()
   await Promise.all([...template.content.querySelectorAll('img')].map(async (image) => {
     const src = image.getAttribute('src') ?? ''

@@ -158,6 +158,7 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
   const documentElement = DOMPurify.sanitize(snapshot.html, {
     WHOLE_DOCUMENT: true,
     RETURN_DOM: true,
+    ADD_FORBID_CONTENTS: ['annotation'],
     FORBID_TAGS: ['base', 'meta', 'script', 'frame', 'iframe', 'object', 'embed', 'form'],
   })
   if (!(documentElement instanceof Element)) throw new Error('无法读取讲义。')

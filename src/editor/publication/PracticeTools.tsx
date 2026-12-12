@@ -12,6 +12,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeS
 
 function CardMarkup({ html }: { html: string }) {
   const safe = useMemo(() => DOMPurify.sanitize(html, {
+    ADD_FORBID_CONTENTS: ['annotation'],
     FORBID_TAGS: ['form', 'iframe', 'style', 'video', 'audio'],
     FORBID_ATTR: ['href', 'id', 'name', 'srcset', 'style', 'target'],
   }), [html])
