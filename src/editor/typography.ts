@@ -12,9 +12,30 @@ export interface Typography {
   size: number
   /** 正文字体（CSS font-family 值；空串表示跟随系统默认） */
   family: string
+  width?: PageWidth
+  lineHeight?: number
 }
 
 export const TYPOGRAPHY_KEY = 'md-editor-typography-v1'
+export const PAGE_WIDTHS = { narrow: 640, standard: 694, wide: 840, full: 1080 } as const
+export type PageWidth = keyof typeof PAGE_WIDTHS
+export const PAGE_WIDTH_OPTIONS: { label: string; value: PageWidth }[] = [
+  { label: '紧凑', value: 'narrow' }, { label: '标准', value: 'standard' },
+  { label: '舒适', value: 'wide' }, { label: '宽幅', value: 'full' },
+]
+export const LINE_HEIGHTS = [
+  { label: '紧凑', value: 1.5 }, { label: '舒适', value: 1.65 },
+  { label: '舒展', value: 1.8 }, { label: '宽松', value: 2 },
+] as const
+export const DEFAULT_LINE_HEIGHT = 1.65
+
+function pageWidth(value?: PageWidth) {
+  return value && Object.hasOwn(PAGE_WIDTHS, value) ? PAGE_WIDTHS[value] : PAGE_WIDTHS.standard
+}
+
+function lineHeight(value?: number) {
+  return LINE_HEIGHTS.some((option) => option.value === value) ? value! : DEFAULT_LINE_HEIGHT
+}
 
 export const FONT_SIZES: { label: string; value: number }[] = [
   { label: '小', value: 14 },
@@ -67,7 +88,9 @@ export function loadTypography(): Typography {
         ? saved.size
         : DEFAULT_TYPOGRAPHY.size
     const family = sanitizeFontFamily(saved.family)
-    return { size, family }
+    const width = saved.width && Object.hasOwn(PAGE_WIDTHS, saved.width) ? saved.width : undefined
+    const spacing = typeof saved.lineHeight === 'number' ? lineHeight(saved.lineHeight) : undefined
+    return { size, family, width, lineHeight: spacing }
   } catch {
     return { ...DEFAULT_TYPOGRAPHY }
   }
@@ -85,6 +108,8 @@ export function saveTypography(t: Typography): void {
 export function applyTypography(t: Typography, root: HTMLElement = document.documentElement): void {
   const family = sanitizeFontFamily(t.family)
   root.style.setProperty('--doc-font-size', `${t.size}px`)
+  root.style.setProperty('--doc-page-width', `${pageWidth(t.width)}px`)
+  root.style.setProperty('--doc-line-height', String(lineHeight(t.lineHeight)))
   if (family) root.style.setProperty('--doc-font-family', family)
   else root.style.removeProperty('--doc-font-family')
 }
@@ -93,9 +118,9 @@ export function applyTypography(t: Typography, root: HTMLElement = document.docu
 export function typographyCss(t: Typography): string {
   const family = sanitizeFontFamily(t.family)
   return [
-    `  body { font-size: ${t.size}px;${family ? ` font-family: ${family};` : ''} }`,
-    '  .zh-prose h1 { font-size: 1.5em; }',
-    '  .zh-prose h2 { font-size: 1.31em; }',
-    '  .zh-prose h3 { font-size: 1.19em; }',
+    `  body { box-sizing: border-box; width: min(${pageWidth(t.width)}px, 94vw); max-width: none; font-size: ${t.size}px; line-height: ${lineHeight(t.lineHeight)};${family ? ` font-family: ${family};` : ''} }`,
+    '  h1 { font-size: 1.5em; }',
+    '  h2 { font-size: 1.31em; }',
+    '  h3 { font-size: 1.19em; }',
   ].join('\n')
 }

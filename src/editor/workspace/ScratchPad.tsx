@@ -35,7 +35,7 @@ export default function ScratchPad({ documentId, onClose }: { documentId: string
     if (!element || !context) return
     const { width, height } = element
     context.clearRect(0, 0, width, height)
-    context.strokeStyle = '#24324d'
+    context.strokeStyle = document.documentElement.dataset.theme === 'dark' ? '#dde1e7' : '#24324d'
     context.fillStyle = context.strokeStyle
     context.lineWidth = Math.max(2, width / 180)
     context.lineCap = 'round'
@@ -66,8 +66,10 @@ export default function ScratchPad({ documentId, onClose }: { documentId: string
     }
     const observer = new ResizeObserver(resize)
     observer.observe(element)
+    const themeObserver = new MutationObserver(draw)
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     resize()
-    return () => observer.disconnect()
+    return () => { observer.disconnect(); themeObserver.disconnect() }
   }, [])
   useLayoutEffect(draw, [strokes])
 

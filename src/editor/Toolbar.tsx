@@ -78,15 +78,23 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
     const update = () => {
       panel.toggleAttribute('data-scroll-more', row.scrollWidth - row.clientWidth - row.scrollLeft > 2)
     }
+    const updateShadow = () => {
+      const scrolled = window.scrollY > 4
+      if (panel.hasAttribute('data-page-scrolled') !== scrolled) panel.toggleAttribute('data-page-scrolled', scrolled)
+    }
     const observer = new ResizeObserver(update)
     observer.observe(row)
     for (const group of row.children) observer.observe(group)
     row.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('scroll', updateShadow, { passive: true })
     update()
+    updateShadow()
     return () => {
       observer.disconnect()
       row.removeEventListener('scroll', update)
+      window.removeEventListener('scroll', updateShadow)
       panel.removeAttribute('data-scroll-more')
+      panel.removeAttribute('data-page-scrolled')
     }
   }, [mode])
 

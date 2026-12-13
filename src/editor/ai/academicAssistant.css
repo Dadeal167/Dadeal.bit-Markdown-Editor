@@ -7,7 +7,7 @@
   overscroll-behavior: contain;
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 10px;
   padding: 16px;
   color: var(--zh-text);
   background: var(--zh-card);
@@ -27,14 +27,27 @@
 .zh-ai-drawer button:disabled { cursor: default; opacity: .55; }
 .zh-ai-drawer :focus-visible { outline: 2px solid var(--zh-blue); outline-offset: 2px; }
 .zh-ai-settings, .zh-ai-scope, .zh-ai-results, .zh-ai-result { display: grid; min-width: 0; gap: 7px; }
-.zh-ai-settings, .zh-ai-scope, .zh-ai-result { border: 1px solid var(--zh-line); border-radius: 10px; padding: 10px; margin: 0; }
-.zh-ai-settings legend { padding-inline: 3px; font-weight: 600; }
+.zh-ai-settings-fold, .zh-ai-scope, .zh-ai-result { border: 1px solid var(--zh-line); border-radius: 10px; padding: 9px; margin: 0; }
+.zh-ai-settings-fold > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; min-height: 24px; }
+.zh-ai-settings-fold > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  flex: none;
+}
+.zh-ai-settings-fold[open] > summary::before { transform: rotate(45deg); }
+.zh-ai-settings-fold > summary strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.zh-ai-settings-fold > summary span { margin-inline-start: auto; color: var(--zh-secondary); white-space: nowrap; }
+.zh-ai-settings { border: 0; padding: 0; margin: 6px 0 0; gap: 5px; }
 .zh-ai-settings p { color: var(--zh-secondary); }
-.zh-ai-settings label { display: grid; gap: 3px; }
+.zh-ai-settings label { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 6px; }
 .zh-ai-settings :is(input, select) {
   min-width: 0;
   max-width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   padding: 4px 7px;
   background: var(--zh-bg);
   color: var(--zh-text);

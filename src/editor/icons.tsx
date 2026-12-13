@@ -11,6 +11,15 @@ const base: SVGProps<SVGSVGElement> = {
   strokeLinejoin: 'round',
 }
 
+export const IconEdit = () => <svg {...base} aria-hidden="true"><path d="M19 10v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h8M9 15l3.5-.8 7.8-7.8a1.8 1.8 0 0 0-2.6-2.6l-7.8 7.8Z" /></svg>
+export const IconTypeface = () => <svg {...base} aria-hidden="true"><path d="M3.5 18.5 8 6l4.5 12.5M5 14.5h6M15.8 12.6a2.5 2.1 0 0 1 4.2 1.6v4.3M20 15.3h-2.3a1.75 1.6 0 1 0 0 3.2c1.1 0 1.9-.6 2.3-1.4" /></svg>
+export const IconHeading = () => <svg {...base} aria-hidden="true"><path d="M5 5v14M19 5v14M5 12h14" /></svg>
+export const IconBold = () => <svg {...base} aria-hidden="true"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7V5Zm0 7h7a3.5 3.5 0 0 1 0 7H7v-7Z" /></svg>
+export const IconItalic = () => <svg {...base} aria-hidden="true"><path d="M10 5h8M6 19h8m-4 0 4-14" /></svg>
+export const IconPlus = () => <svg {...base} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+export const IconReading = () => <svg {...base} aria-hidden="true"><path d="M12 7a8 8 0 0 0-8-2v13a8 8 0 0 1 8 2 8 8 0 0 1 8-2V5a8 8 0 0 0-8 2Zm0 0v13" /></svg>
+export const IconCommand = () => <svg {...base} aria-hidden="true"><path d="M9 7v10a2 2 0 1 1-2-2h10a2 2 0 1 1-2 2V7a2 2 0 1 1 2 2H7a2 2 0 1 1 2-2Z" /></svg>
+
 export const IconUndo = () => (
   <svg {...base}>
     <path d="M9 14 4 9l5-5" />

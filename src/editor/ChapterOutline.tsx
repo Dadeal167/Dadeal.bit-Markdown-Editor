@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { useCallback, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import { gotoPos } from './editorActions'
 import { canMoveChapter, chapterIndex, chapterKey, chapterSiblings, contentsEntries, moveChapter, toggleChapter, type Chapter } from './tiptap/chapters'
 
@@ -26,6 +26,62 @@ export default function ChapterOutline({ editor, includeContents, onContentsChan
   const drag = useRef<{ pos: number; doc: typeof state.doc } | null>(null)
   const [drop, setDrop] = useState<DropTarget | null>(null)
   const [live, setLive] = useState('')
+  const [scrolled, setScrolled] = useState<{ doc: typeof state.doc; selection: typeof state.selection; pos: number | null }>()
+  let active = scrolled?.doc === state.doc && scrolled.selection === state.selection ? scrolled.pos : null
+  if (scrolled?.doc !== state.doc || scrolled.selection !== state.selection) {
+    for (const chapter of chapters) {
+      if (chapter.pos > state.selection.head) break
+      active = chapter.pos
+    }
+  }
+
+  useEffect(() => {
+    let frame = 0
+    let manualUntil = 0
+    let draggingScrollbar = false
+    const listeners = new AbortController()
+    const options = { passive: true, signal: listeners.signal }
+    const manual = (event: Event) => {
+      if (event.target instanceof Node && panel.current?.contains(event.target)) return
+      manualUntil = performance.now() + 500
+    }
+    const measure = () => {
+      frame = 0
+      if (editor.isDestroyed) return
+      const { doc, selection } = editor.state
+      const toolbarBottom = document.querySelector('.zh-toolbar-dock--bar')?.getBoundingClientRect().bottom ?? 0
+      const marker = Math.max(0, toolbarBottom) + 24
+      let pos: number | null = null
+      for (const chapter of chapterIndex(doc).chapters) {
+        const heading = editor.view.nodeDOM(chapter.pos)
+        if (!(heading instanceof HTMLElement) || !heading.getClientRects().length) continue
+        if (heading.getBoundingClientRect().top > marker) break
+        pos = chapter.pos
+      }
+      setScrolled((old) => old?.doc === doc && old.selection === selection && old.pos === pos ? old : { doc, selection, pos })
+    }
+    window.addEventListener('wheel', manual, options)
+    window.addEventListener('touchmove', manual, options)
+    window.addEventListener('pointerdown', (event) => {
+      draggingScrollbar = event.clientX >= document.documentElement.clientWidth
+    }, options)
+    window.addEventListener('pointerup', () => { draggingScrollbar = false }, options)
+    window.addEventListener('pointercancel', () => { draggingScrollbar = false }, options)
+    window.addEventListener('scroll', () => {
+      if (!frame && (draggingScrollbar || performance.now() < manualUntil)) frame = requestAnimationFrame(measure)
+    }, options)
+    return () => { listeners.abort(); cancelAnimationFrame(frame) }
+  }, [editor])
+
+  useEffect(() => {
+    const list = panel.current
+    const row = list?.querySelector('[data-active="true"]')
+    if (!list || !row || list.scrollHeight <= list.clientHeight) return
+    const item = row.getBoundingClientRect()
+    const bounds = list.getBoundingClientRect()
+    if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom
+    else if (item.top < bounds.top) list.scrollTop += item.top - bounds.top
+  }, [active])
 
   const dropTarget = (event: DragEvent, chapter: Chapter): DropTarget | null => {
     const source = drag.current
@@ -69,6 +125,7 @@ export default function ChapterOutline({ editor, includeContents, onContentsChan
         const destination = drop?.pos === chapter.pos ? drop.side : undefined
         return (
           <div className="zh-outline__row" key={chapter.id} data-chapter-pos={chapter.pos} data-drop={destination}
+            data-active={chapter.pos === active || undefined}
             onDragOver={(event) => {
               const target = dropTarget(event, chapter)
               if (target) {
@@ -91,7 +148,8 @@ export default function ChapterOutline({ editor, includeContents, onContentsChan
               setDrop(null)
             }}>
             <button type="button" title={chapter.text} className={`zh-outline__item zh-outline__item--h${chapter.level}`}
-              onClick={() => gotoPos(editor, chapter.pos)}>{chapter.text}</button>
+              aria-current={chapter.pos === active ? 'location' : undefined}
+              onClick={() => { setScrolled(undefined); gotoPos(editor, chapter.pos) }}>{chapter.text}</button>
             <div className="zh-outline__actions">
               {canFold && <button type="button" title={collapsed ? '展开章节' : '折叠章节'} aria-expanded={!collapsed}
                 aria-label={`${collapsed ? '展开' : '折叠'} ${chapter.text}`} onClick={() => toggleChapter(editor, chapter.pos)}>

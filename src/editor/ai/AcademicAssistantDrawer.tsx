@@ -53,8 +53,17 @@ function ProposalDiff({ proposal, labels }: { proposal: Proposal; labels: Readon
   </>}</p>
 }
 
+function isConfigured(config: FormulaOcrConfig) {
+  try {
+    const { endpoint } = assistantDestination(config)
+    return Boolean(config.apiKey.trim()) || ['127.0.0.1', 'localhost'].includes(endpoint.hostname)
+  } catch { return false }
+}
+
 export default function AcademicAssistantDrawer({ editor, documentId, getDocumentId, onClose }: Props) {
   const [config, setConfig] = useState(readAssistantSession)
+  const [settingsOpen, setSettingsOpen] = useState(() => !isConfigured(config))
+  const settingsSummary = useRef<HTMLElement>(null)
   const [mode, setMode] = useState<AssistantMode>('polish')
   const [notice, setNotice] = useState('')
   const [review, setReview] = useState<Review>()
@@ -161,10 +170,18 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     try {
       assistantDestination(existing)
       updateConfig(existing)
+      if (isConfigured(existing)) foldSettings()
       setNotice('已导入 OCR 配置，本次页面会话有效。')
     } catch (error) {
       setNotice((error as Error).message)
     }
+  }
+
+  function foldSettings() {
+    if (settingsSummary.current?.parentElement?.contains(document.activeElement)) {
+      settingsSummary.current.focus({ preventScroll: true })
+    }
+    setSettingsOpen(false)
   }
 
   async function send() {
@@ -179,6 +196,7 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     }
     const controller = new AbortController()
     request.current = controller
+    foldSettings()
     setNotice('')
     publish({ source: live, destination: target.endpoint.origin + target.endpoint.pathname + ' · ' + target.model, mode, status: 'generating', partial: '' })
     try {
@@ -247,17 +265,31 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
   const busy = review?.status === 'generating'
   const hasText = selected?.hasText && selected.text.length <= MAX_ASSISTANT_INPUT
   const needsKey = destination.value && !['127.0.0.1', 'localhost'].includes(destination.value.endpoint.hostname) && !config.apiKey.trim()
+  const provider = destination.value?.preset.label ?? OCR_PROVIDER_PRESETS.find((item) => item.id === config.provider)?.label
+  const settingsLabel = config.provider === 'custom' && destination.value
+    ? destination.value.endpoint.host : provider
 
   return createPortal(<aside className="zh-ai-drawer" data-academic-assistant aria-labelledby={headingId}>
     <header className="zh-ai-header">
       <h2 ref={heading} id={headingId} tabIndex={-1}>AI 学术助手</h2>
       <button type="button" className="zh-btn-plain" onClick={dismiss}>关闭助手</button>
     </header>
-    <fieldset className="zh-ai-settings" disabled={busy}>
-      <legend>服务商与凭证</legend>
+    <details className="zh-ai-settings-fold" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
+      <summary ref={settingsSummary}>
+        {settingsOpen ? <strong>服务商与凭证</strong> : <strong title={settingsLabel + ' · ' + (destination.value?.model ?? config.model)}>
+          {settingsLabel} · {destination.value?.model ?? config.model}</strong>}
+        {!settingsOpen && <span>修改配置</span>}
+      </summary>
+    <fieldset className="zh-ai-settings" aria-label="服务商与凭证" disabled={busy} onKeyDown={(event) => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement) || !isConfigured(config)) return
+      event.preventDefault()
+      foldSettings()
+    }}>
       <p>凭证仅保存在当前页面会话。请求直发所选服务商，由其处理选区内容。</p>
       <label>服务商 <select value={config.provider} onChange={(event) => {
-        updateConfig(assistantPreset(event.target.value as FormulaOcrConfig['provider']))
+        const next = assistantPreset(event.target.value as FormulaOcrConfig['provider'])
+        updateConfig(next)
+        if (isConfigured(next)) foldSettings()
         setNotice('')
       }}>
         {OCR_PROVIDER_PRESETS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
@@ -269,6 +301,7 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
       <button type="button" className="zh-btn-plain" onClick={importOcr}>从公式 OCR 导入配置（仅本次会话生效）</button>
       {destination.error && <p role="alert">{destination.error}</p>}
     </fieldset>
+    </details>
     <div className="zh-ai-actions" role="group" aria-label="助手模式">
       {([{ id: 'polish', label: '学术润色' }, { id: 'check', label: '推导检查（只读）' }] as const).map((option) =>
         <button type="button" key={option.id} className="zh-btn-plain" disabled={busy}

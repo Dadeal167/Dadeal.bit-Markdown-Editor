@@ -22,7 +22,7 @@ import { addDocumentContents } from './workspace/documentContents'
 import { escapeMarkdownDestinations } from './tiptap/mdDestinations'
 import { convertRawMath, countRawMath, escapeNonMathDollars, looksLikeLatex } from './math/rawMathText'
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
-import { sanitizeFontFamily, type Typography } from './typography'
+import { DEFAULT_TYPOGRAPHY, typographyCss, type Typography } from './typography'
 import { sniffImage } from '../shared/imageFormat'
 import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { projectStaticHandoutGraphs } from './publication/interactiveHandout'
@@ -933,14 +933,6 @@ export function buildStandaloneHtml(
   appearance: ExportAppearance = {},
 ): string {
   const safe = escapeHtml(title)
-  // 用户在应用里选的正文字号 / 字体，导出时一并带上（先清洗 font-family 防 CSS 注入），导出的文件排版一致
-  const safeFamily = typography ? sanitizeFontFamily(typography.family) : ''
-  const docFont = typography
-    ? `${typography.size}px/1.8${safeFamily ? ` ${safeFamily}` : " -apple-system,'PingFang SC','Microsoft YaHei',sans-serif"}`
-    : "16px/1.8 -apple-system,'PingFang SC','Microsoft YaHei',sans-serif"
-  const h1 = typography ? `${(typography.size * 1.5).toFixed(1)}px` : '26px'
-  const h2 = typography ? `${(typography.size * 1.31).toFixed(1)}px` : '21px'
-  const h3 = typography ? `${(typography.size * 1.19).toFixed(1)}px` : '19px'
   const interactive = appearance.interactive
   const scriptNonce = interactive
     ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, '0')).join('')
@@ -956,10 +948,10 @@ export function buildStandaloneHtml(
 ${interactiveHead}
 <title>${safe}</title>
 <style>
-${appearance.fontFaceCss ?? ''}body{max-width:740px;margin:32px auto;padding:0 24px;font:${docFont};color:#191b1f}
+${appearance.fontFaceCss ?? ''}body{margin:32px auto;padding:0 24px;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;color:#191b1f}
+${typographyCss(typography ?? DEFAULT_TYPOGRAPHY)}
 /* 用户选的纸色放在基础样式**后面**：同优先级下后者生效，正好覆盖上面的白底深字 */
 ${appearance.backgroundCss ?? ''}
-h1{font-size:${h1}}h2{font-size:${h2}}h3{font-size:${h3}}
 pre{background:#f6f6f6;padding:12px;border-radius:6px;overflow:auto}
 blockquote{color:#8491a5;border-left:3px solid #d3d3d3;padding-left:12px}
 img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ebeced;padding:6px 10px}

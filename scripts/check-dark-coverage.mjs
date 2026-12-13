@@ -93,8 +93,8 @@ const lightRules = []
 for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
   const sel = m[1].trim()
   const body = m[2]
-  if (!/background/i.test(body)) continue
-  if (!LIGHT_RE.test(body)) continue
+  const backgrounds = [...body.matchAll(/(?:^|;)\s*background(?:-color|-image)?\s*:\s*([^;]+)/gi)]
+  if (!backgrounds.some(([, value]) => LIGHT_RE.test(value))) continue
   lightRules.push({ sel, body: body.replace(/\s+/g, ' ').trim() })
 }
 

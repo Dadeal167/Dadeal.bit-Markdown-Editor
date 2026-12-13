@@ -167,9 +167,10 @@ const savedPath = await dl.path()
 const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''
 const roundTripFile = resolve(tmpdir(), 'color-roundtrip.md')
 writeFileSync(roundTripFile, savedText, 'utf-8')
+await page.getByRole('button', { name: '打开方式', exact: true }).click()
 const [chooser] = await Promise.all([
   page.waitForEvent('filechooser', { timeout: 6000 }),
-  page.locator('.zh-btn[title="打开"]').click(),
+  page.getByRole('button', { name: '导入为浏览器草稿', exact: true }).click(),
 ])
 await chooser.setFiles(roundTripFile)
 await page.waitForTimeout(1400)

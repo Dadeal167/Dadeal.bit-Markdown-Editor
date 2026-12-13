@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { IconTypeface } from './icons'
 import {
   FONT_FAMILIES,
   FONT_SIZES,
+  DEFAULT_LINE_HEIGHT,
+  LINE_HEIGHTS,
+  PAGE_WIDTH_OPTIONS,
+  PAGE_WIDTHS,
   TEXT_COLORS,
   type Typography,
 } from './typography'
@@ -71,7 +76,7 @@ export default function TypographyMenu({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onOpenChange(!open)}
       >
-        <span className="zh-glyph">A</span>
+        <IconTypeface />
         <span className="zh-btn__label">字体</span>
       </button>
 
@@ -90,6 +95,33 @@ export default function TypographyMenu({
                 <span className="zh-typomenu__chipnum">{s.value}</span>
               </button>
             ))}
+          </div>
+
+          <div className="zh-typomenu__sub" role="group" aria-label="版心宽度">
+            <span>版心宽度</span>
+            <div className="zh-typomenu__row">
+              {PAGE_WIDTH_OPTIONS.map(({ label, value }) => {
+                const active = (typography.width ?? 'standard') === value
+                return <button key={value} type="button" aria-pressed={active}
+                  className={`zh-typomenu__chip${active ? ' zh-typomenu__chip--on' : ''}`}
+                  onClick={() => onChange({ ...typography, width: value })}>
+                  {label}<span className="zh-typomenu__chipnum">{PAGE_WIDTHS[value]}</span>
+                </button>
+              })}
+            </div>
+          </div>
+          <div className="zh-typomenu__sub" role="group" aria-label="行距">
+            <span>行距</span>
+            <div className="zh-typomenu__row">
+              {LINE_HEIGHTS.map(({ label, value }) => {
+                const active = (typography.lineHeight ?? DEFAULT_LINE_HEIGHT) === value
+                return <button key={value} type="button" aria-pressed={active}
+                  className={`zh-typomenu__chip${active ? ' zh-typomenu__chip--on' : ''}`}
+                  onClick={() => onChange({ ...typography, lineHeight: value })}>
+                  {label}<span className="zh-typomenu__chipnum">{value.toFixed(value === 1.65 ? 2 : 1)}</span>
+                </button>
+              })}
+            </div>
           </div>
 
           <div className="zh-typomenu__section">正文字体（作用于整篇）</div>

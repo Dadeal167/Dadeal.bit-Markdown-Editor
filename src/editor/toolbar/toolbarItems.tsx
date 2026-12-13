@@ -4,6 +4,13 @@ import type { ScholarTab } from '../ScholarTools'
 import { displayKey, shortcuts } from '../shortcuts'
 import {
   IconClearFormat,
+  IconBold,
+  IconCommand,
+  IconEdit,
+  IconHeading,
+  IconItalic,
+  IconPlus,
+  IconReading,
   IconCode,
   IconFormula,
   IconHr,
@@ -132,7 +139,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     { key: 'ul', label: '无序列表', shortcut: 'bulletList', onClick: () => api.toggleList() },
     { key: 'ol', label: '有序列表', shortcut: 'orderedList', onClick: () => api.toggleOrderedList() },
   ]
-  const headingMenu: ToolbarItem = { key: 'h', label: '标题', icon: <span className="zh-glyph">H</span>, menu: headings }
+  const headingMenu: ToolbarItem = { key: 'h', label: '标题', icon: <IconHeading />, menu: headings }
   const listMenu: ToolbarItem = { key: 'list', label: '列表', icon: <IconUL />, menu: lists }
   const blockFormats: ToolbarItem[] = [
     { key: 'quote', label: '引用', shortcut: 'quote', keywords: '引用块 blockquote', icon: <IconQuote />, onClick: () => api.toggleQuote() },
@@ -163,9 +170,9 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
   const outline: ToolbarItem = { key: 'outline', label: '大纲', shortcut: 'outline', icon: <IconOutline />, onClick: () => api.toggleOutline() }
   const searchDocument: ToolbarItem = { key: 'search', label: '搜索', icon: <IconSearch />, keywords: '查找 查找替换 搜索正文', onClick: handlers.openSearch }
   const commandPalette: ToolbarItem = { key: 'command-palette', label: '命令面板', shortcut: 'commandPalette',
-    icon: <span className="zh-glyph" aria-hidden="true">⌘</span>, keywords: '命令 搜索文档 跳转章节', onClick: handlers.openCommandPalette }
+    icon: <IconCommand />, keywords: '命令 搜索文档 跳转章节', onClick: handlers.openCommandPalette }
   const readingMode: ToolbarItem[] = handlers.toggleReadingMode
-    ? [{ key: 'reading-mode', label: '阅读模式', icon: <span className="zh-glyph" aria-hidden="true">阅</span>,
+    ? [{ key: 'reading-mode', label: '阅读模式', icon: <IconReading />,
       shortcut: 'readingMode', keywords: '只读 沉浸', onClick: handlers.toggleReadingMode }] : []
   const writingMode: ToolbarItem[] = handlers.toggleWritingFocus
     ? [{ key: 'writing-focus', label: handlers.writingFocus ? '退出专注模式' : '专注模式', onClick: handlers.toggleWritingFocus }] : []
@@ -186,13 +193,13 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     { key: 'redo', label: '重做', icon: <IconRedo />, onClick: () => api.redo() },
   ]
   const inlineFormats: ToolbarItem[] = [
-    { key: 'bold', label: '加粗', keywords: '粗体 bold', icon: <span className="zh-glyph zh-glyph--b">B</span>, onClick: () => api.toggleBold() },
-    { key: 'italic', label: '斜体', keywords: '倾斜 italic', icon: <span className="zh-glyph zh-glyph--i">I</span>, onClick: () => api.toggleItalic() },
+    { key: 'bold', label: '加粗', keywords: '粗体 bold', icon: <IconBold />, onClick: () => api.toggleBold() },
+    { key: 'italic', label: '斜体', keywords: '倾斜 italic', icon: <IconItalic />, onClick: () => api.toggleItalic() },
   ]
   const textFormats = [...inlineFormats, blockFormats[2]]
   const paragraphFormats = [...headings, ...lists, ...blockFormats.slice(0, 2)]
   const editMenu: ToolbarItem = {
-    key: 'edit', label: '编辑', icon: <span className="zh-glyph">¶</span>,
+    key: 'edit', label: '编辑', icon: <IconEdit />,
     menu: [
       ...section('编辑历史', undoActions),
       ...section('文字格式', textFormats),
@@ -298,7 +305,7 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
     ],
     [
       ...insert.slice(0, 2), ...topBar('desktop', insert[2]), ...topBar('wide', insert[3], insert[4]),
-      { key: 'insert', label: '插入', icon: <span className="zh-glyph">＋</span>, menu: [...plot, ...artwork, ...insert.slice(2)] },
+      { key: 'insert', label: '插入', icon: <IconPlus />, menu: [...plot, ...artwork, ...insert.slice(2)] },
     ],
     [searchDocument, ...topBar('desktop', outline), ...topBar('wide', ...readingMode)],
     [more, ...effects],

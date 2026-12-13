@@ -193,17 +193,23 @@ async function checkAssistant(page, mock) {
   const drawer = await openDrawer(page, true)
   assert.equal(await editorCard.getAttribute('data-typewriter'), null)
   const send = drawer.getByRole('button', { name: '发送选区' })
-  const endpoint = drawer.getByRole('textbox', { name: '接口地址' })
+  const endpoint = drawer.getByLabel('接口地址', { exact: true })
   const key = drawer.getByLabel('API Key', { exact: true })
   const accept = drawer.getByRole('button', { name: '接受', exact: true })
   const preview = drawer.getByRole('region', { name: '发送确认' })
   const streaming = drawer.getByLabel('正在生成的内容')
   const importOcr = drawer.getByRole('button', { name: '从公式 OCR 导入配置（仅本次会话生效）' })
+  const settings = drawer.locator('.zh-ai-settings-fold')
+  const editSettings = async () => {
+    if (await settings.getAttribute('open') === null) await settings.locator('summary').click()
+  }
+  assert.notEqual(await settings.getAttribute('open'), null)
   assert.equal(await page.evaluate(() => window.__AI_OCR_READS__), 0)
   assert.equal(await key.inputValue(), '')
   assert.equal(await send.isDisabled(), true)
   await preview.getByText(/^请在正文框选/).waitFor()
   await importOcr.click()
+  assert.equal(await settings.getAttribute('open'), null)
   assert.equal(await page.evaluate(() => window.__AI_OCR_READS__), 1)
   assert.equal(await key.inputValue(), fixture.apiKey)
   assert.equal(await endpoint.inputValue(), accountEndpoint)
@@ -212,6 +218,7 @@ async function checkAssistant(page, mock) {
   await selectAllText(page)
   await preview.getByText(/当前正文选区.*文字字符.*保护标记/).waitFor()
   await preview.getByText(/https:\/\/academic\.example\/v1\/chat\/completions.*academic-fixture/).waitFor()
+  await editSettings()
   await endpoint.fill(accountEndpoint + '?secret=do-not-show')
   assert.doesNotMatch(await preview.innerText(), /do-not-show/)
   await endpoint.fill(accountEndpoint)
@@ -337,6 +344,7 @@ async function checkAssistant(page, mock) {
   assert.deepEqual(await readDoc(page), beforeCheck)
 
   const provider = drawer.getByRole('combobox', { name: '服务商' })
+  await editSettings()
   await provider.selectOption('gemini')
   await endpoint.fill(geminiBase)
   await key.fill('gemini-test-key')
@@ -348,6 +356,7 @@ async function checkAssistant(page, mock) {
   assert.ok(!gemini.url.includes('gemini-test-key'))
   assert.deepEqual(await readDoc(page), beforeCheck)
 
+  await editSettings()
   await importOcr.click()
   await drawer.getByRole('button', { name: '学术润色', exact: true }).click()
   mock.kind = 'stream'
@@ -367,6 +376,7 @@ async function checkAssistant(page, mock) {
   await palette(page, '切换深色主题')
   await openDrawer(page, false)
   assert.equal(await key.inputValue(), fixture.apiKey, '重新打开可复用本页会话的配置')
+  await editSettings()
   assert.equal(await provider.evaluate((node) => getComputedStyle(node).colorScheme), 'dark')
   assert.equal(await provider.locator('option').first().evaluate((node) => getComputedStyle(node).colorScheme), 'dark')
   const menuContrast = await provider.locator('option').first().evaluate((element) => {
