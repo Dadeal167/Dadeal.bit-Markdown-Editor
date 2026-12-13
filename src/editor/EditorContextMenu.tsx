@@ -4,12 +4,14 @@ import type { Editor } from '@tiptap/core'
 import { Selection } from '@tiptap/pm/state'
 import { editionBlockLabels, type EditionBlockKind } from './publication/editions'
 import { insertEditionBlock, removeEditionBlock, selectedEditionBlock } from './tiptap/EditionBlock'
+import { convertSelectionToMath, copyPlainSelection, inlineMathText, textSelection } from './flowInteractions'
 
-export default function EditorContextMenu({ editor, openFormula, openLink, openTable, editionActions, feedback }: {
+export default function EditorContextMenu({ editor, openFormula, openLink, openTable, openAcademic, editionActions, feedback }: {
   editor: Editor
   openFormula(): void
   openLink(): void
   openTable(): void
+  openAcademic(): void
   editionActions: boolean
   feedback(message: string): void
 }) {
@@ -99,9 +101,17 @@ export default function EditorContextMenu({ editor, openFormula, openLink, openT
     {item('重做', () => editor.commands.redo(), !editor.can().redo())}
     <hr role="separator" />
     {item('加粗', () => editor.commands.toggleBold())}
+    {item('斜体', () => editor.commands.toggleItalic())}
+    {item('行内代码', () => editor.commands.toggleCode())}
+    {item('复制纯文本', () => {
+      void copyPlainSelection(editor).then((ok) => feedback(ok ? '已复制纯文本。' : '无法写入剪贴板，可按 Ctrl+C 或 ⌘C 复制。'))
+    }, editor.state.selection.empty)}
+    <hr role="separator" />
     {item('插入公式', openFormula)}
+    {item('转为行内公式', () => convertSelectionToMath(editor), !inlineMathText(editor))}
     {item('插入链接', openLink)}
     {item('插入表格', openTable)}
+    {item('AI 学术助手（润色 / 检查）', openAcademic, !textSelection(editor).trim())}
     {editionActions && <><hr role="separator" />
     {(Object.keys(editionBlockLabels) as EditionBlockKind[]).map((kind) =>
       item('标记为' + editionBlockLabels[kind], () => {

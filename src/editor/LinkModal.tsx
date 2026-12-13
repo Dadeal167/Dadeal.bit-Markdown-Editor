@@ -3,11 +3,12 @@ import { useEscapeClose } from './useEscapeClose'
 
 interface Props {
   open: boolean
+  initialText?: string
   onClose(): void
   onConfirm(text: string, url: string): void
 }
 
-export default function LinkModal({ open, onClose, onConfirm }: Props) {
+export default function LinkModal({ open, initialText = '', onClose, onConfirm }: Props) {
   useEscapeClose(open, onClose)
 
   const [text, setText] = useState('')
@@ -15,14 +16,14 @@ export default function LinkModal({ open, onClose, onConfirm }: Props) {
 
   useEffect(() => {
     if (!open) return
-    setText('')
+    setText(initialText)
     setUrl('')
     const timer = window.setTimeout(
-      () => document.querySelector<HTMLInputElement>('.zh-modal--link input')?.focus(),
+      () => document.querySelector<HTMLInputElement>(initialText ? '.zh-modal--link input[type="url"]' : '.zh-modal--link input')?.focus(),
       30,
     )
     return () => window.clearTimeout(timer)
-  }, [open])
+  }, [open, initialText])
 
   if (!open) return null
 

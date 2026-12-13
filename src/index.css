@@ -423,6 +423,18 @@ body {
   z-index: 20;
 }
 
+@media screen {
+  .editor-page[data-chrome-faded='true'] :is(.zh-toolbar-dock--bar, .zh-statusbar):not(:hover, :focus-within) {
+    opacity: .08;
+    transition: opacity 160ms ease-out;
+  }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  .editor-page[data-chrome-faded='true'] :is(.zh-toolbar-dock--bar, .zh-statusbar):not(:hover, :focus-within) {
+    transition: none;
+  }
+}
+
 .zh-tb-wrap--split {
   display: flex;
   align-items: stretch;

@@ -4,6 +4,7 @@ import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import Toolbar from './Toolbar'
 import MobileInsertTools from './toolbar/MobileInsertTools'
 import type { ToolbarHandlers } from './toolbar/toolbarItems'
@@ -11,6 +12,9 @@ import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
 import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
+import SelectionBubbleBar from './SelectionBubbleBar'
+import MathInlinePopover from './MathInlinePopover'
+import { loadAutoFadeChrome, saveAutoFadeChrome, useAutoFadeChrome } from './useAutoFadeChrome'
 import { useLaunchConfig } from './useLaunchConfig'
 import { useEditorShortcuts } from './useEditorShortcuts'
 import { CommandPalette, SlashCommandMenu, filterCommandItems, type CommandItem } from './commands/CommandMenu'
@@ -154,13 +158,24 @@ const KnowledgeGraphModal = lazy(() => import('./workspace/KnowledgeGraphModal')
 const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
 const AcademicAssistantDrawer = lazy(() => import('./ai/AcademicAssistantDrawer'))
 
+interface MathEditGuard {
+  editor: Editor
+  documentId: string
+  doc: ProseMirrorNode
+  node: ProseMirrorNode
+  pos: number
+}
+
 interface MathSeed {
   caret?: number
   startWithOcr?: boolean
   latex: string
   display: boolean
   pos: number | null
+  guard?: MathEditGuard
 }
+
+type QuickMath = { guard: MathEditGuard; anchor: HTMLElement; latex: string; display: boolean }
 
 interface PlotSession {
   id: string
@@ -188,6 +203,7 @@ type ZhihuExportTarget = Extract<ExportTarget, 'zhihu' | 'zhihu-draft'>
 type PendingExportReview = (ExportReviewRequest | { target: ZhihuExportTarget; fromZhihuPanel: true }) & { id: string }
 
 export default function DadealbitEditor() {
+  const editorPage = useRef<HTMLDivElement>(null)
   // 注意：必须用 useState 的惰性初始化。写成 useRef(loadStore()) 的话，
   // loadStore() 会在**每次渲染**都执行一遍——而它内部会读+写整个文档库（含 base64 图片），
   // 等于每敲一个字就 JSON 解析+写回几 MB（实测 3 次输入触发 3 次全量读写）。
@@ -244,6 +260,12 @@ export default function DadealbitEditor() {
   const [editionRequest, setEditionRequest] = useState<EditionRequest | null>(null)
   const [editionBlockPicker, setEditionBlockPicker] = useState(false)
   const [reading, setReading] = useState(false)
+  const [autoFadeChrome, setAutoFadeChrome] = useState(loadAutoFadeChrome)
+  const [autoFadeChanged, setAutoFadeChanged] = useState(false)
+  const toggleAutoFadeChrome = useCallback(() => {
+    setAutoFadeChanged(true)
+    setAutoFadeChrome((enabled) => !enabled)
+  }, [])
   const [commandPaletteMode, setCommandPaletteMode] = useState<'commands' | 'documents'>()
   const [slashMatch, setSlashMatch] = useState<SlashCommandMatch | null>(null)
   const [slashChoice, setSlashChoice] = useState<{ from: number; query: string; index: number }>()
@@ -270,12 +292,14 @@ export default function DadealbitEditor() {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [outline, setOutline] = useState<OutlineItem[]>([])
   const [mathOpen, setMathOpen] = useState(false)
+  const [quickMath, setQuickMath] = useState<QuickMath>()
   const [mathSeed, setMathSeed] = useState<MathSeed>({ latex: '', display: false, pos: null })
   const [plotSession, setPlotSession] = useState<PlotSession | null>(null)
   const [artworkTarget, setArtworkTarget] = useState<ArtworkTarget | null>(null)
   const [incomingArtwork, setIncomingArtwork] = useIncomingArtwork(PLOT_TOOLS)
   const [tableOpen, setTableOpen] = useState(false)
   const [linkOpen, setLinkOpen] = useState(false)
+  const [linkText, setLinkText] = useState('')
   const [videoOpen, setVideoOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -578,10 +602,29 @@ export default function DadealbitEditor() {
     })
   }, [])
 
+  const validMathTarget = useCallback((guard: MathEditGuard) => {
+    const instance = editorRef.current
+    return instance === guard.editor && !instance.isDestroyed && instance.isEditable &&
+      currentIdRef.current === guard.documentId && instance.state.doc === guard.doc &&
+      instance.state.doc.nodeAt(guard.pos) === guard.node
+  }, [])
+
+  const applyGuardedMath = useCallback((guard: MathEditGuard, latex: string, display: boolean) => {
+    if (!validMathTarget(guard)) {
+      flash('原公式已变化，请从正文重新打开。')
+      return false
+    }
+    const changed = guard.editor.chain().command(({ tr }) => { closeHistory(tr); return true })
+      .updateMathAt(guard.pos, latex, display).run()
+    if (changed) scheduleSave()
+    return changed
+  }, [flash, scheduleSave, validMathTarget])
+
   const plotMath = useCallback((latex: string, display: boolean, caret?: number) => {
     const instance = editorRef.current
     const pos = mathSeed.pos
     if (!PLOT_TOOLS || !instance?.isEditable || instance.isDestroyed || pos === null) return
+    if (mathSeed.guard && !validMathTarget(mathSeed.guard)) { flash('原公式已变化，请从正文重新打开。'); return }
     const { doc } = instance.state
     const formula = doc.nodeAt(pos)
     if (!formula || !['mathInline', 'mathBlock'].includes(formula.type.name)) return
@@ -593,10 +636,10 @@ export default function DadealbitEditor() {
       id: currentIdRef.current, document: doc,
       from: insertion, to: insertion, initialState: null,
       expression: expandDocumentMacros(expression, documentMacros(doc).macros).latex.trim(),
-      formula: { pos, latex, display, caret },
+      formula: { pos, latex, display, caret, guard: mathSeed.guard },
     })
     setMathOpen(false)
-  }, [mathSeed.pos])
+  }, [flash, mathSeed.guard, mathSeed.pos, validMathTarget])
 
   const closePlot = useCallback(() => {
     const source = plotSession?.formula
@@ -1212,6 +1255,10 @@ export default function DadealbitEditor() {
     saveTypewriterMode(typewriter)
   }, [typewriter])
   useTypewriterMode(editor, typewriterActive, currentId)
+  useAutoFadeChrome(editorPage, editor, autoFadeChrome && !reading)
+  useLayoutEffect(() => {
+    if (autoFadeChanged) saveAutoFadeChrome(autoFadeChrome)
+  }, [autoFadeChanged, autoFadeChrome])
 
   useLayoutEffect(() => {
     if (editor?.isInitialized && !editor.isDestroyed) setDerivationCheck(editor, currentId, derivationCheck)
@@ -1263,14 +1310,42 @@ export default function DadealbitEditor() {
     return true
   }, [scheduleSave])
 
-  /* ---------- 公式节点被点击 → 打开弹窗编辑 ---------- */
+  /* ---------- 公式节点被点击 → 按请求打开快编或完整面板 ---------- */
   useEffect(() => {
     setMathEditHandler((req) => {
-      if (editorRef.current && !editorRef.current.isEditable) return
-      setMathSeed({ latex: req.latex, display: req.display, pos: req.pos })
-      setMathOpen(true)
+      const instance = editorRef.current
+      if (!instance?.isEditable || instance.isDestroyed || req.pos === null) return
+      const { doc } = instance.state
+      const node = doc.nodeAt(req.pos)
+      if (!node || (node.type.name !== 'mathInline' && node.type.name !== 'mathBlock')) return
+      const guard = { editor: instance, documentId: currentIdRef.current, doc, node, pos: req.pos }
+      if (req.anchor) {
+        setQuickMath({ guard, anchor: req.anchor, latex: req.latex, display: req.display })
+      } else {
+        setQuickMath(undefined)
+        setMathSeed({ latex: req.latex, display: req.display, pos: req.pos, guard })
+        setMathOpen(true)
+      }
     })
     return () => setMathEditHandler(null)
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!quickMath) return
+    const invalidate = () => {
+      if (!validMathTarget(quickMath.guard)) setQuickMath(undefined)
+    }
+    if (reading) { setQuickMath(undefined); return }
+    invalidate()
+    const instance = quickMath.guard.editor
+    instance.on('transaction', invalidate)
+    return () => { instance.off('transaction', invalidate) }
+  }, [currentId, editor, quickMath, reading, validMathTarget])
+
+  const closeQuickMath = useCallback((focus: boolean) => {
+    setQuickMath(undefined)
+    const instance = editorRef.current
+    if (focus && instance?.isEditable && !instance.isDestroyed) instance.view.focus()
   }, [])
 
   useEffect(() => {
@@ -2449,6 +2524,8 @@ export default function DadealbitEditor() {
       splitView: splitOpen,
       toggleTypewriterMode,
       typewriter,
+      autoFadeChrome,
+      toggleAutoFadeChrome,
       openWritingGoal,
       openShortcuts: () => setShortcutsOpen(true),
       markdownInput,
@@ -2523,7 +2600,7 @@ export default function DadealbitEditor() {
     }),
     [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
       workspace.setVisible, workspaceRoot, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
-      toggleTypewriterMode, typewriter, openWritingGoal],
+      toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome],
   )
 
   const insertCommands = useMemo<CommandItem[]>(() => {
@@ -2598,6 +2675,7 @@ export default function DadealbitEditor() {
         { id: 'academic-assistant', label: '打开 AI 学术助手（润色 / 推导检查）', keywords: 'AI 润色 诊断 学术', group: '视图',
           run: handlers.openAcademicAssistant },
         { id: 'typewriter', label: '切换打字机居中模式', keywords: '光标 居中 跟随 typewriter', group: '视图', run: handlers.toggleTypewriterMode },
+        { id: 'auto-fade-chrome', label: '切换打字自动渐隐顶底栏', keywords: '沉浸 顶栏 底栏', group: '视图', run: handlers.toggleAutoFadeChrome },
         { id: 'writing-goal', label: '设置写作字数目标', keywords: '字数 进度 阅读 goal', group: '视图', run: handlers.openWritingGoal },
       ] : []),
       { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
@@ -2646,6 +2724,10 @@ export default function DadealbitEditor() {
     (latex: string, display: boolean) => {
       const ed = editorRef.current
       if (!ed) return
+      if (mathSeed.guard) {
+        if (applyGuardedMath(mathSeed.guard, latex, display)) ed.view.focus()
+        return
+      }
       /* 编辑已有公式时把 `display` 一起传下去 —— 用户在弹窗里把「行内 / 行间」
          切一下，本来就是想换排版（"让这个公式单独占一行"）。
          以前这里不传，于是那个按钮在编辑状态下是摆设（详见 MathNode.updateMathAt）。
@@ -2657,11 +2739,28 @@ export default function DadealbitEditor() {
       }
       scheduleSave()
     },
-    [mathSeed.pos, scheduleSave],
+    [applyGuardedMath, mathSeed.guard, mathSeed.pos, scheduleSave],
   )
 
   return (
-    <div className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+    <div ref={editorPage} className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+      {!reading && editor && <SelectionBubbleBar key={currentId} editor={editor}
+        onColor={applyTextColor} onClearColor={clearTextColor} onLink={(text) => { setLinkText(text); setLinkOpen(true) }}
+        onAcademic={handlers.openAcademicAssistant} onClearFormat={api.clearFormat} />}
+      {!reading && quickMath && quickMath.guard.documentId === currentId && quickMath.guard.editor === editor &&
+        <MathInlinePopover key={quickMath.guard.pos} anchor={quickMath.anchor} initialLatex={quickMath.latex} initialDisplay={quickMath.display}
+          macros={documentMacros(quickMath.guard.doc).macros} onClose={closeQuickMath}
+          onCommit={(latex, display, focus) => {
+            applyGuardedMath(quickMath.guard, latex, display)
+            closeQuickMath(focus)
+          }}
+          onFull={(latex, display, caret) => {
+            if (validMathTarget(quickMath.guard)) {
+              setMathSeed({ latex, display, caret, pos: quickMath.guard.pos, guard: quickMath.guard })
+              setMathOpen(true)
+            }
+            closeQuickMath(false)
+          }} />}
       {commandPaletteMode && <CommandPalette items={paletteItems} onClose={() => setCommandPaletteMode(undefined)} />}
       {slashMatch && !commandPaletteMode && !reading && <SlashCommandMenu items={insertCommands} query={slashMatch.query}
         anchor={slashMatch.anchor} listId="zh-slash-command-list" selectedIndex={slashIndex(slashMatch)}
@@ -2904,6 +3003,7 @@ export default function DadealbitEditor() {
           onEditArtwork={PLOT_TOOLS ? openArtwork : undefined} />}
         {!reading && editor && <EditorContextMenu key={currentId} editor={editor}
           openFormula={handlers.openFormula} openLink={handlers.openLink} openTable={handlers.openTable}
+          openAcademic={handlers.openAcademicAssistant}
           editionActions={LOCAL_FILE_EDITING} feedback={flash} />}
 
         {outlineOpen && LOCAL_FILE_EDITING && editor && <ChapterOutline editor={editor} includeContents={includeContents}
@@ -3135,7 +3235,8 @@ export default function DadealbitEditor() {
       />
       <LinkModal
         open={linkOpen}
-        onClose={() => setLinkOpen(false)}
+        initialText={linkText}
+        onClose={() => { setLinkOpen(false); setLinkText('') }}
         onConfirm={(text, url) => api.insertLink(text, url)}
       />
       <VideoModal

@@ -141,13 +141,11 @@ function MathView(props: NodeViewProps) {
   const target = ref ? editorEquations(editor).byLabel.get(ref.label) : undefined
   const linked = Boolean(target?.number)
 
-  const open = () => {
-    // ⚠️ getPos() 在 NodeView 已经脱离文档时会返回 undefined（不是 null）：
-    // 直接当 number 用会走"编辑已有公式"那条路，pos=undefined → nodeAt(undefined)=null
-    // → 用户改完的公式被静默丢掉。所以这里明确判一下，拿不到位置就当新公式插。
+  const open = (anchor?: HTMLElement) => {
+    // NodeView 脱离文档后 getPos() 可能拿不到位置，此时没有可编辑的目标公式。
     const raw = typeof getPos === 'function' ? getPos() : undefined
-    const pos = typeof raw === 'number' ? raw : null
-    requestMathEdit({ latex: shown, display, pos })
+    if (!editor.isEditable || typeof raw !== 'number') return
+    requestMathEdit({ latex: shown, display, pos: raw, anchor })
   }
 
   return (
@@ -174,7 +172,7 @@ function MathView(props: NodeViewProps) {
       onClick={(event: MouseEvent<HTMLElement>) => {
         const current = ref && editorEquations(editor).byLabel.get(ref.label)
         if (current?.number && !event.altKey) gotoEquation(editor, current.pos)
-        else open()
+        else open(event.altKey ? undefined : event.currentTarget)
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         const current = ref && editorEquations(editor).byLabel.get(ref.label)

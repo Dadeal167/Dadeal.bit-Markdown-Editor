@@ -1,0 +1,78 @@
+.zh-editor-float {
+  position: fixed;
+  z-index: 75;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--zh-line);
+  border-radius: 12px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font: 13px/1.45 var(--zh-font);
+}
+:root:not([data-theme='dark'], [data-memory-lobby='on'])[data-paper-tone='light'] .zh-editor-float {
+  background: var(--chrome-bg, var(--zh-card));
+}
+.zh-editor-float :focus-visible { outline: 2px solid var(--zh-blue); outline-offset: -2px; }
+.zh-selection-bubble { width: max-content; padding: 4px; border-radius: 16px; }
+.zh-selection-bubble__actions, .zh-selection-bubble__colors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.zh-selection-bubble button {
+  display: grid;
+  place-items: center;
+  min-width: 33px;
+  min-height: 32px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 7px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.zh-selection-bubble button:is([aria-pressed='true'], [aria-expanded='true']) {
+  color: var(--zh-blue);
+  background: var(--zh-blue-soft);
+}
+.zh-selection-bubble button:not(:disabled):hover { background: var(--zh-hover); }
+.zh-selection-bubble button:disabled { opacity: .45; cursor: default; }
+.zh-selection-bubble__colors { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--zh-line); }
+.zh-selection-bubble__colors button { min-width: 24px; min-height: 27px; }
+.zh-selection-bubble__colors span { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--zh-line); }
+
+.zh-inline-math-popover { width: min(410px, calc(100vw - 16px)); display: grid; gap: 7px; padding: 9px; }
+.zh-inline-math-popover__header, .zh-inline-math-popover__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.zh-inline-math-popover__header > div { display: flex; gap: 3px; margin-inline-end: auto; }
+.zh-inline-math-popover__footer > small { color: var(--zh-secondary); margin-inline-end: auto; }
+.zh-inline-math-popover :is(button, .zh-mathmode__btn) { min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.zh-inline-math-popover .zh-mathmode__btn[aria-pressed='true'] {
+  border-color: var(--zh-blue);
+  background: var(--zh-blue-soft);
+  color: var(--zh-blue);
+  font-weight: 600;
+}
+.zh-inline-math-popover textarea {
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  max-height: calc(6em + 14px);
+  padding: 6px 8px;
+  resize: none;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  font: 14px/1.5 ui-monospace, Consolas, monospace;
+}
+.zh-inline-math-popover__preview { min-height: 30px; max-height: 8em; padding: 5px; overflow: auto; background: var(--zh-bg); border-radius: 6px; }
+.zh-inline-math-popover__preview .katex-display { margin: .25em 0; }
+.zh-inline-math-popover__hint { margin: 0; color: var(--zh-secondary); }
+
+@media print {
+  .zh-editor-float, .zh-editor-context { display: none !important; }
+}

@@ -31,9 +31,10 @@ const saveAndReopen = async () => {
   const text = p ? readFileSync(p, 'utf-8') : ''
   const f = resolve(tmpdir(), `verify-${Date.now()}.md`)
   writeFileSync(f, text, 'utf-8')
+  await page.getByRole('button', { name: '打开方式', exact: true }).click()
   const [ch] = await Promise.all([
     page.waitForEvent('filechooser', { timeout: 6000 }),
-    page.locator('.zh-btn[title="打开"]').click(),
+    page.getByRole('button', { name: '导入为浏览器草稿', exact: true }).click(),
   ])
   await ch.setFiles(f)
   await page.waitForTimeout(1000)

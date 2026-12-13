@@ -41,7 +41,7 @@ const check = (name, ok, detail = '') => {
 }
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true })
+const context = await browser.newContext({ viewport: { width: 1920, height: 900 }, acceptDownloads: true })
 const page = await context.newPage()
 
 /** 三类"报错"都收：控制台 error、页面异常、未处理的 promise 拒绝 */
@@ -77,6 +77,12 @@ const rejections = () => page.evaluate(() => window.__REJECTIONS__ ?? [])
 
 /** 按标题前缀找工具栏按钮（标题里常带括号说明，比如「我的文档（共 1 篇）」） */
 const toolbarBtn = (title) => page.locator(`.zh-toolbar .zh-btn[title^="${title}"]`)
+const themeKeys = ['light', 'dark', 'system']
+const themeItem = (key) => page.locator(`.zh-menu:visible [data-key="${key}"]`)
+const setTheme = async (key) => {
+  await toolbarBtn('更多').click()
+  await themeItem(key).click()
+}
 
 /**
  * 每个界面表面的定义：
@@ -91,7 +97,7 @@ const SURFACES = [
   { name: '标题菜单', open: { btn: '标题' }, panel: '.zh-menu', items: 4, close: 'esc' },
   { name: '列表菜单', open: { btn: '列表' }, panel: '.zh-menu', items: 2, close: 'esc' },
   { name: '字体菜单', open: { btn: '正文字号' }, panel: '.zh-typomenu', items: 1, close: 'esc' },
-  { name: '主题菜单', open: { btn: '主题' }, panel: '.zh-menu', items: 3, close: 'esc' },
+  { name: '主题选项', open: { btn: '更多' }, panel: '.zh-menu', items: 3, keys: themeKeys, close: 'esc' },
   { name: '更多菜单', open: { btn: '更多' }, panel: '.zh-menu', items: 6, close: 'esc' },
   { name: '视频弹窗', open: { btn: '视频' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
   { name: '链接弹窗', open: { btn: '链接' }, panel: '.zh-link-form', items: 0, close: 'esc' },
@@ -156,9 +162,9 @@ const tour = async (surface) => {
   const panel = page.locator(surface.panel).first()
   if ((await page.locator(surface.panel).count()) === 0) return `打开后没看到 ${surface.panel}`
   if (surface.items > 0) {
-    const n = await page
-      .locator(`${surface.panel} button, ${surface.panel} .zh-menu__item, ${surface.panel} .zh-docmenu__item`)
-      .count()
+    const n = surface.keys
+      ? await panel.locator(surface.keys.map((key) => `[data-key="${key}"]`).join(',')).count()
+      : await panel.locator('button, .zh-menu__item, .zh-docmenu__item').count()
     if (n < surface.items) return `${surface.panel} 里只有 ${n} 个可点项（期望 ≥ ${surface.items}）`
   }
   /* 顺手收集这个面板的可见文字，最后统一判"有没有裸露的 **…**" */
@@ -192,28 +198,27 @@ check(
 {
   const before = realErrors().length
   let clicked = 0
-  for (const btnTitle of ['标题', '列表', '主题']) {
-    await toolbarBtn(btnTitle).first().click()
-    await page.waitForTimeout(200)
-    const labels = (await page.locator('.zh-menu__item').allInnerTexts()).map((t) => t.replace('✓', '').trim())
+  for (const btnTitle of ['标题', '列表']) {
+    const trigger = toolbarBtn(btnTitle).first()
+    await trigger.click()
+    const items = page.locator('.zh-menu:visible .zh-menu__item[data-key]')
+    await items.first().waitFor()
+    const keys = await items.evaluateAll((buttons) => buttons.map((button) => button.dataset.key))
     await page.keyboard.press('Escape')
-    await page.waitForTimeout(150)
-    for (const label of labels) {
-      await toolbarBtn(btnTitle).first().click()
-      await page.waitForTimeout(180)
-      const item = page.locator('.zh-menu__item', { hasText: label })
-      if ((await item.count()) === 0) continue
-      await item.first().click()
-      await page.waitForTimeout(180)
+    await items.first().waitFor({ state: 'hidden' })
+    for (const key of keys) {
+      await trigger.click()
+      await page.locator(`.zh-menu:visible [data-key="${key}"]`).click()
+      await items.first().waitFor({ state: 'hidden' })
       clicked += 1
       if ((await maskCount()) > 0) await page.keyboard.press('Escape')
     }
   }
-  // 主题菜单点完可能停在深/浅色，后面的判定需要稳定的浅色，统一拉回来
   await page.keyboard.press('Escape')
-  await page.locator('.zh-btn[title^="主题"]').click()
-  await page.waitForTimeout(200)
-  await page.locator('.zh-menu__item', { hasText: '跟随系统' }).click()
+  for (const key of themeKeys) {
+    await setTheme(key)
+    clicked += 1
+  }
   await page.waitForTimeout(300)
   check(
     `标题 / 列表 / 主题菜单里的每一项都点过（${clicked} 项）且没报错`,
@@ -296,9 +301,7 @@ check(
 /* ---------- 6. 深色主题下整套再来一遍 ---------- */
 {
   const before = realErrors().length
-  await page.locator('.zh-btn[title^="主题"]').click()
-  await page.waitForTimeout(250)
-  await page.locator('.zh-menu__item', { hasText: '深色' }).click()
+  await setTheme('dark')
   await page.waitForTimeout(400)
   const theme = await page.evaluate(() => document.documentElement.dataset.theme)
   const bad = []
@@ -311,9 +314,7 @@ check(
     theme === 'dark' && bad.length === 0 && realErrors().length === before,
     bad.slice(0, 2).join('；') || `theme=${theme}，新报错 ${realErrors().length - before} 条`,
   )
-  await page.locator('.zh-btn[title^="主题"]').click()
-  await page.waitForTimeout(250)
-  await page.locator('.zh-menu__item', { hasText: '浅色' }).click()
+  await setTheme('light')
   await page.waitForTimeout(300)
 }
 

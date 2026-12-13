@@ -69,6 +69,8 @@ export interface ToolbarHandlers {
   splitView: boolean
   toggleTypewriterMode(): void
   typewriter: boolean
+  autoFadeChrome: boolean
+  toggleAutoFadeChrome(): void
   openWritingGoal(): void
   openPracticeTools?: () => void
   openVariantTools?: () => void
@@ -268,6 +270,8 @@ export function toolbarGroups({ api, handlers, mode, changeMode, revealOrb, rese
         { key: 'academic-assistant', label: 'AI 学术助手', keywords: 'AI 润色 推导 诊断', onClick: handlers.openAcademicAssistant },
         { key: 'split-view', label: '左右双栏分屏', keywords: '对照草稿 预览 双栏', active: handlers.splitView, onClick: handlers.toggleSplitView },
         { key: 'typewriter', label: '打字机居中模式', keywords: '光标 居中 跟随', active: handlers.typewriter, onClick: handlers.toggleTypewriterMode },
+        { key: 'auto-fade-chrome', label: '打字自动渐隐顶底栏', keywords: '沉浸 顶栏 底栏', active: handlers.autoFadeChrome,
+          onClick: handlers.toggleAutoFadeChrome },
         { key: 'writing-goal', label: '写作字数目标', keywords: '字数 进度 阅读', onClick: handlers.openWritingGoal },
         ...readingMode,
         ...(__BUILD_MODE__ === 'effect' ? [outline] : []),

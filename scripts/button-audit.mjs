@@ -23,7 +23,7 @@ const record = (name, ok, detail = '') => {
 }
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+const page = await browser.newPage({ viewport: { width: 1920, height: 900 }, acceptDownloads: true })
 const errors = []
 const dialogs = []
 page.on('console', (m) => {
@@ -47,11 +47,13 @@ const md = () => page.evaluate(() => window.__MD__?.() ?? '')
 // 下拉菜单项不是 .zh-btn，走 .zh-menu__item
 const click = async (name) => {
   // 前缀匹配：有的按钮 title 是"标签：说明"（如 导出：HTML 网页 / 另存为 PDF）
-  const toolbarBtn = page.locator(`.zh-btn[title^="${name}"]`)
+  const toolbarBtn = page.locator(`.zh-btn[title^="${name}"]:visible`)
   if ((await toolbarBtn.count()) > 0) {
     await toolbarBtn.first().click()
   } else {
-    await page.locator('.zh-menu__item', { hasText: name }).first().click()
+    const parent = { 清除格式: '编辑', 分割线: '插入' }[name]
+    if (parent && !await page.locator('.zh-menu:visible').count()) await page.getByTitle(parent, { exact: true }).click()
+    await page.locator('.zh-menu__item:visible', { hasText: name }).first().click()
   }
   await page.waitForTimeout(350)
 }
@@ -91,7 +93,7 @@ const toolbarAudit = await page.evaluate(() => {
 })
 record(
   '工具栏渲染（各按钮均有图标和文字）',
-  (toolbarAudit.count === 24 || toolbarAudit.count === 25) &&
+  toolbarAudit.count === 23 &&
     toolbarAudit.emptyLabel === 0 &&
     toolbarAudit.emptyIcon === 0,
   `${toolbarAudit.count} 个：${toolbarAudit.labels.replace(/\n/g, ' ')}`,
@@ -192,19 +194,22 @@ await chooseSaveFormat(page, 'pdf')
 await page.waitForTimeout(500)
 record('保存 → 另存为 PDF（调用打印）', await page.evaluate(() => window.__printed === true))
 
-// 「保存」菜单就这四项；纯 .md 那一项要带"别拿去知乎导入"的说明
+// 验证主菜单的文件导出和知乎子菜单的独立 Markdown 导出。
 await click('保存')
-const saveItems = (await page.locator('.zh-menu--save .zh-menu__row').allInnerTexts()).map((t) => t.trim())
+const saveMenu = page.locator('.zh-menu--save')
+const saveItems = await saveMenu.locator('[data-format], [data-save-group]').evaluateAll((items) =>
+  items.map((item) => item.dataset.format ?? item.dataset.saveGroup))
 record(
-  '保存菜单四项齐全（知乎 .md / 网页 / PDF / 纯 .md 备份）',
-  saveItems.length === 4 && /自己看的 \.md/.test(saveItems[3] ?? ''),
+  '保存菜单提供 Markdown、PDF、网页和知乎',
+  ['plain', 'pdf', 'web', 'zhihu'].every((kind) => saveItems.includes(kind)),
   saveItems.join(' / '),
 )
-const plainHint = (await page.locator('.zh-menu--save .zh-menu__hint').allInnerTexts()).map((t) => t.trim())
+await saveMenu.locator('[data-save-group="zhihu"]').click()
+const zhihuMarkdown = await saveMenu.locator('[data-format="zhihu"]').innerText()
 record(
-  '纯 .md 那一项写着"别拿去知乎导入"',
-  plainHint.some((t) => t.includes('别拿去知乎导入')),
-  plainHint[3] ?? '',
+  '知乎 Markdown 导出写明内嵌图片的公开链接要求',
+  zhihuMarkdown.includes('内嵌图片需要公开链接'),
+  zhihuMarkdown,
 )
 await page.keyboard.press('Escape')
 
@@ -218,12 +223,12 @@ record(
 )
 await page.keyboard.press('Escape')
 
-// 工具栏按钮：主题 / 知乎
-await click('主题')
-const themeItems = (await page.locator('.zh-menu__item').allInnerTexts()).map((t) => t.trim())
+// 工具菜单：主题；保存菜单：知乎。
+await click('更多')
+const themeItems = await page.locator('.zh-menu:visible :is([data-key="light"], [data-key="dark"], [data-key="system"])').allInnerTexts()
 record(
-  '主题按钮 → 浅色 / 深色 / 跟随系统',
-  themeItems.filter((t) => /^(浅色|深色|跟随系统)/.test(t)).length === 3,
+  '工具 → 浅色 / 深色 / 跟随系统',
+  themeItems.length === 3,
   themeItems.join(' / '),
 )
 await page.keyboard.press('Escape')
@@ -234,18 +239,21 @@ record('保存菜单 → 打开知乎草稿箱面板', (await page.locator('.zh-
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
 
-const [openChooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 6000 }), click('打开')])
+await page.getByRole('button', { name: '打开方式', exact: true }).click()
+const [openChooser] = await Promise.all([
+  page.waitForEvent('filechooser', { timeout: 6000 }),
+  page.getByRole('button', { name: '导入为浏览器草稿', exact: true }).click(),
+])
 record('打开 .md（弹出文件选择）', !!openChooser)
 // 故意喂一个非 Markdown 文件（PNG）：必须被拦下来，不能把正文变成二进制乱码
+const beforeBadOpen = await md()
 await openChooser.setFiles(tiny)
-await page.waitForTimeout(700)
-const afterBadOpen = await md()
+const importNotice = page.getByText('请选择 Markdown 或纯文本文件。', { exact: true })
+const rejected = await importNotice.waitFor({ timeout: 3000 }).then(() => true, () => false)
 record(
   '打开非 Markdown 文件被拦截（不污染正文）',
-  dialogs.some((d) => d.includes('不是纯文本') || d.includes('不是 Markdown')) &&
-    !afterBadOpen.includes('\u0000') &&
-    afterBadOpen.includes('欢迎使用'),
-  dialogs[dialogs.length - 1] ?? '没有出现提示',
+  rejected && await md() === beforeBadOpen,
+  rejected ? '显示格式提示，正文逐字相同' : '没有出现格式提示',
 )
 
 // 4. 插入类（弹窗是否打开）
@@ -291,7 +299,7 @@ await click('更多')
 await page.getByRole('button', { name: '快捷键帮助' }).click()
 await page.waitForTimeout(300)
 record('更多 → 快捷键帮助', (await page.locator('.zh-modal--help').count()) > 0)
-await page.getByRole('button', { name: '知道了' }).click()
+await page.locator('.zh-modal--help .zh-modal__footer').getByRole('button', { name: '关闭', exact: true }).click()
 await page.waitForTimeout(200)
 
 await click('更多')

@@ -91,6 +91,7 @@ export function useEditorShortcuts({
         return
       }
       if (document.querySelector('.zh-modal-mask, [data-slide-deck][open], [data-knowledge-graph][open]')) return
+      if (e.target instanceof Element && e.target.closest('[data-flow-math], .zh-editor-context')) return
       if (id === 'commandPalette' || id === 'quickOpen') {
         e.preventDefault()
         e.stopPropagation()

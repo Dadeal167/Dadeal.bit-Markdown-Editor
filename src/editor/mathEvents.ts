@@ -8,6 +8,8 @@ export interface MathEditRequest {
   display: boolean
   /** 被编辑节点的文档位置（新插入时为 null） */
   pos: number | null
+  /** A normal click carries the rendered node for inline editing. */
+  anchor?: HTMLElement
 }
 
 type Handler = (req: MathEditRequest) => void
