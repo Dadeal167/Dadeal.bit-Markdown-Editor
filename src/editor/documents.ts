@@ -14,6 +14,16 @@
 import { idbLoadAll, idbMigrateIfEmpty, idbSaveChanged } from './docStore'
 import { clearCommittedRecovery, discardStagedDrafts, recoverStagedDrafts, stageDraftRecovery } from './draftRecovery'
 import type { CloudDocumentBinding } from './sync/cloudDocuments'
+import { loadFolderBackup, patchFolders, readFolders, saveFolderBackup } from './docFolders'
+
+export type FolderColor = 'slate' | 'blue' | 'green' | 'amber' | 'rose' | 'violet'
+export interface DocFolder {
+  id: string
+  name: string
+  color?: FolderColor
+  order: number
+  createdAt: number
+}
 
 export interface Doc {
   id: string
@@ -21,6 +31,7 @@ export interface Doc {
   md: string
   at: number
   trashedAt?: number
+  folderId?: string
   versions?: DocVersion[]
   numberEquations?: boolean
   exportContents?: boolean
@@ -63,6 +74,7 @@ export function captureDocVersion(doc: Doc, at = Date.now()): Doc {
 export interface DocStore {
   docs: Doc[]
   currentId: string
+  folders?: DocFolder[]
 }
 
 export const DOCS_KEY = 'md-editor-docs-v1'
@@ -93,6 +105,7 @@ let fallbackBase: DocStore | null = null
 const confirmedDocs = new Map<string, Doc>()
 const pendingStores = new Set<DocStore>()
 let saveQueue: Promise<void> = Promise.resolve()
+const pendingFolders = new Map<string, DocFolder | null>()
 let onConflict: ((copies: Doc[]) => void) | null = null
 export function onStoreConflict(callback: typeof onConflict): void {
   onConflict = callback
@@ -207,7 +220,7 @@ export function loadLocalStore(): DocStore {
       if (docs.length > 0) {
         const currentId = docs.some((d) => d.id === parsed.currentId && !d.trashedAt)
           ? parsed.currentId : (docs.find((d) => !d.trashedAt) ?? docs[0]).id
-        initial = { docs, currentId }
+        initial = { docs, currentId, folders: parsed.folders ? readFolders(parsed.folders) : loadFolderBackup() }
       } else {
         broken = true
       }
@@ -237,6 +250,7 @@ export function loadLocalStore(): DocStore {
     }
   }
 
+  initial.folders ??= loadFolderBackup()
   // 立刻落盘：迁移或首次创建的结果不能只留在内存里（否则刷新一次就白迁移了）
   try {
     localStorage.setItem(DOCS_KEY, JSON.stringify(initial))
@@ -282,6 +296,7 @@ export async function initDocStore(): Promise<DocStore> {
 
 function sameContent(a: Doc, b: Doc | undefined): boolean {
   return !!b && a.title === b.title && a.md === b.md && a.trashedAt === b.trashedAt &&
+    a.folderId === b.folderId &&
     Boolean(a.numberEquations) === Boolean(b.numberEquations) &&
     Boolean(a.exportContents) === Boolean(b.exportContents) &&
     a.cloudSync?.userId === b.cloudSync?.userId && a.cloudSync?.documentId === b.cloudSync?.documentId &&
@@ -295,6 +310,7 @@ function sameContent(a: Doc, b: Doc | undefined): boolean {
 
 function recoverOtherDraft(stored: Doc | undefined, base?: Doc, next?: Doc): Doc | undefined {
   if (!stored || sameContent(stored, next) || sameContent(stored, base)) return undefined
+  if (base && stored.folderId !== base.folderId && sameContent({ ...stored, folderId: base.folderId }, base)) return undefined
   return { ...stored, id: newId(), title: `${docLabel(stored)}（冲突副本）`, trashedAt: undefined, cloudSync: undefined, at: Date.now() }
 }
 
@@ -330,7 +346,7 @@ function mergeStartupChanges(db: DocStore, base: DocStore, local: DocStore, live
   const docs = [...merged.values()]
   const currentId = merged.get(local.currentId) && !merged.get(local.currentId)?.trashedAt ? local.currentId
     : merged.get(db.currentId) && !merged.get(db.currentId)?.trashedAt ? db.currentId : (docs.find((d) => !d.trashedAt) ?? docs[0]).id
-  return { docs, currentId }
+  return { ...db, docs, currentId }
 }
 
 /** 同步取文档库（渲染时用）。没走过 initDocStore 就退回 localStorage 老路 */
@@ -372,12 +388,24 @@ export function preserveDraftsOnExit(docs: readonly Doc[], currentId: string): b
  * IndexedDB 可用时：只把变化的那几篇写进去（异步排队），并顺手留一份小的 localStorage 冷备份。
  */
 export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boolean {
+  const previous = cache
+  const before = previous?.folders ?? []
+  const next = store.folders ?? before
+  store = { ...store, folders: next }
+  const folderChanges = new Map<string, DocFolder | null>()
+  if (next !== before) {
+    const existing = new Map(before.map((folder) => [folder.id, folder]))
+    const retained = new Set(next.map(({ id }) => id))
+    for (const folder of next) if (existing.get(folder.id) !== folder) folderChanges.set(folder.id, folder)
+    for (const folder of before) if (!retained.has(folder.id)) folderChanges.set(folder.id, null)
+  }
+  const prevById = new Map((previous?.docs ?? []).map((doc) => [doc.id, doc]))
+  const membershipChanged = store.docs.some((doc) => doc.folderId !== prevById.get(doc.id)?.folderId)
   if (idbOk) {
     const prev = cache
     cache = store
     expose()
 
-    const prevById = new Map((prev?.docs ?? []).map((d) => [d.id, d]))
     const changedIds = new Set(store.docs.filter((d) => {
       const p = prevById.get(d.id)
       return p !== d && (!sameContent(d, p) || p?.at !== d.at)
@@ -389,19 +417,26 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
       // 轮到这次保存时，上一笔事务的提交结果与待重试项目都已确定。
       const changed = store.docs.filter((d) => changedIds.has(d.id) || dirtyIds.has(d.id))
       const removed = [...new Set([...removedIds, ...[...pendingRemoved].filter((id) => !nextIds.has(id))])]
-      let copies: Doc[]
+      for (const [id, folder] of folderChanges) pendingFolders.set(id, folder)
+      let result: Awaited<ReturnType<typeof idbSaveChanged>>
       try {
-        copies = await idbSaveChanged(changed, removed, store.currentId,
-          __BUILD_MODE__ === 'effect' ? (id, stored, next) => recoverOtherDraft(stored, confirmedDocs.get(id), next) : undefined)
+        result = await idbSaveChanged(changed, removed, store.currentId,
+          __BUILD_MODE__ === 'effect' ? (id, stored, next) => recoverOtherDraft(stored, confirmedDocs.get(id), next) : undefined,
+          pendingFolders, (id) => confirmedDocs.get(id)?.folderId)
       } catch {
         failWrite(cache ?? store, changed.map((d) => d.id), removed)
         onSaved?.(false)
         return
       }
+      pendingFolders.clear()
+      const { copies, folders, written } = result
+      if (folders || membershipChanged || changed.some((doc) => doc.folderId !== confirmedDocs.get(doc.id)?.folderId)) {
+        saveFolderBackup(folders ?? store.folders ?? [])
+      }
       for (const d of changed) {
         dirtyIds.delete(d.id)
         pendingRemoved.delete(d.id)
-        confirmedDocs.set(d.id, d)
+        confirmedDocs.set(d.id, written.get(d.id) ?? d)
         clearCommittedRecovery(d)
       }
       for (const id of removed) {
@@ -434,9 +469,11 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
 
   // 没有 IndexedDB（或还没就绪）：完全走老路
   try {
+    if (folderChanges.size) store = { ...store, folders: patchFolders(loadFolderBackup(), folderChanges) }
     const result = __BUILD_MODE__ === 'effect' && cache && !fallbackBase ? mergeLocalDrafts(store, cache) : { store, copies: [] }
     localStorage.setItem(DOCS_KEY, JSON.stringify(result.store))
     cache = result.copies.length ? { ...store, docs: [...result.copies, ...store.docs] } : store
+    if (folderChanges.size || membershipChanged) saveFolderBackup(store.folders ?? [])
     if (result.copies.length) queueMicrotask(() => onConflict?.(result.copies))
     expose()
   } catch {
@@ -445,6 +482,25 @@ export function saveStore(store: DocStore, onSaved?: (ok: boolean) => void): boo
   }
   onSaved?.(true)
   return true
+}
+
+/** Keep the currently open manuscript and its undo stack intact while refreshing folder metadata. */
+export async function refreshDocumentFolders(): Promise<DocStore | undefined> {
+  await saveQueue
+  if (!cache || isDocStoreLoading()) return undefined
+  const read = idbOk ? await idbLoadAll() : JSON.parse(localStorage.getItem(DOCS_KEY) ?? 'null') as DocStore | null
+  if (!read || pendingStores.size || pendingFolders.size) return undefined
+  const folders = read.folders ?? loadFolderBackup()
+  const ids = new Map(read.docs.map((doc) => [doc.id, doc.folderId]))
+  const docs = cache.docs.map((doc) => {
+    if (!ids.has(doc.id) || ids.get(doc.id) === doc.folderId) return doc
+    const folderId = ids.get(doc.id)
+    const committed = confirmedDocs.get(doc.id)
+    if (committed) confirmedDocs.set(doc.id, { ...committed, folderId })
+    return { ...doc, folderId }
+  })
+  cache = { ...cache, docs, folders }
+  return cache
 }
 
 function mergeLocalDrafts(desired: DocStore, base: DocStore) {

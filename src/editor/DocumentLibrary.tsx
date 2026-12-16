@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Doc, DocVersion } from './documents'
+import type { Doc, DocFolder, DocVersion, FolderColor } from './documents'
 import { docLabel } from './documents'
-import { useAnchoredMenu } from './useAnchoredMenu'
 import { ConfirmMorph } from './toolbar/ui-library/confirm-morph/confirm-morph'
-import { IconOpen, IconTrash } from './icons'
+import { IconTrash } from './icons'
+import FolderPicker, { FolderDot } from './FolderPicker'
+import FolderTree, { DRAFT_DRAG_TYPE } from './FolderTree'
 import { documentTemplates, type DocumentTemplate } from './documentTemplates'
 import type { useDraftBackup } from './workspace/useDraftBackup'
 
@@ -12,9 +13,13 @@ interface Props {
   trashed: Doc[]
   currentId: string
   currentTitle: string
-  /** 由外部控制开合，好让快捷键也能打开它 */
-  open: boolean
-  onOpenChange(open: boolean): void
+  folders: readonly DocFolder[]
+  folderFilter?: string
+  onFolderSelect(id?: string): void
+  onSaveFolder(name: string, color: FolderColor, id?: string): string | undefined
+  onDeleteFolder(id: string): boolean
+  onMoveDocument(id: string, folderId?: string): void
+  onNavigate(): void
   onSwitch(id: string): void
   onCreate(): void
   onCreateFromTemplate(template: DocumentTemplate): void
@@ -68,14 +73,18 @@ function relTime(at: number): string {
   return `${Math.floor(h / 24)} 天前`
 }
 
-/** 工具栏上的「文档」：新建 / 切换 / 删除 */
-export default function DocMenu({
+export default function DocumentLibrary({
   docs,
   trashed,
   currentId,
   currentTitle,
-  open,
-  onOpenChange,
+  folders,
+  folderFilter,
+  onFolderSelect,
+  onSaveFolder,
+  onDeleteFolder,
+  onMoveDocument,
+  onNavigate,
   onSwitch,
   onCreate,
   onCreateFromTemplate,
@@ -91,18 +100,16 @@ export default function DocMenu({
   onRestore,
   onCloudSync,
 }: Props) {
-  const ref = useRef<HTMLDivElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
-  useAnchoredMenu(open, ref, menu)
   const backupInput = useRef<HTMLInputElement>(null)
   const [restoring, setRestoring] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const [section, setSection] = useState<'docs' | 'templates' | 'trash' | 'history'>('docs')
+  const [section, setSection] = useState<'docs' | 'templates' | 'trash' | 'history'>(showTemplatesFirst ? 'templates' : 'docs')
   const [selectedVersion, setSelectedVersion] = useState<DocVersion | null>(null)
   const [recentMoves, setRecentMoves] = useState<{ id: string; index: number }[]>([])
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(readPinnedDocs)
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -116,15 +123,20 @@ export default function DocMenu({
   }, [])
 
   useEffect(() => {
-    if (!open || section !== 'docs') {
+    if (section !== 'docs') {
       setQuery('')
       setRecentMoves([])
     }
-  }, [open, section])
+  }, [section])
 
   const keyword = query.trim().normalize('NFKC').toLowerCase()
+  const folderMap = new Map(folders.map((folder) => [folder.id, folder]))
+  const folderIds = new Set(folderMap.keys())
+  const selectedFolder = folderFilter && folderIds.has(folderFilter) ? folderFilter : folderFilter === '' ? '' : undefined
+  const folderClosed = selectedFolder !== undefined && collapsed.has(selectedFolder)
   const matches = docs.map((doc) => doc.id === currentId ? { ...doc, title: currentTitle } : doc)
-    .filter((doc) => docLabel(doc).normalize('NFKC').toLowerCase().includes(keyword))
+    .filter((doc) => (selectedFolder === undefined || selectedFolder === (doc.folderId && folderIds.has(doc.folderId) ? doc.folderId : '')) &&
+      docLabel(doc).normalize('NFKC').toLowerCase().includes(keyword))
     .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)))
   const visibleDocs = [...matches]
   for (const move of recentMoves) {
@@ -134,7 +146,7 @@ export default function DocMenu({
 
   const openDoc = (id: string) => {
     if (id !== currentId) onSwitch(id)
-    onOpenChange(false)
+    onNavigate()
   }
 
   const togglePinned = (id: string) => {
@@ -180,40 +192,16 @@ export default function DocMenu({
     }
   }
 
-  useEffect(() => {
-    if (!open) return
-    setSection(showTemplatesFirst ? 'templates' : 'docs')
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onOpenChange(false)
-    }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open, onOpenChange, showTemplatesFirst])
+  const selectFolder = (id?: string) => {
+    onFolderSelect(id)
+    setRecentMoves([])
+    if (id && collapsed.has(id)) setCollapsed(new Set([...collapsed].filter((entry) => entry !== id)))
+  }
 
   const current = docs.find((d) => d.id === currentId)
 
   return (
-    <div className="zh-tb-wrap" ref={ref}>
-      <button
-        type="button"
-        className={`zh-btn${open ? ' zh-btn--active' : ''}`}
-        title={`我的文档（共 ${docs.length} 篇）`}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => { setSection('docs'); setSelectedVersion(null); setFeedback(''); onOpenChange(!open) }}
-      >
-        <IconOpen />
-        <span className="zh-btn__label">文档</span>
-      </button>
-
-      {open && (
-        <div className="zh-docmenu" ref={menu}>
+        <div className="zh-docmenu">
           <div className="zh-docmenu__head">
             <span>我的文档 · {docs.length} 篇</span>
             <button
@@ -221,25 +209,20 @@ export default function DocMenu({
               className="zh-docmenu__new"
               onClick={() => {
                 onCreate()
-                onOpenChange(false)
+                onNavigate()
               }}
             >
-              ＋ 新建
+              ＋ 新建文档
             </button>
           </div>
 
-          <div className="zh-docmenu__backup" role="group" aria-label="文档管理">
-            <button type="button" aria-pressed={section === 'docs'} onClick={() => { setSection('docs'); setFeedback('') }}>全部文档</button>
-            <button type="button" aria-pressed={section === 'templates'} onClick={() => { setSection('templates'); setFeedback('') }}>模板</button>
-            <button type="button" aria-pressed={section === 'trash'} onClick={() => { setSection('trash'); setFeedback('') }}>回收站（{trashed.length}）</button>
-            <button type="button" aria-pressed={section === 'history'} onClick={() => {
-              setSection('history'); setSelectedVersion(null); setFeedback('')
-            }}>版本历史</button>
-          </div>
+          {section !== 'docs' && <div className="zh-docmenu__backup">
+            <button type="button" onClick={() => { setSection('docs'); setFeedback('') }}>返回文档库</button>
+          </div>}
           {section === 'templates' && <div className="zh-docmenu__list">
             {documentTemplates.map((template) => (
               <button type="button" className="zh-docmenu__open zh-docmenu__template" key={template.title}
-                onClick={() => { onCreateFromTemplate(template); onOpenChange(false) }}>
+                onClick={() => { onCreateFromTemplate(template); onNavigate() }}>
                 <span className="zh-docmenu__title">{template.title}</span>
                 <span className="zh-docmenu__time">{template.description}</span>
               </button>
@@ -251,13 +234,26 @@ export default function DocMenu({
               <input type="search" aria-label="搜索文档标题" placeholder="搜索文档标题" value={query}
                 onChange={(event) => setQuery(event.currentTarget.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && matches[0]) openDoc(matches[0].id)
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && !folderClosed && matches[0]) openDoc(matches[0].id)
                 }} />
             </label>
+            <FolderTree docs={docs} folders={folders} selected={selectedFolder} collapsed={collapsed} onSelect={selectFolder}
+              onFold={(id) => {
+                const next = new Set(collapsed)
+                if (next.has(id)) next.delete(id)
+                else { next.add(id); onFolderSelect(id) }
+                setCollapsed(next)
+              }} onMove={onMoveDocument} onSave={onSaveFolder} onDelete={onDeleteFolder} />
             <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
-            {visibleDocs.length === 0 && <div className="zh-docmenu__foot" role="status">没有符合条件的文档。</div>}
-            {visibleDocs.map((d, index) => (
-              <div key={d.id} data-doc-id={d.id} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
+            {folderClosed ? <div className="zh-docmenu__foot" role="status">文件夹已折叠。</div> : visibleDocs.length === 0 &&
+              <div className="zh-docmenu__foot" role="status">没有符合条件的文档。</div>}
+            {!folderClosed && visibleDocs.map((d, index) => (
+              <div key={d.id} data-doc-id={d.id} draggable={!d.trashedAt}
+                onDragStart={(event) => {
+                  if (d.trashedAt) return
+                  event.dataTransfer.setData(DRAFT_DRAG_TYPE, d.id)
+                  event.dataTransfer.effectAllowed = 'move'
+                }} className={`zh-docmenu__item${d.id === currentId ? ' zh-docmenu__item--active' : ''}`}>
                 <button
                   type="button"
                   className="zh-docmenu__open"
@@ -267,6 +263,9 @@ export default function DocMenu({
                 >
                   <span className="zh-docmenu__title" title={docLabel(d)}>{docLabel(d)}</span>
                   <span className="zh-docmenu__time">
+                    {!d.trashedAt && selectedFolder === undefined && d.folderId && folderMap.has(d.folderId) && (
+                      <span className="zh-docmenu__folder-tag"><FolderDot folder={folderMap.get(d.folderId)} />{folderMap.get(d.folderId)!.name} · </span>
+                    )}
                     {d.trashedAt ? '已移入回收站' : (d.id === currentId ? '正在编辑 · ' : '') + relTime(d.at)}
                   </span>
                 </button>
@@ -274,6 +273,8 @@ export default function DocMenu({
                   aria-label={`置顶 ${docLabel(d)}`} onClick={() => togglePinned(d.id)}>
                   {pinned.has(d.id) ? '已置顶' : '置顶'}
                 </button>}
+                {!d.trashedAt && <FolderPicker folders={folders} folderId={d.folderId} label={'移到文件夹：' + docLabel(d)}
+                  onMove={(folderId) => onMoveDocument(d.id, folderId)} />}
                 <ConfirmMorph
                   className="zh-docmenu__delete"
                   icon={<IconTrash />}
@@ -354,12 +355,19 @@ export default function DocMenu({
             )}
           </div>}
 
+          <div className="zh-docmenu__backup" role="group" aria-label="文档管理">
+            <button type="button" aria-pressed={section === 'templates'} onClick={() => { setSection('templates'); setFeedback('') }}>模板</button>
+            <button type="button" aria-pressed={section === 'trash'} onClick={() => { setSection('trash'); setFeedback('') }}>回收站（{trashed.length}）</button>
+            <button type="button" aria-pressed={section === 'history'} onClick={() => {
+              setSection('history'); setSelectedVersion(null); setFeedback('')
+            }}>版本历史</button>
+          </div>
           <div className="zh-docmenu__backup">
             <button type="button" disabled={restoring} onClick={backup}>备份全部文档</button>
             <button type="button" disabled={restoring} onClick={() => backupInput.current?.click()}>
               {restoring ? '正在恢复…' : '恢复备份'}
             </button>
-            {onCloudSync && <button type="button" onClick={() => { onOpenChange(false); onCloudSync() }}>云端文档</button>}
+            {onCloudSync && <button type="button" onClick={() => { onNavigate(); onCloudSync() }}>云端文档</button>}
             <input ref={backupInput} type="file" hidden accept=".json,application/json" onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
@@ -382,7 +390,5 @@ export default function DocMenu({
             当前：{current ? docLabel(current) : '—'}　·　标题与正文自动保存
           </div>
         </div>
-      )}
-    </div>
   )
 }

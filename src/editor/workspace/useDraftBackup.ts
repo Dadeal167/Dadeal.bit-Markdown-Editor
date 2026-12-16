@@ -83,7 +83,7 @@ export function useDraftBackup(hasDrafts: boolean, savedAt: number | null, flash
       if (!force && previous?.size && Date.now() - previous.lastModified < 30 * RETRY_INTERVAL) return 'unchanged'
       const library = await idbLoadAll()
       if (!library?.docs.length) return 'unavailable'
-      const data = serializeDocumentBackup(library.docs)
+      const data = serializeDocumentBackup(library.docs, library.folders)
       if (!force && previous && await previous.text() === data) return 'unchanged'
       const handle = await target.directory.getFileHandle(target.filename, { create: true })
       const writable = await handle.createWritable()

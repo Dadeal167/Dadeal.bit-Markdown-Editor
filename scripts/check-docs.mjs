@@ -51,8 +51,9 @@ try {
 
   assert.ok(readme.includes('文档 → 模板'), 'README 应给出写作模板的入口。')
   await page.getByTitle(/^我的文档/).click()
-  await page.getByRole('button', { name: '模板', exact: true }).click()
-  await page.getByRole('button', { name: /^试卷与答案/ }).waitFor()
+  const library = page.getByRole('tabpanel', { name: '文档库' })
+  await library.getByRole('button', { name: '模板', exact: true }).click()
+  await library.getByRole('button', { name: /^试卷与答案/ }).waitFor()
 
   console.log('已验证单文件的保存、动态壁纸、分钟时钟和写作模板。')
 } finally {

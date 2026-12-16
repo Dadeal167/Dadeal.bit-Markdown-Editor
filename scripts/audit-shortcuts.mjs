@@ -73,6 +73,9 @@ await page.reload({ waitUntil: 'load' })
 await ready()
 
 /* ---------- 1. 默认键位 ---------- */
+const defaults = await stored()
+record('命令面板、打印和工具搜索使用新默认设置', defaults.commandPalette === 'Mod-K' &&
+  defaults.exportPdf === 'Mod-P' && defaults.tools === null && !Object.hasOwn(defaults, 'quickOpen'))
 await resetForTyping()
 await page.keyboard.press('Control+b')
 await page.keyboard.type('加粗X')
@@ -206,6 +209,7 @@ await page.locator('.zh-menu__item', { hasText: '快捷键帮助' }).click()
 await page.waitForSelector('.zh-modal--help', { timeout: 4000 })
 const helpText = await page.locator('.zh-modal--help').innerText()
 record('帮助里显示的是用户改过的键位', helpText.includes('Ctrl + Alt + B'), helpText.split('\n').slice(0, 6).join(' / '))
+record('帮助里展示命令面板和打印键位', /Ctrl \+ K\s*命令面板/.test(helpText) && /Ctrl \+ P\s*存为 PDF/.test(helpText))
 await page.screenshot({ path: resolve(OUT, 'shortcuts-help.png') })
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)

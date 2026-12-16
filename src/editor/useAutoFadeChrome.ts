@@ -4,7 +4,7 @@ import { FLOW_OVERLAYS, hasFlowOverlay } from './flowInteractions'
 
 const KEY = 'dadealbit-auto-fade-chrome-v1'
 const CHROME = '.zh-toolbar-dock--bar, .zh-statusbar'
-const BLOCKERS = FLOW_OVERLAYS + ',[data-selection-bubble],.zh-outline,.zh-workspace,.zh-split-pane,.zh-scratch'
+const BLOCKERS = FLOW_OVERLAYS + ',[data-selection-bubble],.zh-sidebar,.zh-split-pane,.zh-scratch'
 
 export function loadAutoFadeChrome() {
   try { return localStorage.getItem(KEY) === 'on' } catch { return false }

@@ -1,0 +1,119 @@
+.zh-sidebar {
+  position: sticky;
+  top: 104px;
+  z-index: 28;
+  display: flex;
+  flex: 0 0 268px;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 268px;
+  height: calc(100dvh - 168px);
+  min-height: 0;
+  align-self: flex-start;
+  margin: 8px 0 12px 12px;
+  border: 1px solid var(--zh-line);
+  border-radius: 12px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font-size: 13px;
+}
+:root:not([data-theme='dark'], [data-memory-lobby='on'])[data-paper-tone='light'] .zh-sidebar { background: var(--chrome-bg); }
+.zh-sidebar-backdrop { display: none; }
+.zh-sidebar__header { display: flex; justify-content: space-between; gap: 3px; padding: 7px; border-bottom: 1px solid var(--zh-line); }
+.zh-sidebar__tabs { display: flex; flex: 1; gap: 2px; }
+.zh-sidebar__tabs button, .zh-sidebar__close, .zh-folder-tree__target, .zh-folder-tree__fold,
+.zh-folder-picker button, .zh-folder-tree__colors button {
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.zh-sidebar__tabs button { flex: 1; padding: 6px 4px; white-space: nowrap; }
+.zh-sidebar__close { min-width: 28px; font-size: 19px; }
+.zh-sidebar button:focus-visible, .zh-folder-picker button:focus-visible { outline: 2px solid var(--zh-blue); outline-offset: -2px; }
+.zh-sidebar__tabs button:is(:hover, [aria-selected='true']), .zh-sidebar__close:hover,
+.zh-folder-tree__target:is(:hover, [aria-pressed='true']), .zh-folder-tree__fold:hover,
+.zh-folder-picker button:is(:hover, [aria-expanded='true'], [aria-pressed='true']) { background: var(--zh-hover); }
+.zh-sidebar__body { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--zh-line) transparent; }
+.zh-sidebar__body::-webkit-scrollbar { width: 6px; }
+.zh-sidebar__body::-webkit-scrollbar-thumb { border-radius: 6px; background: var(--zh-line); }
+.zh-sidebar :is(.zh-docmenu, .zh-outline, .zh-workspace) {
+  position: static;
+  inset: auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  animation: none;
+}
+.zh-sidebar .zh-docmenu__list { max-height: none; overflow: visible; }
+.zh-sidebar .zh-docmenu__search { position: static; }
+.zh-sidebar .zh-docmenu__item { flex-wrap: wrap; }
+.zh-sidebar .zh-docmenu__open { min-width: 0; }
+.zh-docmenu__folder-tag { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 2px; }
+.zh-docmenu__folder-tag .zh-folder-dot { width: 7px; height: 7px; }
+.zh-sidebar__empty { display: grid; gap: 10px; padding: 12px; }
+
+.zh-folder-tree { display: grid; gap: 2px; padding: 3px 9px 8px; border-bottom: 1px solid var(--zh-line); }
+.zh-folder-tree__new { justify-self: start; }
+.zh-folder-tree__row, .zh-folder-tree__target, .zh-folder-tree__actions { display: flex; align-items: center; gap: 5px; }
+.zh-folder-tree__target { flex: 1; min-width: 0; padding: 5px 7px; text-align: start; min-height: 30px; }
+.zh-folder-tree__target span:not(.zh-folder-dot), .zh-folder-picker button span:not(.zh-folder-dot) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.zh-folder-tree__target small { margin-inline-start: auto; color: var(--zh-secondary); }
+.zh-folder-tree__target[data-drop='true'] { outline: 2px solid var(--zh-blue); outline-offset: -2px; background: var(--zh-blue-soft); }
+.zh-folder-tree__fold { flex: 0 0 26px; min-height: 28px; }
+.zh-folder-tree__form { display: grid; gap: 6px; border: 1px solid var(--zh-line); border-radius: 8px; padding: 7px; }
+.zh-folder-tree__form p { margin: 0; }
+.zh-folder-tree__form input { display: block; width: 100%; padding: 5px; font: inherit; color: inherit; background: var(--zh-bg); border: 1px solid var(--zh-line); border-radius: 5px; }
+.zh-folder-tree__suggestions, .zh-folder-tree__colors { display: flex; flex-wrap: wrap; gap: 3px; }
+.zh-folder-tree__colors button { display: grid; place-items: center; width: 29px; height: 29px; }
+.zh-folder-tree__colors button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--zh-blue); }
+.zh-folder-dot { display: inline-block; width: 9px; height: 9px; border-radius: 100%; flex: none; background: var(--folder-color, var(--zh-secondary)); }
+.zh-folder-dot[data-color='blue'] { --folder-color: #7399cc; }
+.zh-folder-dot[data-color='green'] { --folder-color: #639a83; }
+.zh-folder-dot[data-color='amber'] { --folder-color: #b48a50; }
+.zh-folder-dot[data-color='rose'] { --folder-color: #c28197; }
+.zh-folder-dot[data-color='violet'] { --folder-color: #9b87be; }
+.zh-folder-picker { position: relative; min-width: 0; }
+.zh-folder-picker button { display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 3px 6px; text-align: start; }
+.zh-folder-picker__options {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  width: min(175px, 65vw);
+  max-height: min(260px, 48dvh);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--zh-line);
+  border-radius: 8px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  box-shadow: 0 5px 20px rgb(0 0 0 / 15%);
+}
+.zh-folder-picker__options button { width: 100%; }
+.zh-statusbar__inner > .zh-folder-picker--compact { flex: 0 1 auto; min-width: 52px; }
+.zh-folder-picker--compact .zh-folder-picker__trigger { max-width: clamp(56px, 19vw, 140px); width: 100%; color: var(--zh-text); }
+.zh-folder-picker--compact .zh-folder-picker__options { right: auto; left: 0; bottom: calc(100% + 6px); }
+@media (min-width: 1024px) {
+  .editor-shell:has(.zh-sidebar) .editor-card { max-width: min(94vw, calc(100vw - 292px)); }
+  .editor-shell:has(.zh-sidebar) .zh-split-layout { min-width: 0; }
+}
+@media (max-width: 1023px) {
+  .zh-sidebar-backdrop { display: block; position: fixed; z-index: 56; inset: 0; width: 100%; border: 0; background: rgb(0 0 0 / 24%); }
+  .zh-sidebar { position: fixed; z-index: 57; inset: 8px auto 8px 8px; height: auto; margin: 0; width: min(320px, calc(100vw - 16px)); }
+}
+@media (max-width: 580px) {
+  .zh-statusbar__inner:has(.zh-folder-picker--compact) { gap: 6px; }
+  .zh-statusbar__inner:has(.zh-folder-picker--compact) .zh-statusbar__save-state { min-width: 0; flex: 0 1 auto; }
+}
+@media print { .zh-sidebar, .zh-sidebar-backdrop { display: none !important; } }

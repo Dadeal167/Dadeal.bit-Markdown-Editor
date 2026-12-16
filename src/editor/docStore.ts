@@ -15,6 +15,7 @@
  * 注意：库名/键名一旦发布就不能改，改了用户已有的文档就找不回来了。
  */
 import type { Doc, DocStore } from './documents'
+import { loadFolderBackup, patchFolders, readFolders, type FolderChanges } from './docFolders'
 import type { LocalDirectoryHandle, LocalMarkdownFile } from './localMarkdownFile'
 import type { PracticeReview } from './publication/practiceCards'
 
@@ -22,6 +23,7 @@ const DB_NAME = 'md-editor-docs'
 const DB_VERSION = 1
 const DOCS = 'docs'
 const META = 'meta'
+const DOC_FOLDERS = 'docFolders'
 const LOCAL_MARKDOWN = 'local-markdown:'
 const WORKSPACE = 'markdown-workspace'
 const BACKUP_FOLDER = 'draft-backup-folder'
@@ -168,15 +170,16 @@ export function updatePracticeReview(id: string, update: (previous?: PracticeRev
 }
 
 async function readStore(t: IDBTransaction): Promise<DocStore | null> {
-  const [docs, cur] = await Promise.all([
+  const [docs, cur, folders] = await Promise.all([
     wrap(t.objectStore(DOCS).getAll()) as Promise<Doc[]>,
     wrap(t.objectStore(META).get('currentId')) as Promise<{ k: string; v: string } | undefined>,
+    wrap(t.objectStore(META).get(DOC_FOLDERS)),
   ])
   const valid = docs.filter((d) => d && typeof d.md === 'string')
   if (!valid.length) return null
   const currentId = valid.some((d) => d.id === cur?.v && !d.trashedAt)
     ? String(cur?.v) : (valid.find((d) => !d.trashedAt) ?? valid[0]).id
-  return { docs: valid, currentId }
+  return { docs: valid, currentId, folders: folders ? readFolders(folders.v) : loadFolderBackup() }
 }
 
 /** 读出全部文档 + 当前文档 id；库里是空的就返回 null（调用方据此决定要不要迁移） */
@@ -186,26 +189,45 @@ export async function idbLoadAll(): Promise<DocStore | null> {
 
 /** 只写变化的那几篇 + 删掉被移除的 + 记住当前是第几篇 */
 export async function idbSaveChanged(changed: Doc[], removed: string[], currentId: string,
-  recover?: (id: string, stored: Doc | undefined, next?: Doc) => Doc | undefined): Promise<Doc[]> {
+  recover?: (id: string, stored: Doc | undefined, next?: Doc) => Doc | undefined,
+  folderChanges?: FolderChanges, baseFolder?: (id: string) => string | undefined) {
   return tx('readwrite', async (t) => {
     const docs = t.objectStore(DOCS)
+    const meta = t.objectStore(META)
+    const catalog = folderChanges?.size ? await wrap(meta.get(DOC_FOLDERS)) : undefined
+    const folders = folderChanges?.size ? patchFolders(catalog ? readFolders(catalog.v) : loadFolderBackup(), folderChanges) : undefined
+    const removedFolders = new Set([...folderChanges ?? []].filter(([, folder]) => !folder).map(([id]) => id))
+    const detach = (doc: Doc) => doc.folderId && removedFolders.has(doc.folderId) ? { ...doc, folderId: undefined } : doc
     const copies: Doc[] = []
-    if (recover) {
+    const written = new Map(changed.map((doc) => [doc.id, detach(doc)]))
+    if (recover || baseFolder) {
       const entries = [...changed.map((doc) => ({ id: doc.id, next: doc })), ...removed.map((id) => ({ id, next: undefined }))]
       const stored = await Promise.all(entries.map(({ id }) => wrap(docs.get(id)) as Promise<Doc | undefined>))
       for (const [index, { id, next }] of entries.entries()) {
-        const copy = recover(id, stored[index], next)
+        const existing = stored[index]
+        if (existing && next && baseFolder && next.folderId === baseFolder(id) && existing.folderId !== next.folderId) {
+          written.set(id, detach({ ...next, folderId: existing.folderId }))
+        }
+        const copy = recover?.(id, existing, next)
         if (copy) {
-          docs.add(copy)
-          copies.push(copy)
+          const safe = detach(copy)
+          docs.add(safe)
+          copies.push(safe)
         }
       }
     }
-    for (const d of changed) docs.put(d)
+    if (removedFolders.size) {
+      const stored: Doc[] = await wrap(docs.getAll())
+      for (const d of stored) {
+        if (d.folderId && removedFolders.has(d.folderId)) docs.put(detach(d))
+      }
+    }
+    for (const d of written.values()) docs.put(d)
     for (const id of removed) docs.delete(id)
-    t.objectStore(META).put({ k: 'currentId', v: currentId })
+    if (folders) meta.put({ k: DOC_FOLDERS, v: folders })
+    meta.put({ k: 'currentId', v: currentId })
     if (changed.length || removed.length) t.objectStore(META).put({ k: 'savedAt', v: Date.now() })
-    return copies
+    return { copies, folders, written }
   })
 }
 
@@ -216,6 +238,7 @@ export async function idbMigrateIfEmpty(store: DocStore): Promise<DocStore> {
     if (existing) return existing
     const docs = t.objectStore(DOCS)
     for (const d of store.docs) docs.put(d)
+    if (store.folders) t.objectStore(META).put({ k: DOC_FOLDERS, v: store.folders })
     t.objectStore(META).put({ k: 'currentId', v: store.currentId })
     t.objectStore(META).put({ k: 'migratedFromLocalStorage', v: Date.now() })
     return store

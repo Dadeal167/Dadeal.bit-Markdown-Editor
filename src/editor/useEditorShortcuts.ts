@@ -20,7 +20,7 @@ interface UseEditorShortcutsOptions {
   openDocs: () => void
   openSearch: () => void
   openShortcuts: () => void
-  openCommandPalette: (documentsFirst?: boolean) => void
+  openCommandPalette: () => void
 }
 
 /** 集中管理全局快捷键绑定、回调注册与键盘事件拦截（修复每次渲染重复注册 32 个闭包的问题） */
@@ -68,7 +68,6 @@ export function useEditorShortcuts({
       exportHtml: () => api.exportHtmlFile(),
       newDoc: () => createDocument(),
       docs: openDocs,
-      quickOpen: () => openCommandPalette(true),
       markdownInput: () => api.toggleMarkdownInput(),
       outline: () => api.toggleOutline(),
       commandPalette: () => openCommandPalette(),
@@ -87,12 +86,12 @@ export function useEditorShortcuts({
       const key = normalizeEvent(e)
       const id = key ? shortcuts.match(key) : null
       if (document.querySelector('[data-command-palette][open]')) {
-        if (id === 'commandPalette' || id === 'quickOpen') e.preventDefault()
+        if (id === 'commandPalette') e.preventDefault()
         return
       }
       if (document.querySelector('.zh-modal-mask, [data-slide-deck][open], [data-knowledge-graph][open]')) return
       if (e.target instanceof Element && e.target.closest('[data-flow-math], .zh-editor-context')) return
-      if (id === 'commandPalette' || id === 'quickOpen') {
+      if (id === 'commandPalette') {
         e.preventDefault()
         e.stopPropagation()
         if (!e.repeat) shortcuts.run(id)

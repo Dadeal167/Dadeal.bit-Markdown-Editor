@@ -100,7 +100,10 @@ import {
 import { exportZhihuMarkdown } from './saveFormats'
 import { setMathEditHandler } from './mathEvents'
 import { useMarkdownEditor } from './useMarkdownEditor'
-import DocMenu from './DocMenu'
+import DocumentLibrary from './DocumentLibrary'
+import SidebarNav, { loadSidebar, saveSidebar, sidebarDrawer, type SidebarTab } from './SidebarNav'
+import { FOLDERS_KEY, folderNameKey } from './docFolders'
+import { IconOpen } from './icons'
 import { useDraftBackup } from './workspace/useDraftBackup'
 import CloudSyncModal from './sync/CloudSyncModal'
 import { cloudConfig } from './sync/cloudConfig'
@@ -132,7 +135,7 @@ import { stripLeakedMarks } from './tiptap/mathMarkdown'
 import { useDimColorFix } from './useDimColorFix'
 import { fontEmbedCss, formatSize, loadCustomFonts, type CustomFont } from './customFonts'
 import { buildFormulaDiag, downloadFormulaDiag, withDiag } from './mathDiagnostics'
-import type { Doc, DocVersion } from './documents'
+import type { Doc, DocFolder, DocVersion, FolderColor } from './documents'
 import {
   DEMO_MD,
   createDoc,
@@ -140,11 +143,13 @@ import {
   docLabel,
   isDocStoreLoading,
   loadStore,
+  newId,
   onStoreConflict,
   onStoreReloaded,
   onStoreWriteFailed,
   onStoreWriteOk,
   preserveDraftsOnExit,
+  refreshDocumentFolders,
   saveStore,
   storeBytes,
 } from './documents'
@@ -214,6 +219,9 @@ export default function DadealbitEditor() {
   const titleRef = useRef(bootDoc.title)
   const mdRef = useRef(bootDoc.md)
   const [docs, setDocs] = useState<Doc[]>(boot.docs)
+  const [folders, setFolders] = useState<DocFolder[]>(boot.folders ?? [])
+  const foldersRef = useRef(folders)
+  const [folderFilter, setFolderFilter] = useState<string>()
   const [currentId, setCurrentId] = useState(bootDoc.id)
   const [localFiles, setLocalFiles] = useState(() => new Map<string, LocalMarkdownFile>())
   const [localFilesReady, setLocalFilesReady] = useState(!LOCAL_FILE_EDITING)
@@ -266,7 +274,7 @@ export default function DadealbitEditor() {
     setAutoFadeChanged(true)
     setAutoFadeChrome((enabled) => !enabled)
   }, [])
-  const [commandPaletteMode, setCommandPaletteMode] = useState<'commands' | 'documents'>()
+  const [commandPaletteMode, setCommandPaletteMode] = useState(false)
   const [slashMatch, setSlashMatch] = useState<SlashCommandMatch | null>(null)
   const [slashChoice, setSlashChoice] = useState<{ from: number; query: string; index: number }>()
   const slashKeys = useRef<(event: KeyboardEvent, match: SlashCommandMatch) => boolean>(() => false)
@@ -289,7 +297,33 @@ export default function DadealbitEditor() {
   })
   const toggleDerivationCheck = useCallback(() => setDerivationCheckEnabled((enabled) => !enabled), [])
   const [wordCount, setWordCount] = useState(0)
-  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab | undefined>(() => {
+    const tab = loadSidebar()
+    return tab === 'workspace' && !LOCAL_FILE_EDITING ? undefined : tab
+  })
+  const outlineOpen = sidebarTab === 'outline'
+  const [libraryTemplates, setLibraryTemplates] = useState(false)
+  const closeSidebar = useCallback(() => setSidebarTab(undefined), [])
+  const afterSidebarNavigate = useCallback(() => { if (sidebarDrawer()) closeSidebar() }, [closeSidebar])
+  const chooseSidebarTab = useCallback((tab: SidebarTab) => {
+    setLibraryTemplates(false)
+    if (sidebarDrawer()) setAcademicAssistantOpen(false)
+    setSidebarTab(tab)
+  }, [])
+  const toggleSidebarTab = useCallback((tab: SidebarTab) => {
+    setLibraryTemplates(false)
+    setSidebarTab((current) => {
+      if (current === tab) return undefined
+      if (sidebarDrawer()) setAcademicAssistantOpen(false)
+      return tab
+    })
+  }, [])
+  const showTemplates = useCallback(() => {
+    setLibraryTemplates(true)
+    if (sidebarDrawer()) setAcademicAssistantOpen(false)
+    setSidebarTab('library')
+  }, [])
+  useEffect(() => { saveSidebar(sidebarTab) }, [sidebarTab])
   const [outline, setOutline] = useState<OutlineItem[]>([])
   const [mathOpen, setMathOpen] = useState(false)
   const [quickMath, setQuickMath] = useState<QuickMath>()
@@ -307,7 +341,6 @@ export default function DadealbitEditor() {
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   /** 搜索框（工具栏「搜索」或 Ctrl+F） */
   const [searchOpen, setSearchOpen] = useState(false)
-  const [docsOpen, setDocsOpen] = useState(false)
   const [zhihuOpen, setZhihuOpen] = useState(false)
   const [cardExportOpen, setCardExportOpen] = useState(false)
   const [cloudFocusShare, setCloudFocusShare] = useState(false)
@@ -444,7 +477,7 @@ export default function DadealbitEditor() {
     return () => { active = false }
   }, [diskStatuses, docs, localFiles, openDocumentIds])
 
-  const writeStore = useCallback((nextDocs: Doc[], nextId: string, onSaved?: (ok: boolean) => void): boolean => {
+  const writeStore = useCallback((nextDocs: Doc[], nextId: string, onSaved?: (ok: boolean) => void, nextFolders?: DocFolder[]): boolean => {
     const saving = draftRevisions.current.size ? new Map(draftRevisions.current) : undefined
     const afterSave = (ok: boolean) => {
       if (ok && saving) {
@@ -459,13 +492,14 @@ export default function DadealbitEditor() {
       }
       onSaved?.(ok)
     }
-    const ok = saveStore({ docs: nextDocs, currentId: nextId }, saving ? afterSave : onSaved)
+    const ok = saveStore({ docs: nextDocs, currentId: nextId, folders: nextFolders }, saving ? afterSave : onSaved)
     if (!ok) return false
     if (nextId !== currentIdRef.current) captureDocumentView(currentIdRef.current, editorRef.current)
     docsRef.current = nextDocs
     currentIdRef.current = nextId
     setDocs(nextDocs)
     setCurrentId(nextId)
+    if (nextFolders) { foldersRef.current = nextFolders; setFolders(nextFolders) }
     return true
   }, [captureDocumentView])
 
@@ -719,11 +753,63 @@ export default function DadealbitEditor() {
     return doc
   }, [snapshotDocuments])
 
+  const updateFolderMetadata = useCallback(async () => {
+    const library = await refreshDocumentFolders().catch(() => undefined)
+    if (!library) return
+    foldersRef.current = library.folders ?? []
+    setFolders(foldersRef.current)
+    docsRef.current = library.docs
+    setDocs(library.docs)
+    setFolderFilter((id) => id && !foldersRef.current.some((folder) => folder.id === id) ? '' : id)
+  }, [])
+
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === FOLDERS_KEY && event.storageArea === localStorage) void updateFolderMetadata()
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [updateFolderMetadata])
+
+  const writeFolders = useCallback((nextDocs: Doc[], nextFolders: DocFolder[]) =>
+    writeStore(nextDocs, currentIdRef.current, (saved) => { if (saved) void updateFolderMetadata() }, nextFolders),
+  [updateFolderMetadata, writeStore])
+
+  const saveFolder = useCallback((name: string, color: FolderColor, id?: string) => {
+    const previous = foldersRef.current
+    if (isDocStoreLoading() || previous.some((folder) => folder.id !== id && folderNameKey(folder.name) === folderNameKey(name))) return
+    const existing = previous.find((folder) => folder.id === id)
+    if (id && !existing) return
+    const folder = existing ? { ...existing, name, color } : { id: newId(), name, color, createdAt: Date.now(),
+      order: Math.max(-1, ...previous.map((item) => item.order)) + 1 }
+    const next = existing ? previous.map((item) => item.id === folder.id ? folder : item) : [...previous, folder]
+    if (writeFolders(snapshotDocuments(), next)) return folder.id
+    flash('文件夹保存失败。请检查浏览器存储。')
+  }, [flash, snapshotDocuments, writeFolders])
+
+  const removeFolder = useCallback((id: string) => {
+    if (isDocStoreLoading() || !foldersRef.current.some((folder) => folder.id === id)) return false
+    const next = snapshotDocuments().map((doc) => doc.folderId === id ? { ...doc, folderId: undefined,
+      at: doc.cloudSync ? Date.now() : doc.at } : doc)
+    const ok = writeFolders(next, foldersRef.current.filter((folder) => folder.id !== id))
+    flash(ok ? '文件夹已删除，文档保留在未分类。' : '无法删除文件夹。请检查浏览器存储。')
+    return ok
+  }, [flash, snapshotDocuments, writeFolders])
+
+  const moveDocument = useCallback((id: string, folderId?: string) => {
+    if (isDocStoreLoading() || (folderId && !foldersRef.current.some((folder) => folder.id === folderId))) return
+    const doc = docsRef.current.find((item) => item.id === id && !item.trashedAt)
+    if (!doc || doc.folderId === folderId) return
+    const next = snapshotDocuments().map((item) => item.id === id ? { ...item, folderId,
+      at: item.cloudSync ? Date.now() : item.at } : item)
+    if (!writeStore(next, currentIdRef.current)) flash('移动失败。请检查浏览器存储。')
+  }, [flash, snapshotDocuments, writeStore])
+
   const linkCloudDocument = useCallback(async (source: Doc, link: CloudDocumentBinding) => {
     const snapshot = snapshotDocuments()
     const current = snapshot.find((doc) => doc.id === source.id)
     if (!current || current.trashedAt || current.cloudSync !== source.cloudSync) return false
-    const sameContent = current.title === source.title && current.md === source.md &&
+    const sameContent = current.title === source.title && current.md === source.md && current.folderId === source.folderId &&
       current.numberEquations === source.numberEquations && current.exportContents === source.exportContents
     const docs = snapshot.map((doc) => doc.id === source.id ? {
       ...doc, cloudSync: { ...link, localAt: sameContent ? current.at : -1 },
@@ -737,7 +823,7 @@ export default function DadealbitEditor() {
     const docs = snapshotDocuments()
     const now = new Date()
     const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-    actions.downloadText('Dadealbit-文档备份-' + day + '.json', serializeDocumentBackup(docs), 'application/json;charset=utf-8')
+    actions.downloadText('Dadealbit-文档备份-' + day + '.json', serializeDocumentBackup(docs, foldersRef.current), 'application/json;charset=utf-8')
     draftBackup.markBackup()
     flash('已导出 ' + docs.length + ' 篇文档，包含历史版本和回收站。', docs.length > 1 ? 'batch' : 'export')
   }, [draftBackup.markBackup, flash, snapshotDocuments])
@@ -752,17 +838,19 @@ export default function DadealbitEditor() {
 
   const restoreDocuments = useCallback(async (file: File) => {
     const incoming = parseDocumentBackup(await file.text())
-    if (!incoming.length) return '备份文件不包含文档。'
+    if (!incoming.docs.length && !incoming.folders.length) return '备份文件不包含文档或文件夹。'
     const snapshot = snapshotDocuments()
-    const { added, updated, skipped } = mergeDocumentBackup(snapshot, incoming)
+    const existingFolders = foldersRef.current
+    const { added, updated, skipped, folders } = mergeDocumentBackup(snapshot, existingFolders, incoming)
     // 重试时也排一次保存，让存储层重试上次未能写入的文档。
     const saved = await new Promise<boolean>((resolve) => {
-      writeStore([...added, ...snapshot.map((doc) => updated.get(doc.id) ?? doc)], currentIdRef.current, resolve)
+      if (!writeStore([...added, ...snapshot.map((doc) => updated.get(doc.id) ?? doc)], currentIdRef.current, resolve, folders)) resolve(false)
     })
     if (!saved) throw new Error('备份未能保存到浏览器。请保留原文件，稍后重试。')
     const results = []
     if (added.length) results.push('已恢复 ' + added.length + ' 篇')
-    if (updated.size) results.push('已合并 ' + updated.size + ' 篇文档的版本历史')
+    if (updated.size) results.push('已合并 ' + updated.size + ' 篇文档的历史或分类')
+    if (folders.length > existingFolders.length) results.push('已恢复 ' + (folders.length - existingFolders.length) + ' 个文件夹')
     if (!results.length) return '备份中的文档已存在。'
     if (skipped) results.push('跳过 ' + skipped + ' 篇相同文档')
     return results.join('，') + '。'
@@ -966,11 +1054,11 @@ export default function DadealbitEditor() {
   }, [closeDocumentView, openDocumentIds, switchDoc])
 
   /** 新建一篇空文档并切过去（示例内容只留给第一次打开时的第一篇） */
-  const createDraft = useCallback((name: string) => {
+  const createDraft = useCallback((name: string, folderId?: string) => {
     const ed = editorRef.current
     const currentMd = ed ? actions.getMarkdown(ed) : mdRef.current
     const saved = withCurrentContent(currentMd, Date.now())
-    const fresh = createDoc(name, '')
+    const fresh = { ...createDoc(name, ''), folderId }
     if (!writeStore([fresh, ...saved], fresh.id)) {
       window.alert('新建失败：浏览器无法保存文档，请检查可用存储空间。')
       return false
@@ -990,7 +1078,9 @@ export default function DadealbitEditor() {
     return true
   }, [scanIssues, withCurrentContent, writeStore])
 
-  const createDocument = useCallback(() => createDraft(''), [createDraft])
+  const selectedDraftFolder = sidebarTab === 'library' && folderFilter && folders.some(({ id }) => id === folderFilter)
+    ? folderFilter : undefined
+  const createDocument = useCallback(() => createDraft('', selectedDraftFolder), [createDraft, selectedDraftFolder])
 
   const applyArtworkToDraft = useCallback((artwork: ArtworkImage, targetId: string) => {
     if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
@@ -1040,7 +1130,8 @@ export default function DadealbitEditor() {
     if (isDocStoreLoading()) return { ok: false, text: '文档库正在加载。请稍后重试。' }
     const snapshot = snapshotDocuments()
     if (!snapshot.some((doc) => doc.id === id && doc.trashedAt)) return { ok: false, text: '回收站里没有这篇文档。' }
-    const next = snapshot.map((doc) => doc.id === id ? { ...doc, trashedAt: undefined } : doc)
+    const next = snapshot.map((doc) => doc.id === id ? { ...doc, trashedAt: undefined,
+      folderId: foldersRef.current.some((folder) => folder.id === doc.folderId) ? doc.folderId : undefined } : doc)
     const ok = writeStore(next, currentIdRef.current)
     return { ok, text: ok ? '文档已恢复。' : '恢复失败。请检查浏览器存储。' }
   }, [snapshotDocuments, writeStore])
@@ -1084,7 +1175,7 @@ export default function DadealbitEditor() {
     if (!current) return
     setCompareFeedback('')
     setComparison({ id: current.id, version, title: current.title, md: current.md })
-    setDocsOpen(false)
+    closeSidebar()
   }
 
   const restoreVersionChange = (change: VersionChange | 'title') => {
@@ -1132,6 +1223,8 @@ export default function DadealbitEditor() {
       if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
       if (target.id !== currentIdRef.current) captureDocumentView(currentIdRef.current, editorRef.current)
       docsRef.current = store.docs
+      foldersRef.current = store.folders ?? []
+      setFolders(foldersRef.current)
       currentIdRef.current = target.id
       setDocs(store.docs)
       setCurrentId(target.id)
@@ -1440,10 +1533,10 @@ export default function DadealbitEditor() {
     })
   }, [flash])
 
-  const loadMarkdownFile = useCallback((filename: string, text: string) => {
+  const loadMarkdownFile = useCallback((filename: string, text: string, folderId?: string) => {
     const saved = withCurrentContent(currentMarkdown(), Date.now())
     const name = filename.replace(/\.(md|markdown|txt)$/i, '')
-    const imported = createDoc(name, text)
+    const imported = { ...createDoc(name, text), folderId }
     if (!writeStore([imported, ...saved], imported.id)) {
       flash('无法打开文档。请检查浏览器存储。')
       return null
@@ -1586,9 +1679,9 @@ export default function DadealbitEditor() {
       const path = workspacePaths.get(doc.id)
       return path && !doc.trashedAt ? [[path, doc] as const] : []
     })), [docs, workspacePaths])
-  const backlinks = useMemo(() => workspace.visible && activeWorkspacePath
+  const backlinks = useMemo(() => sidebarTab === 'workspace' && activeWorkspacePath
     ? workspaceBacklinks(workspace.files, activeWorkspacePath, new Map([...workspaceDrafts].map(([path, doc]) => [path, doc.md])))
-    : [], [activeWorkspacePath, workspace.files, workspace.visible, workspaceDrafts])
+    : [], [activeWorkspacePath, workspace.files, sidebarTab, workspaceDrafts])
 
   const openWorkspaceFile = useCallback(async (file: WorkspaceFile, fragment = '') => {
     if (workspaceNavigation.current) return
@@ -1685,12 +1778,12 @@ export default function DadealbitEditor() {
       const drafts = findWikiDrafts(link.name)
       if (drafts.length === 1) openDraftAt(drafts[0].id, link.fragment)
       else if (drafts.length > 1) flash('找到多篇同名草稿。请先区分草稿标题。')
-      else if (workspace.status === 'permission') { workspace.setVisible(true); flash('请先重新连接工作区。') }
+      else if (workspace.status === 'permission') { chooseSidebarTab('workspace'); flash('请先重新连接工作区。') }
       else flash('找不到目标草稿。可在「反向链接」中创建，或指定工作区文件路径。')
     }
     window.addEventListener(wikiLinkEvent, follow)
     return () => window.removeEventListener(wikiLinkEvent, follow)
-  }, [findWikiDrafts, flash, openDraftAt, openWorkspaceFile, workspace.files, workspace.status, workspace.setVisible, workspacePaths])
+  }, [chooseSidebarTab, findWikiDrafts, flash, openDraftAt, openWorkspaceFile, workspace.files, workspace.status, workspacePaths])
 
   const previewSource = useCallback(async (value: string) => {
     const ed = editorRef.current
@@ -2341,12 +2434,12 @@ export default function DadealbitEditor() {
   const toggleReading = useCallback(() => {
     if (localOperation || (editorRef.current && !editorRef.current.isEditable && !reading)) return
     if (!reading) {
-      setDocsOpen(false)
+      closeSidebar()
       setTypographyOpen(false)
       setEffectOpen(false)
     }
     setReading(!reading)
-  }, [localOperation, reading])
+  }, [closeSidebar, localOperation, reading])
 
   useLayoutEffect(() => {
     if (!reading || !editor || editor.isDestroyed) return
@@ -2432,7 +2525,7 @@ export default function DadealbitEditor() {
       exportHtmlFile,
       exportPdf: () => requestSave('pdf'),
       toggleMarkdownInput,
-      toggleOutline: () => setOutlineOpen((v) => !v),
+      toggleOutline: () => toggleSidebarTab('outline'),
       toggleFullscreen: () => actions.toggleFullscreen(),
       theme,
       setTheme,
@@ -2458,20 +2551,20 @@ export default function DadealbitEditor() {
     saveMarkdownFile,
     // theme 必须在这里：菜单里的对号靠 api.theme 判断，
     // 漏了它就会出现"切到深色、勾还留在浅色/跟随系统"（实测踩过）
-    theme,
+    theme, toggleSidebarTab,
     toggleMarkdownInput,
   ])
 
   /* ---------- 快捷键：动作注册 + 全局拦截 ----------
      统一在 window 捕获阶段处理，这样焦点在标题、工具栏里也生效；
      同时能"吞掉"被改掉的 TipTap 内置键位（否则改了键旧键还会触发）。 */
-  const openDocsModal = useCallback(() => setDocsOpen(true), [])
+  const openDocsModal = useCallback(() => chooseSidebarTab('library'), [chooseSidebarTab])
   const openSearchModal = useCallback(() => setSearchOpen(true), [])
   const openShortcutsModal = useCallback(() => setShortcutsOpen(true), [])
-  const openCommandPalette = useCallback((documentsFirst = false) => {
+  const openCommandPalette = useCallback(() => {
     const instance = editorRef.current
     if (instance && !instance.isDestroyed) dismissSlashCommands(instance)
-    setCommandPaletteMode(documentsFirst ? 'documents' : 'commands')
+    setCommandPaletteMode(true)
   }, [])
   const openSlideDeck = useCallback(() => {
     const instance = editorRef.current
@@ -2519,7 +2612,10 @@ export default function DadealbitEditor() {
       openSlideDeck,
       openBacklinks: () => openKnowledgeGraph('links'),
       openKnowledgeGraph: () => openKnowledgeGraph('graph'),
-      openAcademicAssistant: () => setAcademicAssistantOpen(true),
+      openAcademicAssistant: () => {
+        if (sidebarDrawer()) setSidebarTab(undefined)
+        setAcademicAssistantOpen(true)
+      },
       toggleSplitView: () => setSplitOpen((open) => !open),
       splitView: splitOpen,
       toggleTypewriterMode,
@@ -2542,7 +2638,7 @@ export default function DadealbitEditor() {
         localFilePickers().showOpenFilePicker && window.crypto?.subtle ? () => void openMarkdownFile(true) : undefined,
       openDocumentFolder: LOCAL_FILE_EDITING && localFilePickers().showDirectoryPicker ? () => openDocumentFolder() : undefined,
       openWorkspace: LOCAL_FILE_EDITING && localFilePickers().showDirectoryPicker
-        ? () => workspaceRoot ? workspace.setVisible((visible) => !visible) : workspace.choose() : undefined,
+        ? () => toggleSidebarTab('workspace') : undefined,
       openMarkdownSource: LOCAL_FILE_EDITING ? openMarkdownSource : undefined,
       toggleWritingFocus: LOCAL_FILE_EDITING ? () => setWritingFocus((value) => !value) : undefined,
       toggleReadingMode: LOCAL_FILE_EDITING ? toggleReading : undefined,
@@ -2598,8 +2694,8 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport, workspace.choose,
-      workspace.setVisible, workspaceRoot, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport,
+      toggleSidebarTab, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
       toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome],
   )
 
@@ -2653,12 +2749,12 @@ export default function DadealbitEditor() {
 
   const paletteItems = useMemo(() => {
     if (!commandPaletteMode) return []
-    const documents = [...activeDocs].sort((left, right) => Number(openDocumentIds.includes(right.id)) -
-      Number(openDocumentIds.includes(left.id)))
+    const documents = [...activeDocs].sort((left, right) => Number(right.id === currentId) - Number(left.id === currentId) ||
+      Number(openDocumentIds.includes(right.id)) - Number(openDocumentIds.includes(left.id)) || right.at - left.at)
     const documentItems: CommandItem[] = documents.map((doc) => ({
       id: `doc:${doc.id}`, label: docLabel(doc.id === currentId ? { ...doc, title } : doc), group: '文档',
-      keywords: '笔记 草稿 标签页 打开 切换', description: doc.id === currentId ? '当前文档' :
-        openDocumentIds.includes(doc.id) ? '已打开' : undefined,
+      keywords: '笔记 草稿 标签页 打开 切换 ' + (folders.find(({ id }) => id === doc.folderId)?.name ?? ''),
+      badge: folders.find(({ id }) => id === doc.folderId)?.name ?? (doc.id === currentId ? '当前文档' : '未分类'),
       run: () => { if (switchDoc(doc.id)) api.focus() },
     }))
     const headingItems: CommandItem[] = editor ? actions.getOutline(editor).map(({ pos, text, level }) => ({
@@ -2702,9 +2798,8 @@ export default function DadealbitEditor() {
       ...(handlers.openMarkdownSource ? [{ id: 'markdown-source', label: '编辑 Markdown 源码', group: '文档',
         keywords: '原文 source', run: handlers.openMarkdownSource }] : []),
     ]
-    return commandPaletteMode === 'documents' ? [...documentItems, ...headingItems, ...editing, ...view] :
-      [...editing, ...documentItems, ...headingItems, ...view]
-  }, [activeDocs, api, chooseSaveFormat, commandPaletteMode, createDocument, currentId, editor, handlers,
+    return [...documentItems, ...headingItems, ...editing, ...view]
+  }, [activeDocs, api, chooseSaveFormat, commandPaletteMode, createDocument, currentId, editor, folders, handlers,
     insertCommands, openDocumentIds, reading, switchDoc, title])
 
   useLayoutEffect(() => {
@@ -2761,7 +2856,7 @@ export default function DadealbitEditor() {
             }
             closeQuickMath(false)
           }} />}
-      {commandPaletteMode && <CommandPalette items={paletteItems} onClose={() => setCommandPaletteMode(undefined)} />}
+      {commandPaletteMode && <CommandPalette items={paletteItems} onClose={() => setCommandPaletteMode(false)} />}
       {slashMatch && !commandPaletteMode && !reading && <SlashCommandMenu items={insertCommands} query={slashMatch.query}
         anchor={slashMatch.anchor} listId="zh-slash-command-list" selectedIndex={slashIndex(slashMatch)}
         onSelect={(item) => chooseSlashCommand(slashMatch, item)} />}
@@ -2785,35 +2880,19 @@ export default function DadealbitEditor() {
       <Toolbar
         api={api}
         handlers={handlers}
-        panelsOpen={docsOpen || typographyOpen || effectOpen}
+        panelsOpen={typographyOpen || effectOpen}
         onDismissPanels={() => {
-          setDocsOpen(false)
           setTypographyOpen(false)
           setEffectOpen(false)
         }}
         extraLeading={
-          <DocMenu
-            docs={activeDocs}
-            trashed={docs.filter((doc) => doc.trashedAt)}
-            currentId={currentId}
-            currentTitle={title}
-            open={docsOpen}
-            onOpenChange={setDocsOpen}
-            onSwitch={switchDoc}
-            onCreate={createDocument}
-            onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown)}
-            showTemplatesFirst={!title && storedMarkdown === DEMO_MD && !draftBackup.reminder}
-            draftBackup={draftBackup}
-            onSaveBeforeBackup={saveBeforeFolderBackup}
-            onDelete={deleteDocument}
-            onRestoreTrashed={restoreTrashedDocument}
-            onSaveVersion={saveVersion}
-            onRestoreVersion={restoreVersion}
-            onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
-            onBackup={backupDocuments}
-            onRestore={restoreDocuments}
-            onCloudSync={cloudConfig ? () => { setRetryCloudId(undefined); setCloudOpen(true) } : undefined}
-          />
+          <div className="zh-tb-wrap">
+            <button type="button" className={`zh-btn${sidebarTab === 'library' ? ' zh-btn--active' : ''}`}
+              title={`我的文档（共 ${activeDocs.length} 篇）`} aria-expanded={sidebarTab === 'library' && !reading}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => toggleSidebarTab('library')}>
+              <IconOpen /><span className="zh-btn__label">文档</span>
+            </button>
+          </div>
         }
         typographyMenu={
           <TypographyMenu
@@ -2945,16 +3024,44 @@ export default function DadealbitEditor() {
         )
       )}
 
-      <div className={`editor-shell${!reading && workspace.visible && workspaceRoot ? ' editor-shell--workspace' : ''}`}>
-        {workspace.visible && workspaceRoot && <WorkspacePanel name={workspaceRoot.name} files={workspace.files}
-          editor={editor} drafts={workspaceDrafts} onOpenResult={(result) => void openWorkspaceResult(result)}
-          active={activeWorkspaceFile} status={workspace.status} backlinks={backlinks} onOpen={(file) => void openWorkspaceFile(file)}
-          onChoose={workspace.choose} onReconnect={workspace.reconnect} onRefresh={() => void workspace.refresh(workspaceRoot)}
-          onClose={() => workspace.setVisible(false)} onRename={setRenameFile} autoAssets={autoAssets}
-          onAutoAssets={(enabled) => {
-            setAutoAssets(enabled)
-            try { localStorage.setItem('dadealbit-auto-assets', enabled ? 'on' : 'off') } catch { /* 当前会话仍可使用。 */ }
-          }} />}
+      <div className="editor-shell">
+        {!reading && sidebarTab && <SidebarNav tab={sidebarTab} local={LOCAL_FILE_EDITING} onTab={chooseSidebarTab} onClose={closeSidebar}>
+          {sidebarTab === 'library' && <DocumentLibrary key={String(libraryTemplates)} docs={activeDocs}
+            trashed={docs.filter((doc) => doc.trashedAt)} currentId={currentId} currentTitle={title}
+            folders={folders} folderFilter={folderFilter} onFolderSelect={setFolderFilter} onSaveFolder={saveFolder}
+            onDeleteFolder={removeFolder} onMoveDocument={moveDocument} onNavigate={afterSidebarNavigate}
+            onSwitch={switchDoc} onCreate={createDocument}
+            onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder)}
+            showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
+            onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}
+            onRestoreVersion={restoreVersion} onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
+            onBackup={backupDocuments} onRestore={restoreDocuments}
+            onCloudSync={cloudConfig ? () => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) } : undefined} />}
+          {sidebarTab === 'outline' && (LOCAL_FILE_EDITING && editor
+            ? <ChapterOutline editor={editor} includeContents={includeContents}
+              onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={closeSidebar}
+              onNavigate={afterSidebarNavigate} />
+            : <aside className="zh-outline" aria-label="大纲">
+              {outline.length ? outline.map((item) => <button key={`${item.pos}-${item.text}`} type="button"
+                className={`zh-outline__item zh-outline__item--h${item.level}`} onClick={() => {
+                  if (editor) actions.gotoPos(editor, item.pos)
+                  afterSidebarNavigate()
+                }}>{item.text}</button>) : <div className="zh-outline__empty">当前文档无标题</div>}
+            </aside>)}
+          {sidebarTab === 'workspace' && (workspaceRoot ? <WorkspacePanel name={workspaceRoot.name} files={workspace.files}
+            editor={editor} drafts={workspaceDrafts} onOpenResult={(result) => { void openWorkspaceResult(result); afterSidebarNavigate() }}
+            active={activeWorkspaceFile} status={workspace.status} backlinks={backlinks}
+            onOpen={(file) => { void openWorkspaceFile(file); afterSidebarNavigate() }}
+            onChoose={workspace.choose} onReconnect={workspace.reconnect} onRefresh={() => void workspace.refresh(workspaceRoot)}
+            onClose={closeSidebar} onRename={setRenameFile} autoAssets={autoAssets}
+            onAutoAssets={(enabled) => {
+              setAutoAssets(enabled)
+              try { localStorage.setItem('dadealbit-auto-assets', enabled ? 'on' : 'off') } catch { /* 当前会话仍可使用。 */ }
+            }} /> : <div className="zh-sidebar__empty">
+              <p>选择磁盘上的 Markdown 文件夹，浏览文件、搜索正文与查找引用。</p>
+              <button type="button" className="zh-btn-plain" onClick={workspace.choose}>选择文件夹</button>
+            </div>)}
+        </SidebarNav>}
         <div className="zh-split-layout" style={splitOpen
           ? { '--zh-split-left': `${splitRatio}fr`, '--zh-split-right': `${100 - splitRatio}fr` } as CSSProperties
           : undefined}>
@@ -2976,7 +3083,7 @@ export default function DadealbitEditor() {
             }}
           />
           {!reading && !title && storedMarkdown === DEMO_MD &&
-            <button type="button" className="zh-btn-plain zh-start-template" onClick={() => setDocsOpen(true)}>浏览写作模板</button>}
+            <button type="button" className="zh-btn-plain zh-start-template" onClick={showTemplates}>浏览写作模板</button>}
           {includeContents && editor && <PrintContents editor={editor} title={title} />}
           <div className="zh-editor-body" onClickCapture={(event) => {
             if (!LOCAL_FILE_EDITING || !(event.target instanceof Element)) return
@@ -3006,40 +3113,14 @@ export default function DadealbitEditor() {
           openAcademic={handlers.openAcademicAssistant}
           editionActions={LOCAL_FILE_EDITING} feedback={flash} />}
 
-        {outlineOpen && LOCAL_FILE_EDITING && editor && <ChapterOutline editor={editor} includeContents={includeContents}
-          onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={() => setOutlineOpen(false)} />}
-        {outlineOpen && !LOCAL_FILE_EDITING && (
-          <aside className="zh-outline">
-            <div className="zh-outline__head">
-              <span>大纲</span>
-              <button type="button" className="zh-outline__close" onClick={() => setOutlineOpen(false)}>
-                ✕
-              </button>
-            </div>
-            {outline.length === 0 ? (
-              <div className="zh-outline__empty">当前文档无标题</div>
-            ) : (
-              outline.map((item) => (
-                <button
-                  key={`${item.pos}-${item.text}`}
-                  type="button"
-                  className={`zh-outline__item zh-outline__item--h${item.level}`}
-                  onClick={() => {
-                    const ed = editorRef.current
-                    if (ed) actions.gotoPos(ed, item.pos)
-                  }}
-                >
-                  {item.text}
-                </button>
-              ))
-            )}
-          </aside>
-        )}
       </div>
 
       <StatusBar
-        onBackupReminder={draftBackup.reminder ? () => setDocsOpen(true) : undefined}
+        onBackupReminder={draftBackup.reminder ? openDocsModal : undefined}
         documentId={currentId}
+        folders={folders}
+        folderId={docs.find(({ id }) => id === currentId)?.folderId}
+        onMoveFolder={(id) => moveDocument(currentId, id)}
         goalRequest={goalRequest}
         wordCount={wordCount}
         savedAt={savedAt}

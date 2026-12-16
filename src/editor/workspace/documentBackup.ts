@@ -1,4 +1,5 @@
-import { MAX_DOC_VERSIONS, type Doc, type DocVersion } from '../documents'
+import { MAX_DOC_VERSIONS, type Doc, type DocFolder, type DocVersion } from '../documents'
+import { folderNameKey, readFolders, validFolderId } from '../docFolders'
 
 const FORMAT = 'dadealbit-document-backup'
 const VERSION = 1
@@ -13,12 +14,12 @@ function validVersion(value: unknown): value is DocVersion {
     validTimestamp(version.at)
 }
 
-export function serializeDocumentBackup(docs: readonly Doc[]): string {
-  return JSON.stringify({ format: FORMAT, version: VERSION, docs })
+export function serializeDocumentBackup(docs: readonly Doc[], folders?: readonly DocFolder[]): string {
+  return JSON.stringify({ format: FORMAT, version: VERSION, docs, folders })
 }
 
-export function parseDocumentBackup(text: string): Doc[] {
-  let data: { format?: unknown; version?: unknown; docs?: unknown } | null
+export function parseDocumentBackup(text: string) {
+  let data: { format?: unknown; version?: unknown; docs?: unknown; folders?: unknown } | null
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''))
   } catch {
@@ -30,7 +31,7 @@ export function parseDocumentBackup(text: string): Doc[] {
   if (data.version !== VERSION) throw new Error('暂不支持这个版本的备份文件。')
 
   const ids = new Set<string>()
-  return data.docs.map((value: unknown, index: number) => {
+  const docs = data.docs.map((value: unknown, index: number): Doc => {
     const doc = value as Partial<Doc> | null
     if (!doc || typeof doc !== 'object' || typeof doc.id !== 'string' || !doc.id.trim() || ids.has(doc.id) ||
         typeof doc.title !== 'string' || typeof doc.md !== 'string' || !validTimestamp(doc.at) ||
@@ -42,11 +43,30 @@ export function parseDocumentBackup(text: string): Doc[] {
     }
     const { id, title, md, at, trashedAt, versions, numberEquations, exportContents } = doc
     ids.add(id)
-    return { id, title, md, at, trashedAt, versions: versions?.slice(0, MAX_DOC_VERSIONS), numberEquations, exportContents }
+    return { id, title, md, at, trashedAt, versions: versions?.slice(0, MAX_DOC_VERSIONS), numberEquations, exportContents,
+      folderId: validFolderId(doc.folderId) ? doc.folderId : undefined }
   })
+  return { docs, folders: readFolders(data.folders) }
 }
 
-export function mergeDocumentBackup(existing: readonly Doc[], incoming: readonly Doc[]) {
+export function mergeDocumentBackup(existing: readonly Doc[], existingFolders: readonly DocFolder[], backup: ReturnType<typeof parseDocumentBackup>) {
+  const folders = [...existingFolders]
+  const byFolderId = new Map(folders.map((folder) => [folder.id, folder]))
+  const byName = new Map(folders.map((folder) => [folderNameKey(folder.name), folder]))
+  const remap = new Map<string, string>()
+  let order = Math.max(-1, ...folders.map((folder) => folder.order)) + 1
+  for (const folder of backup.folders) {
+    const match = byFolderId.get(folder.id) ?? byName.get(folderNameKey(folder.name))
+    if (match) remap.set(folder.id, match.id)
+    else {
+      const restored = { ...folder, order: order++ }
+      folders.push(restored)
+      byFolderId.set(folder.id, restored)
+      byName.set(folderNameKey(folder.name), restored)
+      remap.set(folder.id, folder.id)
+    }
+  }
+  const incoming = backup.docs.map((doc) => ({ ...doc, folderId: doc.folderId ? remap.get(doc.folderId) : undefined }))
   const byId = new Map(existing.map((doc) => [doc.id, doc]))
   const reserved = new Set(incoming.map((doc) => doc.id))
   const added: Doc[] = []
@@ -63,21 +83,20 @@ export function mergeDocumentBackup(existing: readonly Doc[], incoming: readonly
       stored = byId.get(id)
     }
     if (stored) {
+      const folderId = stored.folderId && byFolderId.has(stored.folderId) ? stored.folderId : doc.folderId
       const versions = [...(stored.versions ?? [])]
       for (const version of doc.versions ?? []) {
         if (!versions.some((saved) => saved.title === version.title && saved.md === version.md && saved.at === version.at)) {
           versions.push(version)
         }
       }
-      if (versions.length > (stored.versions?.length ?? 0)) {
-        versions.sort((a, b) => b.at - a.at)
-        const recent = versions.slice(0, MAX_DOC_VERSIONS)
-        if (!recent.every((version, i) => version === stored.versions?.[i])) {
-          const merged = { ...stored, versions: recent }
-          byId.set(id, merged)
-          updated.set(id, merged)
-          continue
-        }
+      if (versions.length > (stored.versions?.length ?? 0)) versions.sort((a, b) => b.at - a.at)
+      const recent = versions.slice(0, MAX_DOC_VERSIONS)
+      if (folderId !== stored.folderId || !recent.every((version, i) => version === stored.versions?.[i])) {
+        const merged = { ...stored, versions: recent, folderId }
+        byId.set(id, merged)
+        updated.set(id, merged)
+        continue
       }
       skipped++
       continue
@@ -86,5 +105,5 @@ export function mergeDocumentBackup(existing: readonly Doc[], incoming: readonly
     added.push(restored)
     byId.set(id, restored)
   }
-  return { added, updated, skipped }
+  return { added, updated, skipped, folders }
 }

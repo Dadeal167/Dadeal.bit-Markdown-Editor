@@ -3,7 +3,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 
 export const FLOW_OVERLAYS = [
-  'dialog[open]', '[role="dialog"]:not(dialog)', '.zh-modal-mask', '.zh-menu', '.zh-docmenu', '.zh-typomenu',
+  'dialog[open]', '[role="dialog"]:not(dialog)', '.zh-modal-mask', '.zh-menu', '.zh-sidebar-backdrop', '.zh-folder-picker__options', '.zh-typomenu',
   '.zh-search', '.zh-editor-context', '[data-slash-command-menu]', '[data-academic-assistant]',
   '[data-flow-math]', '.zh-fx:not([hidden])', '.zh-tablemenu', '.zh-imgmenu',
 ].join(',')

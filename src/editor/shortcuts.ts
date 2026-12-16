@@ -50,11 +50,10 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
 
   { id: 'save', group: '文件', label: '保存 .md', def: 'Mod-S' },
   { id: 'open', group: '文件', label: '打开 .md', def: 'Mod-O' },
-  { id: 'exportPdf', group: '文件', label: '存为 PDF', def: 'Mod-Alt-P' },
+  { id: 'exportPdf', group: '文件', label: '存为 PDF / 打印', def: 'Mod-P' },
   { id: 'exportHtml', group: '文件', label: '导出 HTML', def: null },
   { id: 'newDoc', group: '文件', label: '新建文档', def: 'Mod-Alt-N' },
   { id: 'docs', group: '文件', label: '我的文档', def: 'Mod-Alt-D' },
-  { id: 'quickOpen', group: '文件', label: '命令面板（文档）', def: 'Mod-P' },
 
   { id: 'markdownInput', group: '视图', label: '切换 Markdown 输入', def: 'Mod-Shift-K' },
   { id: 'outline', group: '视图', label: '大纲', def: 'Mod-Alt-O' },
@@ -62,7 +61,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: 'fullscreen', group: '视图', label: '全屏', def: 'Mod-Shift-F' },
   ...(__BUILD_MODE__ === 'effect' ? [{ id: 'toolbarOrb', group: '视图' as const, label: '显示悬浮球', def: 'Mod-Alt-T' }] : []),
   ...(__BUILD_MODE__ === 'effect' ? [{ id: 'readingMode', group: '视图' as const, label: '切换阅读模式', def: 'Mod-Alt-R' }] : []),
-  ...(__BUILD_MODE__ === 'effect' ? [{ id: 'tools', group: '视图' as const, label: '搜索功能', def: 'Mod-Alt-K' }] : []),
+  ...(__BUILD_MODE__ === 'effect' ? [{ id: 'tools', group: '视图' as const, label: '搜索功能', def: null }] : []),
   { id: 'shortcuts', group: '视图', label: '快捷键设置', def: 'Mod-/' },
 ]
 
@@ -84,9 +83,13 @@ export function loadBindings(): Bindings {
     const raw = localStorage.getItem(SHORTCUTS_KEY)
     if (!raw) return base
     const saved = JSON.parse(raw) as Bindings
-    // 旧版本保存了默认值，迁移曾由链接与 PDF 占用的两个默认组合。
+    // 旧版保存的是整张键位表。空值与非旧默认键位继续按用户设置处理。
     if (!Object.hasOwn(saved, 'commandPalette') && saved.link === 'Mod-K') delete saved.link
-    if (!Object.hasOwn(saved, 'quickOpen') && saved.exportPdf === 'Mod-P') delete saved.exportPdf
+    const legacy = Object.hasOwn(saved, 'quickOpen')
+    const printOccupied = SHORTCUT_ACTIONS.some(({ id }) => id !== 'exportPdf' && saved[id] === 'Mod-P')
+    if (saved.exportPdf === 'Mod-Alt-P' && !printOccupied) delete saved.exportPdf
+    if (printOccupied && !Object.hasOwn(saved, 'exportPdf')) base.exportPdf = legacy ? 'Mod-Alt-P' : null
+    if (legacy && saved.tools === 'Mod-Alt-K') delete saved.tools
     for (const a of SHORTCUT_ACTIONS) {
       if (Object.prototype.hasOwnProperty.call(saved, a.id)) {
         const v = saved[a.id]

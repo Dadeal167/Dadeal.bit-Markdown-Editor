@@ -31,6 +31,7 @@ const KEY_ROWS: [string, string][] = [
   ['docs', '我的文档'],
   ['markdownInput', '切换 Markdown 输入'],
   ['outline', '大纲'],
+  ['commandPalette', '命令面板'],
   ['fullscreen', '全屏'],
   ...(__BUILD_MODE__ === 'effect' ? [['toolbarOrb', '显示悬浮球'] as [string, string]] : []),
   ...(__BUILD_MODE__ === 'effect' ? [['readingMode', '切换阅读模式'] as [string, string]] : []),

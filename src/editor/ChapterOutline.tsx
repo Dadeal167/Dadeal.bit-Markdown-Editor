@@ -13,11 +13,12 @@ function useDocumentState(editor: Editor) {
 
 interface DropTarget { pos: number; side: 'before' | 'after' }
 
-export default function ChapterOutline({ editor, includeContents, onContentsChange, onClose }: {
+export default function ChapterOutline({ editor, includeContents, onContentsChange, onClose, onNavigate }: {
   editor: Editor
   includeContents: boolean
   onContentsChange(value: boolean): void
   onClose(): void
+  onNavigate?(): void
 }) {
   const state = useDocumentState(editor)
   const { chapters } = chapterIndex(state.doc)
@@ -149,7 +150,7 @@ export default function ChapterOutline({ editor, includeContents, onContentsChan
             }}>
             <button type="button" title={chapter.text} className={`zh-outline__item zh-outline__item--h${chapter.level}`}
               aria-current={chapter.pos === active ? 'location' : undefined}
-              onClick={() => { setScrolled(undefined); gotoPos(editor, chapter.pos) }}>{chapter.text}</button>
+              onClick={() => { setScrolled(undefined); gotoPos(editor, chapter.pos); onNavigate?.() }}>{chapter.text}</button>
             <div className="zh-outline__actions">
               {canFold && <button type="button" title={collapsed ? '展开章节' : '折叠章节'} aria-expanded={!collapsed}
                 aria-label={`${collapsed ? '展开' : '折叠'} ${chapter.text}`} onClick={() => toggleChapter(editor, chapter.pos)}>

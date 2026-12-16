@@ -83,10 +83,10 @@ const store = () =>
     }
   }, DOCS_KEY)
 const openMenu = async () => {
-  // 幂等：已经开着就别再点（再点会把它收起来）
-  if (await page.locator('.zh-docmenu').isVisible().catch(() => false)) return
+  // 已经打开文档库时保留当前侧栏视图。
+  if (await page.getByRole('tabpanel', { name: '文档库' }).isVisible()) return
   await page.locator('.zh-btn[title^="我的文档"]').click()
-  await page.waitForSelector('.zh-docmenu', { timeout: 4000 })
+  await page.getByRole('tabpanel', { name: '文档库' }).waitFor()
 }
 const closeMenu = async () => {
   await page.keyboard.press('Escape')
@@ -104,7 +104,7 @@ await ready()
 /* ---------- 2. 新建文档 ---------- */
 await openMenu()
 const countBefore = (await store()).docs.length
-await page.locator('.zh-docmenu__new').click()
+await page.getByRole('tabpanel', { name: '文档库' }).getByRole('button', { name: '＋ 新建文档', exact: true }).click()
 await page.waitForTimeout(700)
 const afterCreate = await store()
 record(

@@ -9,6 +9,7 @@ export interface CommandItem {
   group: string
   keywords?: string
   description?: string
+  badge?: string
   run(): void
 }
 
@@ -93,10 +94,15 @@ function CommandList({ items, selectedIndex, listId, label, onSelect }: ListProp
         onMouseDown={(event) => event.preventDefault()} onClick={() => onSelect(item)}>
         <span className="zh-commands__label">{item.label}</span>
         {item.description && <span className="zh-commands__description">{item.description}</span>}
+        {item.badge && <span className="zh-commands__badge" title={item.badge}>{item.badge}</span>}
       </div>)}
     </div>)}
   </div>
 }
+
+const filters = ['全部', '文档', '命令', '章节'] as const
+const kind = (item: CommandItem) => item.id.startsWith('doc:') ? 1 : item.id.startsWith('heading:') ? 3 : 2
+const frequent = ['new-document', 'formula', 'search-document', 'markdown-source', 'pdf', 'backlinks', 'typewriter']
 
 export function CommandPalette({ items, onClose }: { items: readonly CommandItem[]; onClose(): void }) {
   const titleId = useId()
@@ -104,9 +110,26 @@ export function CommandPalette({ items, onClose }: { items: readonly CommandItem
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState(0)
   const [index, setIndex] = useState(0)
-  const matching = useMemo(() => filterCommandItems(items, query), [items, query])
+  const normalized = normalize(query)
+  const prefix = normalized.startsWith('>') ? 2 : normalized.startsWith('@') ? 3 : 0
+  const activeFilter = prefix || filter
+  const term = prefix ? normalized.slice(1) : normalized
+  const matching = useMemo(() => {
+    if (!term.trim() && !activeFilter) {
+      const recent = items.filter((item) => kind(item) === 1).slice(0, 6)
+      return [...recent, ...frequent.flatMap((id) => items.filter((item) => item.id === id))]
+    }
+    return filterCommandItems(activeFilter ? items.filter((item) => kind(item) === activeFilter) : items, term)
+  }, [items, activeFilter, term])
   const active = Math.min(index, matching.length - 1)
+  const chooseFilter = (value: number) => {
+    setFilter(value)
+    if (prefix) setQuery(term.trimStart())
+    setIndex(0)
+    input.current?.focus({ preventScroll: true })
+  }
 
   useLayoutEffect(() => {
     const element = dialog.current
@@ -155,6 +178,11 @@ export function CommandPalette({ items, onClose }: { items: readonly CommandItem
           placeholder="搜索文档、标题或命令" value={query}
           onChange={(event) => { setQuery(event.target.value); setIndex(0) }}
           onKeyDown={(event) => {
+            if (!event.nativeEvent.isComposing && event.altKey && !event.ctrlKey && !event.metaKey && /^[1-4]$/.test(event.key)) {
+              event.preventDefault()
+              chooseFilter(Number(event.key) - 1)
+              return
+            }
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
                 event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
             if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -168,9 +196,13 @@ export function CommandPalette({ items, onClose }: { items: readonly CommandItem
             }
           }} />
       </div>
+      <div className="zh-commands__filters" role="group" aria-label="筛选搜索结果">
+        {filters.map((label, value) => <button key={label} type="button" aria-pressed={activeFilter === value}
+          onClick={() => chooseFilter(value)}>{label}</button>)}
+      </div>
       <CommandList items={matching} selectedIndex={active} listId={listId} label="搜索结果" onSelect={select} />
       {!matching.length && <p className="zh-commands__empty" role="status">没有匹配的文档、标题或命令。</p>}
-      <footer className="zh-commands__footer" aria-hidden="true">↑ ↓ 选择 · Enter 执行 · Esc 关闭</footer>
+      <footer className="zh-commands__footer">↑ ↓ 选择 · Alt + 1–4 筛选 · &gt; 命令 · @ 章节</footer>
     </div>
   </dialog>, document.body)
 }

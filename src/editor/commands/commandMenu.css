@@ -82,6 +82,20 @@
 
 .zh-commands__search input::placeholder { color: var(--zh-secondary); opacity: 1; }
 
+.zh-commands__filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 3px 12px 6px; }
+.zh-commands__filters button, .zh-commands__badge {
+  padding: 4px 8px;
+  border: 1px solid var(--zh-line);
+  border-radius: 999px;
+  background: var(--zh-bg);
+  color: var(--zh-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+.zh-commands__filters button { cursor: pointer; }
+.zh-commands__filters button:is(:hover, [aria-pressed='true']) { background: var(--zh-hover); color: var(--zh-text); }
+.zh-commands__badge { margin-inline-start: auto; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .zh-commands__list {
   position: relative;
   flex: 1 1 auto;

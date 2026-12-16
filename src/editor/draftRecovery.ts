@@ -154,7 +154,7 @@ export function recoverStagedDrafts(store: DocStore): { store: DocStore; consume
     consumed.push({ key, raw })
   }
   const changed = docs.size !== originals.size || [...docs].some(([id, doc]) => originals.get(id) !== doc)
-  return { store: changed ? { docs: [...docs.values()], currentId } : store, consumed }
+  return { store: changed ? { ...store, docs: [...docs.values()], currentId } : store, consumed }
 }
 
 export function discardStagedDrafts(entries: readonly StoredRecovery[]): void {

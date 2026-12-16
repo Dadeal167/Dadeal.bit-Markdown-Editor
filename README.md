@@ -218,11 +218,11 @@ pnpm build:online  # 在线部署产物 → dist/online/
 | 正文 | `Ctrl+Alt+0` | 引用 | `Ctrl+Shift+9` |
 | 无序 / 有序列表 | `Ctrl+Shift+8` / `Ctrl+Shift+7` | 代码块 | `Ctrl+Alt+C` |
 | 插入公式 | `Ctrl+Shift+M` | 插入表格 | `Ctrl+Shift+T` |
-| 插入链接 | `Ctrl+K` | 插入图片 | `Ctrl+Shift+P` |
+| 命令面板 | `Ctrl+K` | 插入图片 | `Ctrl+Shift+P` |
 | 存为 PDF | `Ctrl+P` | 全屏 | `Ctrl+Shift+F` |
 | 大纲 | `Ctrl+Alt+O` | Markdown 输入开关 | `Ctrl+Shift+K` |
 | 显示悬浮球 | `Ctrl+Alt+T` | 切换阅读模式 | `Ctrl+Alt+R` |
-| 搜索功能 | `Ctrl+Alt+K` | 快捷键设置 | `Ctrl+/` |
+| 插入链接 | `Ctrl+Alt+L` | 快捷键设置 | `Ctrl+/` |
 
 搜索是 `Ctrl+F`，回车 / Shift+回车在命中之间跳，Esc 关掉。全部 32 个动作都能在「工具 → 自定义快捷键」里改键。
 

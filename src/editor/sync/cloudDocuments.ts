@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { docLabel, type Doc } from '../documents'
+import { validFolderId } from '../docFolders'
 
 export interface CloudDocumentBinding {
   userId: string
@@ -27,6 +28,7 @@ function payloadFor(doc: Doc) {
     at: doc.at,
     numberEquations: doc.numberEquations ?? false,
     exportContents: doc.exportContents ?? false,
+    folderId: doc.folderId,
   }
 }
 
@@ -65,6 +67,7 @@ export async function readCloudDocument(client: SupabaseClient, userId: string, 
   const doc: Omit<Doc, 'id'> = {
     title: body.title, md: body.md, at: body.at,
     numberEquations: body.numberEquations === true, exportContents: body.exportContents === true,
+    folderId: validFolderId(body.folderId) ? body.folderId : undefined,
     cloudSync: { userId, documentId, revision: item.revision, syncedAt, localAt: body.at },
   }
   return doc

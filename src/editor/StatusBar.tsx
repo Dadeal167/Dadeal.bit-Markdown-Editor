@@ -1,6 +1,9 @@
 interface Props {
   onBackupReminder?(): void
   documentId: string
+  folders?: readonly DocFolder[]
+  folderId?: string
+  onMoveFolder?(id?: string): void
   goalRequest: number
   wordCount: number
   savedAt: number | null
@@ -18,6 +21,8 @@ interface Props {
 }
 
 import SaveMenu from './publication/SaveMenu'
+import FolderPicker from './FolderPicker'
+import type { DocFolder } from './documents'
 import type { SaveFormat } from './publication/saveOptions'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { formatDuration, sessionStartedAt } from './usageTime'
@@ -269,6 +274,8 @@ const StatusBar = memo(function StatusBar(props: Props) {
               }} />
           </div>}
         </div>
+        {props.folders && props.onMoveFolder && <FolderPicker key={documentId} compact folders={props.folders}
+          folderId={props.folderId} label="当前文档文件夹" onMove={props.onMoveFolder} />}
         <StatusClock />
         <div className={`zh-statusbar__save-state${saveWarning ? ' zh-statusbar__draft--warn' : ''}`}>
           {onCloudStatus ? <button type="button" className="zh-statusbar__cloud" onClick={onCloudStatus}
