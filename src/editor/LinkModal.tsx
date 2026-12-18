@@ -11,13 +11,11 @@ interface Props {
 export default function LinkModal({ open, initialText = '', onClose, onConfirm }: Props) {
   useEscapeClose(open, onClose)
 
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText)
   const [url, setUrl] = useState('')
 
   useEffect(() => {
     if (!open) return
-    setText(initialText)
-    setUrl('')
     const timer = window.setTimeout(
       () => document.querySelector<HTMLInputElement>(initialText ? '.zh-modal--link input[type="url"]' : '.zh-modal--link input')?.focus(),
       30,

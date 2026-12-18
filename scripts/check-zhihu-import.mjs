@@ -14,7 +14,7 @@
  * 这个脚本走真实路径：导入 → 检查公式是不是公式节点 → 存盘不报错 →
  * 导出 → 再把导出的文件导入一次（往返一圈，公式数量不能变）。
  */
-import { openZhihuDraft } from './editor-test-ui.mjs'
+import { openZhihuDraft, exportZhihuFile } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -101,7 +101,7 @@ async function exportMd(fileName) {
   await page.waitForTimeout(400)
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 15000 }),
-    page.locator('.zh-zhihu__export .zh-pill--primary').click(),
+    exportZhihuFile(page),
   ])
   const saved = resolve(DL, fileName)
   await download.saveAs(saved)

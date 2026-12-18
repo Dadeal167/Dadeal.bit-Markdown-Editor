@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 /**
  * 鼠标点击特效（MouseSpark）行为测试
  *  1. 默认档位（只显点击波纹）下：画布存在、点击后真的画出了像素
@@ -53,7 +54,7 @@ const painted = (cx, cy, half = 120) =>
 
 const setMode = async (label) => {
   // 特效入口现在是一个设置面板（按钮 + 下拉），档位是面板里的 .zh-fx__mode
-  await page.locator('.zh-btn[title^="特效"]').click()
+  await openEditorEffects(page)
   await page.waitForSelector('.zh-fx', { timeout: 4000 })
   await page.getByRole('button', { name: '鼠标', exact: true }).click()
   await page.locator('.zh-fx__mode', { hasText: label }).click()
@@ -132,7 +133,7 @@ check('关闭后不再绘制', offPainted <= -2, `采样返回 ${offPainted}（-
 await page.reload({ waitUntil: 'load' })
 await page.waitForSelector('.ProseMirror', { timeout: 30000 })
 await page.waitForTimeout(1500)
-await page.locator('.zh-btn[title^="特效"]').click()
+await openEditorEffects(page)
 await page.waitForSelector('.zh-fx', { timeout: 4000 })
 await page.getByRole('button', { name: '鼠标', exact: true }).click()
 await page.waitForTimeout(200)
@@ -264,7 +265,7 @@ const GREEN = { h: 120, s: 100, l: 50 }
 const BLUE = { h: 200, s: 100, l: 50 }
 
 const openPanel = async () => {
-  await page.locator('.zh-btn[title^="特效"]').click()
+  await openEditorEffects(page)
   await page.waitForSelector('.zh-fx', { timeout: 4000 })
   await page.getByRole('button', { name: '鼠标', exact: true }).click()
   await page.waitForTimeout(150)
@@ -715,32 +716,26 @@ check('刷新后「我的颜色」还在', afterReload.custom.length >= 2, JSON.
       `本次抖动 (${dx}, ${dy})`,
     )
 
-    /* ---------- 10c. 尖端本身必须落在**真实点击点**上 ----------
-       上面那条只量"圆 vs 尖端"，所以**默认热点偏 22px 时它照样是绿的** ——
-       用户实测反馈"点击的圈和指针尖对不上、而且面板里调不回来"，根因就是这里。
-       补这一条：在**默认档**（复位后的状态）下，箭头尖必须落在真实鼠标坐标附近。
-       尖端屏幕位置 = 鼠标坐标 + (尖端像素 − 热点)，所以"尖端对准"档下这个差为 0。 */
-    /* ⚠️ 这一段前面 closePanel() + reload 过，面板是关着的 ——
-       以前这里的"复位"点了个空（还挂着 .catch 把失败吃掉），断言是靠 window.spark
-       里的旧值蒙对的。现在显式打开面板再点。 */
+    // 校准尖端，然后复位特效偏移，两项设置应相互独立。
     await openPanel()
-    await page.locator('.zh-fx__pick[title^="回到默认：尖端正好压在点击点上"]').click()
+    await page.locator('.zh-fx__pick', { hasText: '尖端对准' }).click()
+    await page.locator('.zh-fx__pick[title^="回到默认：往右一点点"]').click()
     await page.waitForTimeout(300)
     const atDefault = await readAnchor()
     if (!atDefault.hotspot) {
-      check('默认档：箭头尖落在真实点击点上', false, '读不到热点')
+      check('尖端对准：箭头尖落在真实点击点上', false, '读不到热点')
     } else {
       const tipOffX = 87 - atDefault.hotspot[0]
       const tipOffY = 68 - atDefault.hotspot[1]
       const dist = Math.hypot(tipOffX, tipOffY)
       check(
-        '默认档：箭头尖落在真实点击点上（偏移 ≤ 3px）',
+        '尖端对准：箭头尖落在真实点击点上（偏移 ≤ 3px）',
         dist <= 3,
         `默认热点 ${JSON.stringify(atDefault.hotspot)} → 尖端偏点击点 (${tipOffX}, ${tipOffY})，距离 ${dist.toFixed(1)}px`,
       )
       check(
         '默认档：特效偏移回到默认（往右 5px，指针不动）',
-        atDefault.dx === atDefault.offsetX && atDefault.dy === atDefault.offsetY,
+        atDefault.dx === 5 && atDefault.dy === 0 && atDefault.dx === atDefault.offsetX && atDefault.dy === atDefault.offsetY,
         `锚点 (${atDefault.dx}, ${atDefault.dy})，设置偏移 (${atDefault.offsetX}, ${atDefault.offsetY})`,
       )
       /* ---------- 10d. 面板里的「特效右移」滑块真的能挪动圆 ----------

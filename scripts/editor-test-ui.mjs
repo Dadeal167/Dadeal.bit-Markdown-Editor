@@ -1,11 +1,11 @@
 export async function chooseSaveFormat(page, format, { confirmLayout = true } = {}) {
   const menu = page.locator('.zh-menu--save:visible')
   const group = {
-    zip: 'markdown', copy: 'markdown', editions: 'markdown',
-    html: 'web', 'interactive-html': 'web', zhihu: 'zhihu', 'zhihu-draft': 'zhihu',
+    zip: 'markdown', copy: 'markdown',
+    html: 'web', wechat: 'web', 'interactive-html': 'web', zhihu: 'zhihu', 'zhihu-copy': 'zhihu', latex: 'markdown', 'zhihu-draft': 'zhihu',
   }[format]
   if (group) await menu.locator(`[data-save-group="${group}"]`).click()
-  if (format === 'interactive-html') await menu.getByRole('checkbox', { name: '保留答题和函数图交互' }).check()
+  if (format === 'interactive-html') await menu.getByRole('checkbox', { name: '保留函数图交互' }).check()
   await menu.locator(`[data-format="${format}"]`).click()
   const label = { docx: '导出 Word', pdf: '另存为 PDF' }[format]
   if (label && confirmLayout && await page.locator('.editor-page[data-effect-ui]').count()) {
@@ -16,6 +16,13 @@ export async function chooseSaveFormat(page, format, { confirmLayout = true } = 
 export async function openZhihuDraft(page) {
   await page.getByTitle('保存', { exact: true }).click()
   await chooseSaveFormat(page, 'zhihu-draft')
+  await page.locator('.zh-modal--zhihu').waitFor()
+}
+
+export async function exportZhihuFile(page) {
+  await page.getByRole('button', { name: '导出知乎用 Markdown', exact: true }).click()
+  const review = page.getByRole('button', { name: '继续导出', exact: true })
+  if (await review.isVisible()) await review.click()
 }
 
 export async function openAppearance(page, tab = '排版') {

@@ -143,7 +143,7 @@ try {
   await page.getByRole('group', { name: '段落格式', exact: true }).getByRole('button', { name: '三级标题', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByTitle('更多', { exact: true }).click()
-  const view = page.getByRole('group', { name: '演示与视图', exact: true })
+  const view = page.getByRole('group', { name: '阅读与视图', exact: true })
   await view.getByRole('button', { name: '阅读模式', exact: true }).waitFor()
   await view.getByRole('button', { name: /^命令面板/ }).waitFor()
   await view.getByRole('button', { name: /^左右双栏分屏/ }).waitFor()
@@ -162,7 +162,7 @@ try {
   const insertSections = [
     ['基础', ['表格', '链接', '视频', '分割线', '提示块', '任务清单']],
     ['图表与绘图', [...(online ? ['坐标绘图', '图片转公式'] : []), 'Mermaid']],
-    ['讲义与学术', ['数学结构块', '分版标记', '交互函数图', '讲义填空', '单位计算', '脚注']],
+    ['讲义与学术', ['数学结构块', '交互函数图', '单位计算', '脚注']],
   ]
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: width < 1000 ? 844 : 900 })
@@ -195,13 +195,12 @@ try {
   await page.keyboard.press('Escape')
   await page.getByTitle('更多', { exact: true }).click()
   assert.deepEqual(await page.locator('.zh-menu--organized .zh-menu__section').allTextContents(),
-    ['演示与视图', '学术管理', '源码与体检', '系统与帮助'])
+    ['阅读与视图', '学术管理', '源码与体检', '系统与帮助'])
   const toolsSearch = page.getByRole('searchbox', { name: '搜索功能', exact: true })
   const toolsMenu = page.locator('.zh-menu--organized')
   for (const [section, entries] of [
-    ['演示与视图', ['幻灯片演示模式', '板书讲课模式', '阅读模式', '大纲', '全屏', '草稿纸']],
-    ['学术管理', ['公式编号与引用', 'LaTeX 宏定义', '参考文献', '知识依赖', '图表题注与引用',
-      '反向链接', '知识图谱', '练习与错题本', '参数化出题']],
+    ['阅读与视图', ['阅读模式', '大纲', '全屏', '草稿纸']],
+    ['学术管理', ['公式编号与引用', 'LaTeX 宏定义', '参考文献', '知识依赖', '图表题注与引用']],
     ['源码与体检', ['本地工作区', '编辑 Markdown 源码', '素材管理与断链修复', '导出前检查', '检查图片与公式']],
     ['系统与帮助', ['自定义快捷键', '快捷键帮助', '使用反馈', '导出公式诊断']],
   ]) {
@@ -216,9 +215,9 @@ try {
     assert.equal(await toolsMenu.locator('[data-current]').getAttribute('data-key'), key)
     await toolsSearch.press('ArrowDown')
   }
-  await toolsSearch.fill('板书讲课模式')
+  await toolsSearch.fill('知识依赖')
   await toolsSearch.press('Enter')
-  await page.getByRole('dialog', { name: '板书讲课模式', exact: true }).waitFor()
+  await page.getByRole('dialog', { name: '知识依赖', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByTitle('更多', { exact: true }).click()
   assert.equal(await toolsMenu.evaluate(node => getComputedStyle(node).animationName), 'zh-panel-in')
@@ -241,7 +240,7 @@ try {
   await save.click()
   assert.deepEqual(await saveMenu.locator('> button[data-format], > button[data-save-group]')
     .evaluateAll(buttons => buttons.map(button => button.dataset.format ?? button.dataset.saveGroup)),
-  online ? ['zhihu-draft', 'wechat', 'card-image', 'cloud-share', 'plain', 'docx', 'pdf', 'latex'] :
+  online ? ['zhihu-draft', 'wechat', 'card-image', 'cloud-share', 'plain', 'docx', 'pdf', 'web', 'latex'] :
     ['plain', 'markdown', 'docx', 'pdf', 'web', 'zhihu'])
   const preflight = page.getByRole('dialog', { name: '导出前检查', exact: true })
   if (!online) {

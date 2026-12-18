@@ -9,7 +9,7 @@
  *   1. 助手在：图片被换成网址、没有提示行、没有内嵌 base64（data）
  *   2. 助手不在：退回"图片留在文件里 + 每张一行提示"，图片不能丢
  */
-import { openZhihuDraft } from './editor-test-ui.mjs'
+import { openZhihuDraft, exportZhihuFile } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -143,11 +143,10 @@ async function exportWith(port, token, fileName, opts = {}) {
   await openZhihuDraft(page)
   await page.waitForTimeout(2000)
   const state = await page.evaluate(() => document.querySelector('.zh-zhihu__state')?.textContent ?? '')
-  const exportBtn = page.locator('.zh-zhihu__export .zh-pill--primary')
 
   if (opts.expectNoDownload) {
     // 期望"拦住不给文件"：点完等一会儿，确认没有 download 事件
-    await exportBtn.click()
+    await exportZhihuFile(page)
     await page.waitForTimeout(3500)
     const note = await page.evaluate(() => document.querySelector('.zh-zhihu__result')?.textContent ?? '')
     const noteClass = await page.evaluate(() => document.querySelector('.zh-zhihu__result')?.className ?? '')
@@ -155,7 +154,7 @@ async function exportWith(port, token, fileName, opts = {}) {
     return { md: '', note, noteClass, state, errs, downloaded }
   }
 
-  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), exportBtn.click()])
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), exportZhihuFile(page)])
   const saved = resolve(DL, fileName)
   await download.saveAs(saved)
   await page.waitForTimeout(600)
@@ -268,7 +267,7 @@ async function exportWithToken({ fileName, mockOk, transientPutFails = 0, assist
     downloaded = d.suggestedFilename()
   })
   const wantDownload = page.waitForEvent('download', { timeout: 20000 }).catch(() => null)
-  await page.locator('.zh-zhihu__export .zh-pill--primary').click()
+  await exportZhihuFile(page)
   const download = await wantDownload
   const saved = resolve(DL, fileName)
   if (download) await download.saveAs(saved)

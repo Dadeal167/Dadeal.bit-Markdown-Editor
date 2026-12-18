@@ -1,5 +1,6 @@
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from '@tiptap/react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { enableCodeHighlighting } from './tiptap/codeHighlighting'
 import { AUTO_LABEL, CODE_LANGUAGES, languageLabel, resolveLanguage } from './codeLanguages'
 import { documentMacros, MACRO_LANGUAGE } from './math/documentMacros'
 import { diagramResult, diagramUrl, loadDiagram, MERMAID_LANGUAGE, watchDiagram } from './mermaidDiagrams'
@@ -26,7 +27,10 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
   const isDiagram = __BUILD_MODE__ === 'effect' && language === MERMAID_LANGUAGE
   const isMacro = __BUILD_MODE__ === 'effect' && language === MACRO_LANGUAGE
   const isQuantity = language === QUANTITY_LANGUAGE
-  const isWidget = language === 'dadealbit-plot' || language === 'dadealbit-quiz'
+  const isWidget = language === 'dadealbit-plot'
+  useEffect(() => {
+    if (!isDiagram && !isQuantity && !isWidget && !isMacro) enableCodeHighlighting(editor)
+  }, [editor, isDiagram, isQuantity, isWidget, isMacro])
   const widgetSource = isWidget ? node.textContent : ''
   const source = isDiagram ? node.textContent : ''
   const subscribeDiagram = useCallback((refresh: () => void) => isDiagram ? watchDiagram(source, refresh) : () => {}, [isDiagram, source])
@@ -88,7 +92,7 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
       <div className="zh-codeblock__bar" contentEditable={false}>
         {isQuantity ? <span className="zh-codeblock__lang zh-codeblock__lang--label">带单位的计算</span> : isWidget ? <button type="button" className="zh-codeblock__lang" aria-expanded={showConfiguration || invalidWidget}
           onClick={() => setShowConfiguration((value) => !value)}>
-          {language === 'dadealbit-plot' ? '函数图' : '填空'}设置
+          {isWidget ? '函数图设置' : ''}
         </button> : <button
           type="button"
           className="zh-codeblock__lang"

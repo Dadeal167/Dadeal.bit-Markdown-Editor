@@ -7,17 +7,6 @@
  *
  * `plaintext` 是"不高亮"（纯文本）；不选语言则是"自动识别"（高亮器自己猜语法）。
  */
-import { createLowlight, common } from 'lowlight'
-
-/** 运行时可用的语法名（拿它过滤清单，避免列出一个没装的语法点不动） */
-export const AVAILABLE = (() => {
-  try {
-    return new Set(createLowlight(common).listLanguages())
-  } catch {
-    return new Set<string>()
-  }
-})()
-
 export interface CodeLanguage {
   /** 显示名（也用于排序） */
   label: string
@@ -100,11 +89,11 @@ const ALIASES: Record<string, string> = {
   plain: 'plaintext',
 }
 
-/** 按字母顺序（不区分大小写）排好的清单；运行时缺哪个语法就自动去掉哪个 */
+/** 按字母顺序（不区分大小写）排好的清单 */
 const EXTRA: CodeLanguage[] = __BUILD_MODE__ === 'effect'
   ? [{ label: 'LaTeX 宏定义', value: 'latex-macros' }, { label: 'Mermaid', value: 'mermaid' }, { label: 'BibTeX 文献库', value: 'bibtex' }]
   : []
-export const CODE_LANGUAGES: CodeLanguage[] = [...ALL.filter((l) => l.value === '' || AVAILABLE.has(l.value)), ...EXTRA].sort((a, b) =>
+export const CODE_LANGUAGES: CodeLanguage[] = [...ALL, ...EXTRA].sort((a, b) =>
   a.label.toLowerCase().localeCompare(b.label.toLowerCase()),
 )
 

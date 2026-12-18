@@ -122,7 +122,7 @@ await page.getByRole('button', { name: '二级标题' }).click()
 await page.keyboard.type('跳转目标标题')
 await page.waitForTimeout(400)
 await page.getByTitle('更多', { exact: true }).click()
-await page.getByRole('group', { name: '演示与视图', exact: true }).getByRole('button', { name: '大纲', exact: true }).click()
+await page.getByRole('group', { name: '阅读与视图', exact: true }).getByRole('button', { name: '大纲', exact: true }).click()
 await page.waitForSelector('.zh-outline', { timeout: 5000 })
 const jumpItem = page.locator('.zh-outline__item', { hasText: '跳转目标标题' })
 const hasItem = (await jumpItem.count()) > 0
@@ -136,7 +136,7 @@ const scrolledToIt = await page.evaluate(() => {
   return r.top > 0 && r.top < window.innerHeight
 })
 record('大纲点击跳到对应标题', hasItem && scrolledToIt, `列表有该项=${hasItem}，视口内可见=${scrolledToIt}`)
-await page.locator('.zh-outline__close').click()
+await page.getByRole('button', { name: '收起导航栏' }).click()
 
 /* ---------- 7. 长度：正文留白（往下滑还有白纸可写） ---------- */
 await page.evaluate(() => {

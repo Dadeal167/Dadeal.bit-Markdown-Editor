@@ -143,129 +143,13 @@ async function checkLatex(page) {
   console.log('PASS LaTeX: escaping, formulas/labels/macros, raw code, callouts, tasks, tables, statements, and Overleaf ZIP with PNG, GIF first frame, Mermaid and BibTeX.')
 }
 
-async function checkPrint(page, deck, expectedPages) {
-  await page.evaluate(() => {
-    window.__deckPrintInvocations = 0
-    window.print = () => { window.__deckPrintInvocations++ }
-  })
-  await deck.getByRole('button', { name: /打印.*PDF/ }).click()
-  await page.waitForFunction(() => window.__deckPrintInvocations === 1)
-  const pdf = Buffer.from(await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1')
-  assert.equal((pdf.match(/\/Type\s*\/Page\b/g) ?? []).length, expectedPages, '打印结果应为每张幻灯片一页')
-  const boxes = [...pdf.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)]
-  assert.ok(boxes.length > 0)
-  for (const [, width, height] of boxes) {
-    assert.ok(Math.abs(Number(width) / Number(height) - 16 / 9) < 0.01, 'PDF MediaBox 应为 16:9')
-  }
-  console.log('PASS Slides PDF: print control and actual landscape 16:9 PDF with one page per slide.')
-}
-
-async function checkSlides(page) {
-  const deck = page.getByRole('dialog', { name: '幻灯片演示模式' })
-  const stage = deck.locator('.zh-slide-deck__slide')
-  const activePage = (number) => deck.locator('.zh-slide-deck__slide[data-slide-page="' + number + '"]')
-  const position = (current, total) => deck.getByText(current + ' / ' + total, { exact: true }).waitFor()
-  await setDraft(page, '显式分隔演播回归', [
-    heading(1, '分隔线前的一级标题'),
-    heading(2, '分隔线前的二级标题'),
-    paragraph(text('演示公式 '), formula('mathInline', '\\frac{1}{2}')),
-    { type: 'horizontalRule' },
-    heading(2, '分隔线后的幻灯片'),
-    paragraph(text('第二张正文')),
-    { type: 'bulletList', content: [
-      { type: 'listItem', attrs: { taskChecked: false }, content: [paragraph(text('幻灯片任务项'))] },
-    ] },
-    code('mermaid', 'flowchart LR\n    X[公式] --> Y[幻灯片]'),
-  ])
-  await paletteCommand(page, '幻灯片演示模式')
-  await deck.waitFor()
-  await position(1, 3)
-  await activePage(1).getByText('显式分隔演播回归', { exact: true }).waitFor()
-  const bounds = await stage.boundingBox()
-  assert.ok(bounds && Math.abs(bounds.width / bounds.height - 16 / 9) < 0.01, '舞台应保持 16:9')
-
-  await page.keyboard.press('ArrowRight')
-  await position(2, 3)
-  await activePage(2).getByText('分隔线前的一级标题', { exact: true }).waitFor()
-  await activePage(2).getByText('分隔线前的二级标题', { exact: true }).waitFor()
-  await activePage(2).locator('math').waitFor({ state: 'attached' })
-  assert.doesNotMatch(await activePage(2).innerText(), /\\frac/, '幻灯片公式不应把 MathML annotation 原始 LaTeX 源码渲染到页面上')
-  await page.keyboard.press('Space')
-  await position(3, 3)
-  await activePage(3).getByText('分隔线后的幻灯片', { exact: true }).waitFor()
-  const taskListStyle = await activePage(3).locator('li[data-task-checked]').evaluate((el) => getComputedStyle(el).listStyleType)
-  assert.equal(taskListStyle, 'none', '幻灯片任务清单不应出现双圆点')
-  await activePage(3).locator('figure.document-diagram img').waitFor({ state: 'visible' })
-  await page.keyboard.press('PageUp')
-  await position(2, 3)
-  await page.keyboard.press('ArrowLeft')
-  await position(1, 3)
-  await page.keyboard.press('End')
-  await position(3, 3)
-  await page.keyboard.press('Home')
-  await position(1, 3)
-  await page.keyboard.press('PageDown')
-  await position(2, 3)
-
-  await page.keyboard.press('g')
-  const overview = deck.getByRole('region', { name: '幻灯片总览' })
-  await overview.getByRole('button', { name: /分隔线后的幻灯片/ }).click()
-  await overview.waitFor({ state: 'hidden' })
-  await position(3, 3)
-
-  const initialBackground = await stage.evaluate((element) => getComputedStyle(element).background)
-  const themes = [
-    ['雅白纸感', 'paper'], ['学术蓝调', 'academic'], ['暖羊皮纸', 'parchment'], ['暗夜极客', 'night'],
-    ['春 · 樱粉', 'spring'], ['夏 · 薄荷', 'summer'], ['秋 · 暖杏', 'autumn'], ['冬 · 冰蓝', 'winter'],
-  ]
-  await deck.getByRole('button', { name: '配色', exact: true }).click()
-  await page.keyboard.press('Escape')
-  await deck.waitFor({ state: 'visible' })
-  await deck.getByRole('button', { name: '配色', exact: true }).click()
-  for (const [name] of themes) await deck.getByRole('button', { name, exact: true }).waitFor()
-  await deck.getByRole('button', { name: '春 · 樱粉', exact: true }).click()
-  assert.equal(await deck.getAttribute('data-slide-theme'), 'spring')
-  assert.notEqual(await stage.evaluate((element) => getComputedStyle(element).background), initialBackground)
-  for (const [label, id] of themes.slice(5)) {
-    await deck.getByRole('button', { name: '配色', exact: true }).click()
-    await deck.getByRole('button', { name: label, exact: true }).click()
-    assert.equal(await deck.getAttribute('data-slide-theme'), id)
-  }
-  await page.keyboard.press('f')
-  await page.waitForFunction(() => document.fullscreenElement?.matches('.zh-slide-deck__frame'))
-  await page.keyboard.press('f')
-  await page.waitForFunction(() => !document.fullscreenElement)
-  await checkPrint(page, deck, 3)
-  await page.keyboard.press('Escape')
-  await deck.waitFor({ state: 'hidden' })
-  assert.equal(await page.evaluate(() => document.fullscreenElement), null)
-
-  await setDraft(page, '章节分页演播回归', [
-    paragraph(text('文档序言')),
-    heading(1, '第一章'),
-    heading(3, '三级标题留在第一章'),
-    paragraph(text('第一章正文')),
-    heading(2, '第二章'),
-    paragraph(text('第二章正文')),
-  ])
-  await paletteCommand(page, '幻灯片演示模式')
-  await position(1, 4)
-  await page.keyboard.press('ArrowRight')
-  await activePage(2).getByText('文档序言', { exact: true }).waitFor()
-  await page.keyboard.press('ArrowRight')
-  await activePage(3).getByText('第一章', { exact: true }).waitFor()
-  await activePage(3).getByText('三级标题留在第一章', { exact: true }).waitFor()
-  await page.keyboard.press('ArrowRight')
-  await activePage(4).getByText('第二章', { exact: true }).waitFor()
-  await page.keyboard.press('Escape')
-  await deck.waitFor({ state: 'hidden' })
+async function checkSeparator(page) {
   await setDraft(page, '斜杠分页', [paragraph()])
   await page.locator('.ProseMirror').press('/')
   await page.getByRole('listbox', { name: '斜杠指令' }).waitFor()
   await page.keyboard.insertText('分页')
   await page.locator('.ProseMirror').press('Enter')
   await page.waitForFunction(() => window.__EDITOR__?.state.doc.firstChild?.type.name === 'horizontalRule')
-  console.log('PASS Slides: separator priority, heading fallback, slash insertion, grid, themes, formulas, keyboard navigation, fullscreen, and Escape.')
 }
 
 async function checkOnline(page) {
@@ -284,13 +168,7 @@ async function checkOnline(page) {
   const result = await downloadLatex(page, 'online-menu')
   assert.equal(result.name, '在线入口回归.tex')
   expectDocument(result.bytes.toString('utf8'))
-  await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('button', { name: '幻灯片演示模式', exact: true }).click()
-  const deck = page.getByRole('dialog', { name: '幻灯片演示模式' })
-  await deck.locator('.zh-slide-deck__slide').getByText('在线入口回归', { exact: true }).waitFor()
-  await page.keyboard.press('Escape')
-  await deck.waitFor({ state: 'hidden' })
-  console.log('PASS online bundle: Save menu downloads LaTeX and the Tools menu opens Slides.')
+  console.log('PASS online bundle: Save menu downloads LaTeX.')
 }
 
 const browser = await chromium.launch(executablePath ? { executablePath } : { channel: 'msedge' })
@@ -305,7 +183,7 @@ try {
   await offline.goto(offlineUrl)
   await offline.waitForFunction(() => window.__EDITOR__?.isInitialized, undefined, { timeout: 20000 })
   await checkLatex(offline)
-  await checkSlides(offline)
+  await checkSeparator(offline)
   await checkOnline(await newPage())
   assert.deepEqual(errors, [], '离线和在线模式均不应抛出 pageerror')
 } finally {

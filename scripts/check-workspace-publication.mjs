@@ -15,7 +15,7 @@ const renamed = '讲义/二次方程题解.md'
 const targetText = '\uFEFF---\r\ntitle: 二次方程\r\n---\r\n\r\n# 二次方程\r\n\r\n## 第二问\r\n\r\n令 $x^2=1$。\r\n\r\n因式分解为 $(x-1)(x-3)$。\r\n'
 const indexText = [
   '# 目录', '', '详见 [[讲义/二次方程#第二问|第二问解析]]。', '',
-  '正文中的 `[[讲义/二次方程]]` 不应形成反向链接。', '',
+  '正文中的 `[[讲义/二次方程]]` 应原样保留。', '',
   '> ```text\n> [[讲义/二次方程]]\n> ```', '',
   '公式 $\\text{[[讲义/二次方程]]}$ 的原文也应保留。', '',
   '| 题目 |\n| --- |\n| [[讲义/二次方程\\|题解]] |', '',
@@ -92,6 +92,7 @@ try {
   await disk('Z.md', supplement)
   await disk('讲义/备份/二次方程.md', '# 同名文档\n')
   await more('本地工作区')
+  await page.getByRole('button', { name: '选择文件夹', exact: true }).click()
   const workspace = page.getByRole('complementary', { name: '本地工作区' })
   const tree = workspace.getByRole('navigation', { name: '工作区文件' })
   const prose = page.locator('.zh-prose')
@@ -118,18 +119,16 @@ try {
   await tree.getByRole('button', { name: '目录.md', exact: true }).click()
   await prose.getByRole('heading', { name: '目录', exact: true }).waitFor()
   await waitSaved()
-  assert.match(await page.evaluate(() => window.__MD__()), /\[\[讲义\/二次方程\\\|题解\]\]/)
-  await prose.getByRole('link', { name: '第二问解析', exact: true }).click()
+  assert.match(await prose.innerText(), /第二问解析/)
+  await tree.getByRole('button', { name: '二次方程.md', exact: true }).last().click()
   await prose.getByRole('heading', { name: '第二问', exact: true }).waitFor()
   await waitSaved()
-  assert.equal(await page.evaluate(() => window.__EDITOR__.state.selection.$from.parent.textContent), '第二问')
-  await workspace.getByRole('button', { name: '目录.md （4）', exact: true }).waitFor()
 
   await workspace.getByRole('button', { name: '重命名当前文件' }).click()
   const rename = page.getByRole('dialog', { name: '重命名工作区文档' })
   await rename.getByRole('textbox', { name: '新文件名' }).fill('二次方程题解')
   await rename.getByRole('button', { name: '预览重命名' }).click()
-  await rename.getByText('将更新 2 个文件中的 5 处文件引用。', { exact: true }).waitFor()
+  await rename.getByText('将更新 2 个文件中的 3 处文件引用。', { exact: true }).waitFor()
   assert.equal(await disk(target), targetText)
   assert.equal(await disk('目录.md'), indexText)
   await disk('目录.md', indexText + '\n外部更改\n')
@@ -153,8 +152,8 @@ try {
   assert.equal(await disk(renamed), targetText)
   await assert.rejects(disk(target), /NotFoundError/)
   const after = await disk('目录.md')
-  assert.match(after, /\[\[讲义\/二次方程题解#第二问\|第二问解析\]\]/)
-  assert.match(after, /\[\[讲义\/二次方程题解\\\|题解\]\]/)
+  assert.match(after, /\[\[讲义\/二次方程#第二问\|第二问解析\]\]/)
+  assert.match(after, /\[\[讲义\/二次方程\\\|题解\]\]/)
   assert.ok(after.includes('[标准链接](讲义/二次方程题解.md#第二问 "说明")'))
   assert.ok(after.includes('[solution]: <讲义/二次方程题解.md> "参考题解"'))
   assert.equal(await disk('Z.md'), '[补充题解](讲义/二次方程题解.md)\n')
@@ -302,7 +301,7 @@ try {
   await videoDialog.getByRole('button', { name: '关闭本地视频', exact: true }).click()
   assert.deepEqual(errors, [])
   console.log('工作区跨文档正文与公式检索、命中定位、批量素材修复预览、GIF 和视频链接保留及单次撤销通过。')
-  console.log('工作区、反向链接、重命名冲突、原始 GIF、ZIP、源码预览及 Word/PDF 排版通过。')
+  console.log('工作区、标准链接、重命名冲突、原始 GIF、ZIP、源码预览及 Word/PDF 排版通过。')
 } finally {
   await browser.close()
 }

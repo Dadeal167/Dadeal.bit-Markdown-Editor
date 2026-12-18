@@ -42,7 +42,6 @@ interface Props {
   files: WorkspaceFile[]
   active?: WorkspaceFile
   status: 'ready' | 'loading' | 'permission' | 'error'
-  backlinks: { file: WorkspaceFile; count: number }[]
   editor: Editor | null
   drafts: ReadonlyMap<string, Doc>
   onOpenResult(result: WorkspaceSearchResult): void
@@ -56,7 +55,7 @@ interface Props {
   onAutoAssets(enabled: boolean): void
 }
 
-export default function WorkspacePanel({ name, files, active, status, backlinks, editor, drafts, onOpenResult, onOpen, onChoose, onReconnect,
+export default function WorkspacePanel({ name, files, active, status, editor, drafts, onOpenResult, onOpen, onChoose, onReconnect,
   onRefresh, onClose, onRename, autoAssets, onAutoAssets }: Props) {
   const tree = useMemo(() => fileTree(files), [files])
   const [query, setQuery] = useState('')
@@ -93,11 +92,6 @@ export default function WorkspacePanel({ name, files, active, status, backlinks,
       <div className="zh-workspace__actions">
         <button type="button" className="zh-btn-plain" onClick={() => onRename(active)}>重命名当前文件</button>
       </div>
-      <h3>反向链接</h3>
-      {backlinks.length ? <ul className="zh-workspace__tree">{backlinks.map(({ file, count }) =>
-        <li key={file.path}><button type="button" className="zh-btn-plain" title={file.path} onClick={() => onOpen(file)}>
-          {file.path} <small>（{count}）</small>
-        </button></li>)}</ul> : <p>暂无反向链接。</p>}
     </>}
     <label className="zh-workspace__option"><input type="checkbox" checked={autoAssets}
       onChange={(event) => onAutoAssets(event.target.checked)} />粘贴图片时保存到 assets</label>

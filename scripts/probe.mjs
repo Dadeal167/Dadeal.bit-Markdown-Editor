@@ -32,7 +32,8 @@ const record = (step, ok, detail = '') => {
 }
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, acceptDownloads: true })
+const page = await browser.newPage({ viewport: { width: 1760, height: 860 }, acceptDownloads: true })
+await page.route('https://player.bilibili.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Local video fixture</title>' }))
 const errors = []
 // 嵌入的 B 站播放器会往控制台写自己的报错，那不是我们的问题
 const IGNORE_CONSOLE = [
@@ -118,7 +119,7 @@ try {
   await page.keyboard.press('Control+End')
   await page.keyboard.press('Enter')
   await page.keyboard.type('列表测试')
-  await page.getByRole('button', { name: '列表' }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('button', { name: '无序列表' }).click()
   await page.waitForTimeout(300)
   md = await getMd()
@@ -133,7 +134,7 @@ try {
     !!modalBox && Math.round(modalBox.width) === 880 && Math.round(modalBox.height) === 660,
     modalBox ? `${Math.round(modalBox.width)}×${Math.round(modalBox.height)}` : '未找到',
   )
-  const catCount = await page.locator('.zh-mathcat:not(.zh-mathcat--search)').count()
+  const catCount = await page.locator('.zh-mathcat:has(.zh-mathcat__caret)').count()
   record('分类 10 个', catCount === 10, `实际 ${catCount} 个`)
   record('快捷碎片行已移除', (await page.locator('.zh-mathchip').count()) === 0)
   record('可视化模式已移除（只剩输入框）', (await page.locator('.zh-mathsource').count()) === 1)
@@ -222,6 +223,7 @@ try {
   const nodeBox = await insertedNode.boundingBox()
   if (!nodeBox) throw new Error('找不到公式节点的位置')
   await page.mouse.click(nodeBox.x + nodeBox.width / 2, nodeBox.y + nodeBox.height / 2)
+  await page.getByRole('button', { name: '完整面板', exact: true }).click()
   await page.waitForSelector('.zh-modal--math', { timeout: 5000 })
   const reopened = await fieldValue()
   record('点公式节点可再编辑', reopened.includes('\\sqrt{x}'), '回填: ' + reopened.slice(0, 40))
@@ -234,7 +236,7 @@ try {
   await page.waitForSelector('.zh-modal--table', { timeout: 5000 })
   await page.locator('.zh-modal--table input[aria-label="输入表格行数"]').fill('2')
   await page.locator('.zh-modal--table input[aria-label="输入表格列数"]').fill('2')
-  await page.getByRole('button', { name: '插入', exact: true }).click()
+  await page.locator('.zh-modal').getByRole('button', { name: '插入', exact: true }).click()
   await page.waitForTimeout(500)
   const tableCount = await page.locator('.ProseMirror table').count()
   record('表格插入', tableCount > 0, `表格数: ${tableCount}`)
@@ -291,7 +293,7 @@ try {
   await page.waitForSelector('.zh-modal--table', { timeout: 5000 })
   await page.locator('.zh-modal--table input[aria-label="输入表格行数"]').fill('3')
   await page.locator('.zh-modal--table input[aria-label="输入表格列数"]').fill('3')
-  await page.getByRole('button', { name: '插入', exact: true }).click()
+  await page.locator('.zh-modal').getByRole('button', { name: '插入', exact: true }).click()
   await page.waitForTimeout(500)
   const tablesBefore = await page.locator('.ProseMirror table').count()
   await page.locator('.ProseMirror table td, .ProseMirror table th').last().click()
@@ -349,10 +351,11 @@ try {
   )
 
   // 9. 视频（B 站链接 → iframe）
-  await page.getByRole('button', { name: '视频' }).click()
+  await page.getByTitle('插入', { exact: true }).click()
+  await page.getByRole('button', { name: '视频', exact: true }).click()
   await page.waitForSelector('.zh-modal--video', { timeout: 5000 })
   await page.locator('.zh-modal--video input').fill('https://www.bilibili.com/video/BV1xx411c7mD')
-  await page.getByRole('button', { name: '插入', exact: true }).click()
+  await page.locator('.zh-modal').getByRole('button', { name: '插入', exact: true }).click()
   await page.waitForTimeout(600)
   const iframeCount = await page.locator('.video-node iframe').count()
   record('视频嵌入（B 站 iframe）', iframeCount > 0, `iframe 数: ${iframeCount}`)
@@ -414,12 +417,12 @@ try {
   record('可以再开回来', await getMarkdownInputState(page))
 
   // 11. 大纲导航
-  await page.getByRole('button', { name: '大纲' }).click()
+  await page.getByRole('button', { name: '大纲', exact: true }).click()
   await page.waitForSelector('.zh-outline', { timeout: 5000 })
   const outlineText = await page.locator('.zh-outline').innerText()
   record('大纲面板列出标题', outlineText.includes('二级标题测试'), '大纲: ' + outlineText.replace(/\n/g, ' / ').slice(0, 60))
   await page.screenshot({ path: resolve(OUT, '04-outline.png'), fullPage: true })
-  await page.locator('.zh-outline__close').click()
+  await page.getByRole('button', { name: '收起导航栏' }).click()
 
   // 11.5 白卡撑满视口高度（像知乎那样，下方不留大片灰底）
   const cardGeom = await page.evaluate(() => {
@@ -454,7 +457,10 @@ try {
   await page.locator('.zh-btn[title="保存"]').click()
   await page.waitForTimeout(300)
   await chooseSaveFormat(page, 'pdf')
-  await page.waitForTimeout(400)
+  const proceed = page.getByRole('button', { name: '继续导出', exact: true })
+  await page.waitForFunction(() => window.__printCalled || document.querySelector('.zh-preflight__target'))
+  if (await proceed.isVisible()) await proceed.click()
+  await page.waitForFunction(() => window.__printCalled)
   record('保存 → 另存为 PDF 可点', await page.evaluate(() => window.__printCalled === true))
 
   // 打印样式：工具栏/状态栏/表格操作条都不该印出来，白卡也不再撑满高度
@@ -500,9 +506,10 @@ try {
   await page.waitForTimeout(200)
 
   // 12. 打开 .md（含公式，验证 Markdown 回读）
+  await page.getByRole('button', { name: '打开方式', exact: true }).click()
   const [openChooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    page.getByRole('button', { name: '打开' }).click(),
+    page.getByRole('button', { name: '导入为浏览器草稿', exact: true }).click(),
   ])
   await openChooser.setFiles(openMd)
   await page.waitForTimeout(900)
@@ -560,6 +567,7 @@ try {
   )
 
   // 16. 视觉计量（规格尺寸）
+  await page.setViewportSize({ width: 1280, height: 860 })
   const metrics = await page.evaluate(() => {
     const css = (sel, prop) => {
       const el = document.querySelector(sel)
@@ -606,13 +614,13 @@ try {
       barFit.lastRight <= barFit.viewport - 8,
       `最右 ${barFit.lastRight} / 视口 ${barFit.viewport}`,
     ],
-    ['工具栏白底 + 下边框', metrics.toolbarBg === 'rgb(255, 255, 255)' && metrics.toolbarBorder === '1px', `${metrics.toolbarBg} / ${metrics.toolbarBorder}`],
+    ['工具栏半透明白底 + 下边框', metrics.toolbarBg === 'rgba(255, 255, 255, 0.88)' && metrics.toolbarBorder === '1px', `${metrics.toolbarBg} / ${metrics.toolbarBorder}`],
     ['图标 18px', metrics.iconSize === 18, `${metrics.iconSize}px`],
     ['按钮文字 12px', metrics.btnLabelSize === '12px', metrics.btnLabelSize],
     ['按钮高 40px', metrics.btnHeight === '40px', metrics.btnHeight],
     ['按钮圆角 4px', metrics.btnRadius === '4px', metrics.btnRadius],
     ['标题 24px', metrics.titleSize === '24px', metrics.titleSize],
-    ['标题 placeholder #9196a1', metrics.titlePlaceholder === 'rgb(145, 150, 161)', metrics.titlePlaceholder],
+    ['标题提示色 #505760', metrics.titlePlaceholder === 'rgb(80, 87, 96)', metrics.titlePlaceholder],
     ['主色 #1772f6', metrics.primaryBg === 'rgb(23, 114, 246)', metrics.primaryBg],
   ]
   for (const [name, ok, detail] of checks) record(name, ok, detail)

@@ -102,7 +102,7 @@ function CommandList({ items, selectedIndex, listId, label, onSelect }: ListProp
 
 const filters = ['全部', '文档', '命令', '章节'] as const
 const kind = (item: CommandItem) => item.id.startsWith('doc:') ? 1 : item.id.startsWith('heading:') ? 3 : 2
-const frequent = ['new-document', 'formula', 'search-document', 'markdown-source', 'pdf', 'backlinks', 'typewriter']
+const frequent = ['new-document', 'formula', 'search-document', 'markdown-source', 'pdf', 'split-view', 'typewriter']
 
 export function CommandPalette({ items, onClose }: { items: readonly CommandItem[]; onClose(): void }) {
   const titleId = useId()

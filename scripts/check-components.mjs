@@ -98,7 +98,7 @@ const setTheme = async (name) => {
  *   close —— 'esc' 按 Esc；'outside' 点面板外面；'btn' 点它自己的关闭按钮
  */
 const SURFACES = [
-  { name: '文档库', open: { btn: '我的文档' }, panel: '.zh-docmenu', items: 1, close: 'esc' },
+  { name: '文档库', open: { btn: '我的文档' }, panel: '.zh-docmenu', items: 1, close: 'btn' },
   { name: '保存/导出菜单', open: { btn: '保存' }, panel: '.zh-menu--save', items: 3, close: 'esc' },
   { name: '标题菜单', open: { btn: '标题' }, panel: '.zh-menu', items: 4, close: 'outside' },
   { name: '格式中的列表项', open: { btn: '格式' }, panel: '.zh-menu', items: 2, buttons: ['无序列表', '有序列表'], close: 'esc' },
@@ -142,7 +142,7 @@ const clearOverlays = async () => {
 
 const closeSurface = async (surface) => {
   if (surface.close === 'btn') {
-    await page.locator('.zh-outline__close').click({ timeout: 4000 })
+    await page.getByRole('button', { name: '收起导航栏' }).click({ timeout: 4000 })
   } else if (surface.close === 'outside') {
     await page.locator('.zh-title').click()
   } else {
@@ -156,7 +156,9 @@ const tour = async (surface) => {
   await clearOverlays()
   const btn = toolbarBtn(surface.open.btn)
   if ((await btn.count()) === 0) return `工具栏上没有「${surface.open.btn}」按钮`
-  await btn.first().click({ timeout: 5000 })
+  if (surface.panel !== '.zh-docmenu' || !await page.locator(surface.panel).first().isVisible()) {
+    await btn.first().click({ timeout: 5000 })
+  }
   await page.waitForTimeout(250)
   if (surface.open.tab) await appearanceTab(surface.open.tab).click()
   if (surface.open.menu) {
@@ -168,6 +170,7 @@ const tour = async (surface) => {
     await page.waitForTimeout(300)
   }
   const panel = page.locator(surface.panel).first()
+  await panel.waitFor({ timeout: 7000 }).catch(() => {})
   if (!await panel.isVisible()) return `打开后没看到 ${surface.panel}`
   if (surface.items > 0) {
     const n = surface.buttons

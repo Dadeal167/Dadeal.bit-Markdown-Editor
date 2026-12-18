@@ -42,7 +42,10 @@
 .zh-selection-bubble button:disabled { opacity: .45; cursor: default; }
 .zh-selection-bubble__colors { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--zh-line); }
 .zh-selection-bubble__colors button { min-width: 24px; min-height: 27px; }
-.zh-selection-bubble__colors span { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--zh-line); }
+.zh-editor-context__highlights { display: flex; align-items: center; }
+.zh-editor-context__highlights button[title] { display: grid; place-items: center; padding: 6px; }
+.zh-editor-context__highlights button:last-child { white-space: nowrap; }
+.zh-editor-context__highlights span, .zh-selection-bubble__colors span { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--zh-line); }
 
 .zh-inline-math-popover { width: min(410px, calc(100vw - 16px)); display: grid; gap: 7px; padding: 9px; }
 .zh-inline-math-popover__header, .zh-inline-math-popover__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

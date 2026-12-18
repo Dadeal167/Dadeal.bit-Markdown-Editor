@@ -4,7 +4,7 @@ import type { Doc } from '../documents'
 import { getCloudSyncClient } from './cloudClient'
 import { cloudConfig } from './cloudConfig'
 import { listCloudDocuments, readCloudDocument, writeCloudDocument,
-  type CloudDocumentBinding, type CloudDocumentSummary } from './cloudDocuments'
+  type CloudDocumentBinding, type CloudDocumentSummary, type RemoteDocument, type PortableDocument } from './cloudDocuments'
 import { listShares, publishShare, revokeShare, shareUrl, type DocumentShare } from './cloudShares'
 import { versionChanges } from '../workspace/versionChanges'
 import type { AuthMode, AuthPhase } from './CloudAuthForm'
@@ -15,10 +15,10 @@ const CloudAuthForm = lazy(() => import('./CloudAuthForm'))
 interface Props {
   onClose(): void
   getCurrentDoc(): Doc
-  prepareDocument(doc: Doc): Promise<Doc>
+  prepareDocument(doc: Doc): Promise<PortableDocument>
   prepareShare(): Promise<{ documentId: string; title: string; html: string }>
   onLinked(source: Doc, link: CloudDocumentBinding): Promise<boolean>
-  onOpenDoc(doc: Omit<Doc, 'id'>): void
+  onOpenDoc(doc: RemoteDocument): void
   onSaveStatus(id: string, status: 'saving' | 'failed' | 'saved'): void
   retryDocumentId?: string
   focusShare?: boolean
@@ -26,7 +26,7 @@ interface Props {
   onAutoSaveChange(enabled: boolean): void
 }
 
-interface Conflict { local: Doc; remote?: Omit<Doc, 'id'> }
+interface Conflict { local: Doc; remote?: RemoteDocument }
 
 function diffPreview(markdown: string) {
   const compact = markdown.replace(/data:image\/[^\s;]+;base64,[a-z0-9+/=]+/gi, '〔图片〕')
@@ -171,7 +171,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   }, [focusShare, session, showAuth])
 
   const publish = () => {
-    if (!userId || !window.confirm('创建或更新公开的只读快照？任何获得链接的人都能阅读。标记为提示、答案或解析的版本区块仅保留在你的草稿中。')) return
+    if (!userId || !window.confirm('创建或更新公开的只读快照？任何获得链接的人都能阅读完整正文，包括旧稿中的答案和解析。请先确认内容适合公开。')) return
     void runCloudTask(async () => {
       const { documentId, title, html } = await prepareShare()
       if (userRef.current !== userId) return
@@ -247,7 +247,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               setMode('login')
             })}>退出登录</button>
           </div>
-          <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、动图和排版设置会一并同步。</p>
+          <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、排版和所属文件夹会一并同步。文件夹改名或改色后，下次保存文档时上传；本机已有的文件夹保留本机设置。</p>
           <label className="zh-cloud-autosave">
             <input
               type="checkbox"
@@ -305,7 +305,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
 }
 
 function ConflictPreview({ conflict, busy, useCloud, keepLocal, saveCopy }: {
-  conflict: Conflict; busy: boolean; useCloud(doc: Omit<Doc, 'id'>): void; keepLocal(): void; saveCopy(): void
+  conflict: Conflict; busy: boolean; useCloud(doc: RemoteDocument): void; keepLocal(): void; saveCopy(): void
 }) {
   const { local, remote } = conflict
   const changes = remote ? versionChanges(remote.md, local.md) : null

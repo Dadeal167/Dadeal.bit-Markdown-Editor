@@ -25,7 +25,7 @@ export function indexToolbar(groups: ToolbarGroup[]) {
 type Actions = ReadonlyMap<string, CommandItem>
 
 /** 斜杠菜单仅规定顺序和短名称。在线版打开绘图工具，离线版插入可交互函数块。 */
-export function slashCommands(actions: Actions, openOcr: () => void, insertWikiLink?: () => void) {
+export function slashCommands(actions: Actions, openOcr: () => void) {
   const items: CommandItem[] = []
   const add = (id: string, label?: string) => {
     const entry = actions.get(id)
@@ -41,8 +41,6 @@ export function slashCommands(actions: Actions, openOcr: () => void, insertWikiL
   add('tasks')
   add('image')
   add('link', '插入链接')
-  if (insertWikiLink) items.push({ id: 'wiki-link', label: '双链', keywords: '草稿 笔记 双向引用 wikilink',
-    group: '插入', run: insertWikiLink })
   add('h1')
   add('hr', '分页')
   return items
@@ -73,14 +71,12 @@ const exportsList: readonly [SaveFormat, string, string][] = [
   ['pdf', '导出 PDF', '打印 文档'],
 ]
 
-const readOnlyCommands = new Set(['slide-deck', 'backlinks', 'knowledge-graph'])
-
 export function paletteCommands({ actions, slash, writing, toolbar, setTheme, reading, canShare,
   onSave, onCreate, onEffects }: PaletteOptions): CommandItem[] {
   const themes = themeOptions.map(({ value, command, keywords }) => ({
     id: 'theme-' + value, label: command, keywords, group: '外观', run: () => setTheme(value),
   }))
-  if (reading) return [...actions.values()].filter(({ id }) => readOnlyCommands.has(id)).concat(themes)
+  if (reading) return themes
 
   const entries = new Map(actions)
   for (const item of slash) {

@@ -1,18 +1,16 @@
+import { applyHighlight, highlights } from './tiptap/Highlight'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { Selection } from '@tiptap/pm/state'
-import { editionBlockLabels, type EditionBlockKind } from './publication/editions'
-import { insertEditionBlock, removeEditionBlock, selectedEditionBlock } from './tiptap/EditionBlock'
 import { convertSelectionToMath, copyPlainSelection, inlineMathText, textSelection } from './flowInteractions'
 
-export default function EditorContextMenu({ editor, openFormula, openLink, openTable, openAcademic, editionActions, feedback }: {
+export default function EditorContextMenu({ editor, openFormula, openLink, openTable, openAcademic, feedback }: {
   editor: Editor
   openFormula(): void
   openLink(): void
   openTable(): void
   openAcademic(): void
-  editionActions: boolean
   feedback(message: string): void
 }) {
   const [anchor, setAnchor] = useState<{ x: number; y: number }>()
@@ -103,6 +101,13 @@ export default function EditorContextMenu({ editor, openFormula, openLink, openT
     {item('加粗', () => editor.commands.toggleBold())}
     {item('斜体', () => editor.commands.toggleItalic())}
     {item('行内代码', () => editor.commands.toggleCode())}
+    {!editor.state.selection.empty && <div className="zh-editor-context__highlights" role="group" aria-label="荧光笔">
+      {highlights.map(({ id, name, color }) => <button key={id} type="button" role="menuitem" tabIndex={-1}
+        aria-label={'荧光笔' + name} title={name} onClick={() => { close(); applyHighlight(editor, id) }}>
+        <span style={{ backgroundColor: color }} />
+      </button>)}
+      {item('清除高亮', () => applyHighlight(editor))}
+    </div>}
     {item('复制纯文本', () => {
       void copyPlainSelection(editor).then((ok) => feedback(ok ? '已复制纯文本。' : '无法写入剪贴板，可按 Ctrl+C 或 ⌘C 复制。'))
     }, editor.state.selection.empty)}
@@ -112,12 +117,5 @@ export default function EditorContextMenu({ editor, openFormula, openLink, openT
     {item('插入链接', openLink)}
     {item('插入表格', openTable)}
     {item('AI 学术助手（润色 / 检查）', openAcademic, !textSelection(editor).trim())}
-    {editionActions && <><hr role="separator" />
-    {(Object.keys(editionBlockLabels) as EditionBlockKind[]).map((kind) =>
-      item('标记为' + editionBlockLabels[kind], () => {
-        if (!insertEditionBlock(editor, kind, true)) feedback('无法标记所选内容。请从正文中选择段落。')
-      }))}
-    {selectedEditionBlock(editor) !== undefined && item('转为正文', () => { removeEditionBlock(editor) })}
-    </>}
   </div>, document.body)
 }

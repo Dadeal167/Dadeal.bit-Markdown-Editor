@@ -103,7 +103,7 @@ export default function SaveMenu({ onPick, onPreflight, direction = 'down', disa
             </button> : <IconExport />}
             <span>{group ? groupLabels[group] : onlineSimple ? '导出' : '保存与导出'}</span>
           </div>
-          {onlineSimple ? <>
+          {onlineSimple && !group ? <>
             {action('zhihu-draft', '发到知乎草稿箱', '已装专用拓展时自动写入 / 覆盖更新原草稿')}
             {action('wechat', '微信公众号排版复制', '公式自动转纯矢量 SVG，复制后直接粘贴')}
             {action('card-image', '高清长图 / 知识卡片', '2×/3× PNG 长图与 3:4 自动分页卡片')}
@@ -111,6 +111,7 @@ export default function SaveMenu({ onPick, onPreflight, direction = 'down', disa
             {action('plain', 'Markdown（.md）')}
             {fullEditor && action('docx', 'Word（.docx）')}
             {action('pdf', 'PDF')}
+            {fullEditor && choose('web')}
             {action('latex', LATEX_EXPORT_LABEL, '用 XeLaTeX 编译。含图片或参考文献时打包 ZIP。')}
           </> : <>
             {!group && <>
@@ -126,12 +127,11 @@ export default function SaveMenu({ onPick, onPreflight, direction = 'down', disa
               {fullEditor && action('zip', '连图片一起打包（ZIP）', '打包 Markdown 和本地图片，保留动图。')}
               {action('latex', LATEX_EXPORT_LABEL, '用 XeLaTeX 编译。含图片或参考文献时打包 ZIP。')}
               {localFileName && action('copy', '另存 Markdown 副本', '如有相对图片路径，请将副本存放在原文档所在文件夹。')}
-              {fullEditor && action('editions', '一稿多版')}
             </>}
             {group === 'web' && <>
               {fullEditor && <label className="zh-save-option">
                 <input type="checkbox" checked={interactiveHtml} onChange={(event) => setInteractiveHtml(event.target.checked)} />
-                保留答题和函数图交互
+                保留函数图交互
               </label>}
               {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
               {action('card-image', '高清长图 / 知识卡片（PNG）', '生成 2×/3× 高清长图或 3:4 自动分页知识卡片')}

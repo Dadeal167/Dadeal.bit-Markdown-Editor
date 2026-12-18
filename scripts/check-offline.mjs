@@ -33,7 +33,7 @@ record(
 )
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })
+const page = await browser.newPage({ viewport: { width: 1760, height: 900 }, acceptDownloads: true })
 const errors = []
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text())

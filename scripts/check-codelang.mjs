@@ -39,6 +39,7 @@ const check = (name, ok, detail = '') => {
 
 /** 期望的清单（故意在这里抄一份：源码里少一个语言，这套检查就该红） */
 const EXPECTED = [
+  ['BibTeX 文献库', 'bibtex'], ['LaTeX 宏定义', 'latex-macros'], ['Mermaid', 'mermaid'],
   ['Arduino', 'arduino'],
   ['Bash', 'bash'],
   ['C', 'c'],

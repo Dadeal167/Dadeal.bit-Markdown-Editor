@@ -216,11 +216,6 @@ async function checkTypewriter(page) {
   await assertStable(page, splitTop, '分屏写作')
   await page.getByRole('button', { name: '关闭分屏' }).click()
   assert.equal(await card.getAttribute('data-typewriter'), 'true')
-  await palette(page, '知识图谱')
-  await page.getByRole('dialog', { name: '草稿知识库' }).waitFor()
-  assert.equal(await card.getAttribute('data-typewriter'), null)
-  await page.keyboard.press('Escape')
-  await page.getByRole('dialog', { name: '草稿知识库' }).waitFor({ state: 'hidden' })
 
   await page.emulateMedia({ media: 'print' })
   assert.equal(await padding(), 0, '打印不应包含打字机留白')

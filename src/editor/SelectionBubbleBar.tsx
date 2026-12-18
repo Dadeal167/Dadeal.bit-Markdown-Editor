@@ -1,3 +1,4 @@
+import { applyHighlight, highlights } from './tiptap/Highlight'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
@@ -49,7 +50,7 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
   const currentRect = useRef<ReturnType<typeof visibleSelection>>(null)
   const refreshPosition = useRef<() => void>(() => undefined)
   const [marks, setMarks] = useState<ToolbarState>()
-  const [colors, setColors] = useState(false)
+  const [palette, setPalette] = useState<'ink' | 'highlight' | null>(null)
 
   useEffect(() => {
     const surface = editor.view.dom
@@ -67,7 +68,7 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
       if (!shown) return
       shown = false
       setMarks(undefined)
-      setColors(false)
+      setPalette(null)
     }
     function watching(active: boolean) {
       if (active && !observer) {
@@ -166,7 +167,7 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
     const observer = new ResizeObserver(() => refreshPosition.current())
     observer.observe(element)
     return () => observer.disconnect()
-  }, [marks, colors])
+  }, [marks, palette])
 
   if (!marks) return null
   return createPortal(<div className="zh-selection-bubble zh-editor-float" ref={panel} data-selection-bubble
@@ -178,8 +179,15 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
         onClick={() => editor.chain().focus().toggleItalic().run()}><IconItalic /></button>
       <button type="button" aria-label="行内代码" title="行内代码" aria-pressed={marks.code} onMouseDown={(event) => event.preventDefault()}
         onClick={() => editor.chain().focus().toggleCode().run()}><IconCode /></button>
-      <button type="button" aria-label="文字颜色" title="文字颜色" aria-expanded={colors} onMouseDown={(event) => event.preventDefault()}
-        onClick={() => setColors((open) => !open)}><IconTypeface /></button>
+      <button type="button" aria-label="文字颜色" title="文字颜色" aria-expanded={palette === 'ink'} onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setPalette(palette === 'ink' ? null : 'ink')}><IconTypeface /></button>
+      <button type="button" aria-label="荧光笔" title="荧光笔" aria-expanded={palette === 'highlight'}
+        onMouseDown={event => event.preventDefault()} onClick={() => setPalette(palette === 'highlight' ? null : 'highlight')}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 11 9-9 4 4-9 9-4-4ZM9 11l-4 5 3 2 5-3M3 17l2-1 3 2H3Z" />
+          <path d="M2 21h19" stroke="#e5b13b" strokeWidth="3" />
+        </svg>
+      </button>
       <button type="button" aria-label="链接" title="链接" onMouseDown={(event) => event.preventDefault()}
         onClick={() => onLink(textSelection(editor))}><IconLink /></button>
       <button type="button" aria-label="转为公式" title="转为公式" disabled={!marks.math} onMouseDown={(event) => event.preventDefault()}
@@ -189,12 +197,21 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
       <button type="button" aria-label="清除格式" title="清除格式" onMouseDown={(event) => event.preventDefault()}
         onClick={onClearFormat}><IconClearFormat /></button>
     </div>
-    {colors && <div className="zh-selection-bubble__colors" role="group" aria-label="常用文字颜色">
+    {palette === 'highlight' && <div className="zh-selection-bubble__colors" role="group" aria-label="荧光笔颜色">
+      {highlights.map(({ id, name, color }) => <button key={id} type="button" title={name} aria-label={name}
+        aria-pressed={editor.isActive('highlight', { shade: id })} onMouseDown={event => event.preventDefault()}
+        onClick={() => { applyHighlight(editor, id); setPalette(null) }}>
+        <span style={{ backgroundColor: color }} />
+      </button>)}
+      <button type="button" onMouseDown={event => event.preventDefault()}
+        onClick={() => { applyHighlight(editor); setPalette(null) }}>清除高亮</button>
+    </div>}
+    {palette === 'ink' && <div className="zh-selection-bubble__colors" role="group" aria-label="常用文字颜色">
       {TEXT_COLORS.map(({ label, value }) => <button key={value} type="button" title={label} aria-label={label}
-        onMouseDown={(event) => event.preventDefault()} onClick={() => { onColor(value); setColors(false) }}>
+        onMouseDown={(event) => event.preventDefault()} onClick={() => { onColor(value); setPalette(null) }}>
         <span style={{ backgroundColor: value }} />
       </button>)}
-      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { onClearColor(); setColors(false) }}>清除颜色</button>
+      <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { onClearColor(); setPalette(null) }}>清除颜色</button>
     </div>}
   </div>, document.body)
 }

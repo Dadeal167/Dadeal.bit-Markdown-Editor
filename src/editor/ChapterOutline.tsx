@@ -13,11 +13,10 @@ function useDocumentState(editor: Editor) {
 
 interface DropTarget { pos: number; side: 'before' | 'after' }
 
-export default function ChapterOutline({ editor, includeContents, onContentsChange, onClose, onNavigate }: {
+export default function ChapterOutline({ editor, includeContents, onContentsChange, onNavigate }: {
   editor: Editor
   includeContents: boolean
   onContentsChange(value: boolean): void
-  onClose(): void
   onNavigate?(): void
 }) {
   const state = useDocumentState(editor)
@@ -106,10 +105,6 @@ export default function ChapterOutline({ editor, includeContents, onContentsChan
 
   return (
     <aside className="zh-outline zh-outline--chapters" aria-label="大纲" ref={panel}>
-      <div className="zh-outline__head">
-        <span>大纲</span>
-        <button type="button" className="zh-outline__close" aria-label="关闭大纲" onClick={onClose}>✕</button>
-      </div>
       <label className="zh-outline__option">
         <input type="checkbox" checked={includeContents} onChange={(event) => onContentsChange(event.target.checked)} />
         导出时添加目录

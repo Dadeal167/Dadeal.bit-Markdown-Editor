@@ -290,7 +290,7 @@ record('插入 → 链接（真的插进去了）', now.includes('[测试链接]
 // 5. 视图类
 await click('大纲')
 record('大纲面板打开', (await page.locator('.zh-outline').count()) > 0)
-await page.locator('.zh-outline__close').click()
+await page.getByRole('button', { name: '收起导航栏' }).click()
 await page.waitForTimeout(200)
 record('大纲面板可关闭', (await page.locator('.zh-outline').count()) === 0)
 

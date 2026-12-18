@@ -38,7 +38,7 @@ try {
   await page.getByRole('button', { name: '返回保存与导出' }).click()
   await page.getByRole('button', { name: 'Markdown 选项', exact: true }).click()
   await page.locator('[data-format="zip"]').waitFor()
-  await page.getByRole('button', { name: /^一稿多版/ }).waitFor()
+  await page.locator('[data-format="latex"]').waitFor()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
 

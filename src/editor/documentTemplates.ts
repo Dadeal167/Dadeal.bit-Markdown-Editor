@@ -45,26 +45,18 @@ $$
   },
   {
     title: '试卷与答案',
-    description: '答案和解析已标记，可从「一稿多版」导出学生版或教师版。',
+    description: '按题型整理题目，附答案与推导示例。',
     markdown: String.raw`## 一、填空题
 
 1. 函数 $y=(x+1)^2-4$ 的对称轴是 ______。
 
-<!-- dadealbit:edition answer -->
-
-$x=-1$。
-
-<!-- /dadealbit:edition -->
+**答案**　$x=-1$。
 
 ## 二、解答题
 
 2. 求 $x^2-5x+6=0$ 的所有实数解。
 
-<!-- dadealbit:edition solution -->
-
-因式分解得 $(x-2)(x-3)=0$，所以 $x=2$ 或 $x=3$。
-
-<!-- /dadealbit:edition -->`,
+**解析**　因式分解得 $(x-2)(x-3)=0$，所以 $x=2$ 或 $x=3$。`,
   },
 ]
 

@@ -318,7 +318,7 @@ try {
   }
   const chooseDoc = async (name) => {
     await page.keyboard.press('Escape')
-    await page.getByTitle(/^我的文档/).click()
+    if (!await page.locator('.zh-docmenu').isVisible()) await page.getByTitle(/^我的文档/).click()
     await page.locator('.zh-docmenu').getByText(name, { exact: true }).click()
   }
   const wallpaper = (fileName) => status.filter({ hasText: fileName }).waitFor()

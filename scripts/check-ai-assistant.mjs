@@ -16,13 +16,13 @@ const lead = '我们得到一个较好的结论。'
 const revisedLead = '据此可得以下结论。'
 const tail = '后续说明尚需修改。'
 const revisedTail = '后续还需补充说明。'
-const protectedTypes = ['mathInline', 'mathBlock', 'codeBlock', 'wikiLink', 'scholarReference', 'objectReference', 'image', 'videoEmbed']
+const protectedTypes = ['mathInline', 'mathBlock', 'codeBlock', 'scholarReference', 'objectReference', 'image', 'videoEmbed']
 const text = (value, mark) => ({ type: 'text', text: value, ...(mark ? { marks: [{ type: mark }] } : {}) })
 const block = (type, attrs, ...content) => ({ type, ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) })
 const body = { type: 'doc', content: [
   block('paragraph', undefined,
     text(lead, 'bold'), block('mathInline', { latex: 'x^2+y^2=1' }), text(' 对照 '), text('fn_a', 'code'),
-    text(' 并参考 '), block('wikiLink', { raw: '[[参考笔记]]' }),
+    text(' 并参考 '),
     block('scholarReference', { kind: 'citation', key: 'author_2025' }), block('objectReference', { target: 'fig-test' })),
   block('mathBlock', { latex: 'z^2+3=7' }),
   block('codeBlock', { language: 'text' }, text('private_code_block')),
@@ -222,7 +222,7 @@ async function checkAssistant(page, mock) {
   assert.doesNotMatch(await preview.innerText(), /do-not-show/)
   await endpoint.fill(accountEndpoint)
   await preview.getByText('预览将发送的正文').click()
-  for (const badge of ['公式', '代码', '双链', '文献引用', '图表引用', '图片', '视频']) {
+  for (const badge of ['公式', '代码', '文献引用', '图表引用', '图片', '视频']) {
     assert.ok(await preview.getByText('[' + badge + ']', { exact: true }).count(), badge)
   }
   await endpoint.fill('http://evil.example/v1/chat/completions')
@@ -239,7 +239,7 @@ async function checkAssistant(page, mock) {
   assert.equal(sent.headers.authorization, 'Bearer ' + fixture.apiKey)
   assert.equal(sent.payload.stream, true)
   assert.match(sent.source, /⟪LOCK_0⟫/)
-  assert.doesNotMatch(sent.source, /x\^2\+y\^2|z\^2\+3|fn_a|参考笔记|author_2025|fig-test|private_|BV1xx411c7mD/)
+  assert.doesNotMatch(sent.source, /x\^2\+y\^2|z\^2\+3|fn_a|author_2025|fig-test|private_|BV1xx411c7mD/)
   assert.ok(!JSON.stringify(sent.payload).includes(fixture.apiKey))
   await page.evaluate(() => window.__AI_RELEASE__())
   await accept.first().waitFor()

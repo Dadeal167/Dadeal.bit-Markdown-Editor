@@ -1,10 +1,6 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useLayoutEffect, useRef, useState } from 'react'
 import { IconSpark } from './icons'
 import { useAnchoredMenu, useMenuDismiss } from './useAnchoredMenu'
-import './effects/effectStyles.css'
-import './effects/background/background.css'
-import { loadLobbyOptions } from './effects/background/lobbySettings'
-import { loadWritingPresets } from './effects/background/writingPresets'
 import PointerSettings from './effects/pointer/PointerSettings'
 import type { MouseEffectSettings } from './effects/mouseEffect'
 
@@ -33,10 +29,6 @@ export default function EffectPanel({ documentId, open, onOpenChange, settings, 
     document.querySelector<HTMLButtonElement>('.zh-toolbar button[aria-label="外观"]')?.focus({ preventScroll: true })
   })
 
-  const [lobbyMounted, setLobbyMounted] = useState(() => loadLobbyOptions().enabled)
-  useEffect(() => {
-    if (open || (documentId && loadWritingPresets().bindings[documentId])) setLobbyMounted(true)
-  }, [documentId, open])
   const [page, setPage] = useState<'background' | 'pointer'>('background')
   const showPage = (next: typeof page) => {
     if (next === page) return
@@ -64,7 +56,7 @@ export default function EffectPanel({ documentId, open, onOpenChange, settings, 
           <button type="button" aria-pressed={page === 'pointer'} onClick={() => showPage('pointer')}>鼠标</button>
         </div>}
         <div className="zh-fx__page" hidden={!open || page !== 'background'}>
-          {(open || lobbyMounted) && <Suspense fallback={null}><LobbyControls documentId={documentId} open={open && page === 'background'} /></Suspense>}
+          <Suspense fallback={null}><LobbyControls documentId={documentId} open={open && page === 'background'} /></Suspense>
         </div>
         <PointerSettings visible={open && page === 'pointer'} settings={settings} onChange={onChange} onReset={onReset} />
       </div>

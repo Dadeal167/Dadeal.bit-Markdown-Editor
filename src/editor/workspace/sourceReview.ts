@@ -6,13 +6,12 @@ import { MACRO_LANGUAGE, markdownMacros } from '../math/documentMacros'
 import { exportDiagrams } from '../mermaidDiagrams'
 import { protectMathSpans, recoverEscapedMath } from '../tiptap/mathMarkdown'
 import { escapeMarkdownDestinations } from '../tiptap/mdDestinations'
-import { parseWikiLink } from '../tiptap/WikiLink'
 import { looksLikeFormula } from '../zhihuMarkdown'
 import { markdownFrontMatter } from '../markdownFrontMatter'
 import { projectPortableBlocks } from '../tiptap/portableMarkdown'
 
 type AssetResolver = (src: string) => Promise<Blob | null>
-export type SourceLinkCheck = (destination: string, wiki: boolean) => Promise<string | undefined>
+export type SourceLinkCheck = (destination: string) => Promise<string | undefined>
 export interface SourceIssue { line: number; text: string }
 
 export async function renderSourcePreview(editor: Editor, source: string, resolveAsset?: AssetResolver) {
@@ -68,7 +67,7 @@ export async function renderSourcePreview(editor: Editor, source: string, resolv
       :root { color-scheme: ${dark ? 'dark' : 'light'}; }
       body { background: Canvas; color: CanvasText; font: 16px/1.72 system-ui, sans-serif; margin: 16px; overflow-wrap: anywhere; }
       img, svg, math { max-width: 100%; } figure { margin-inline: 0; }
-      a, [data-wiki-link] { color: LinkText; }
+      a { color: LinkText; }
       pre, code, blockquote, [data-scholar-statement] { background: color-mix(in srgb, CanvasText 6%, Canvas); }
       pre { overflow: auto; padding: .75em; } blockquote, [data-scholar-statement] { margin-inline: 0; padding: .4em .9em; border-inline-start: 3px solid color-mix(in srgb, CanvasText 30%, transparent); }
       li[data-task-checked] { list-style: none; } ul:has(> li[data-task-checked]) { padding-inline-start: .3em; }
@@ -118,19 +117,17 @@ export async function reviewSource(source: string, checkLink: SourceLinkCheck) {
       }
     }
     for (const item of token.children ?? []) {
-      const wiki = item.type === 'wiki_link_open'
-      const dest = wiki ? item.attrGet('data-wiki-link') : item.type === 'link_open' ? item.attrGet('href')
+      const dest = item.type === 'link_open' ? item.attrGet('href')
         : item.type === 'image' ? item.attrGet('src') : null
       if (!dest || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(dest)) continue
-      const link = wiki ? parseWikiLink(dest) : null
-      if (dest.startsWith('#') || (link && !link.name)) {
-        const fragment = link?.fragment ?? dest
+      if (dest.startsWith('#')) {
+        const fragment = dest
         if (!headings.some((heading) => headingMatches(heading.text, fragment))) {
           issues.push({ line: start + 1, text: `找不到标题「${fragment.slice(1)}」。` })
         }
         continue
       }
-      checks.push(checkLink(dest, wiki).then((text) => text ? { line: start + 1, text } : null))
+      checks.push(checkLink(dest).then((text) => text ? { line: start + 1, text } : null))
     }
   }
   issues.push(...(await Promise.all(checks)).filter((item) => item !== null))

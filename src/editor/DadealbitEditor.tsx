@@ -1,4 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { loadLobbyOptions } from './effects/background/lobbySettings'
+import { loadWritingPresets } from './effects/background/writingPresets'
 import { flushSync } from 'react-dom'
 import { EditorContent } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
@@ -11,7 +13,6 @@ import { toolbarGroups, type ToolbarHandlers, type ToolbarModeControls } from '.
 import { writingControls } from './toolbar/appearance'
 import { indexToolbar, paletteCommands, slashCommands } from './commands/editorCommands'
 import StatusBar, { type CloudSaveState } from './StatusBar'
-import ZhihuImportModal from './ZhihuImportModal'
 import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
 import SelectionBubbleBar from './SelectionBubbleBar'
@@ -23,58 +24,34 @@ import { CommandPalette, SlashCommandMenu, filterCommandItems, type CommandItem 
 import { dismissSlashCommands, removeSlashCommand, type SlashCommandMatch } from './commands/SlashCommands'
 import DocumentTabs, { documentTabId } from './DocumentTabs'
 import { useDocumentTabs } from './useDocumentTabs'
-import MathModal from './MathModal'
 import MobileMathBar from './MobileMathBar'
-import TableModal from './TableModal'
 import TableMenu from './TableMenu'
 import ImageMenu from './ImageMenu'
-import PlotDialog from './plots/PlotDialog'
-import { ArtworkDialog, ArtworkPreview, useIncomingArtwork } from './artwork/ArtworkDialog'
+import { useIncomingArtwork } from './artwork/useIncomingArtwork'
 import { readArtworkProject, type ArtworkImage, type ArtworkProject } from './artwork/artworkTransfer'
 import type { SavedPlot } from './plots/plotState'
-import LinkModal from './LinkModal'
-import VideoModal from './VideoModal'
-import HelpModal from './HelpModal'
 import ExportFeedback, { type ExportEffect } from './ExportFeedback'
 import './interfaceEffects.css'
-import SearchBox from './SearchBox'
-import MarkdownSourceModal from './workspace/MarkdownSourceModal'
-import PublicationLayoutModal from './publication/PublicationLayoutModal'
-import TeachingMode from './publication/TeachingMode'
-import type { SlideDeck } from './publication/slideDeck'
-import PracticeTools from './publication/PracticeTools'
-import VariantTools from './publication/VariantTools'
+import './effects/effectStyles.css'
+import './effects/background/background.css'
 import { interactivePublicationCss, projectInteractiveHandout } from './publication/interactiveHandout'
-import EditionModal, { EditionBlockPicker, type EditionRequest } from './publication/EditionModal'
-import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { loadWordExporter } from './publication/loadWordExporter'
-import { insertEditionBlock } from './tiptap/EditionBlock'
 import { readingModeKey } from './tiptap/ReadingMode'
 import { persistDerivationIgnores, setDerivationCheck } from './tiptap/DerivationCheck'
-import WorkspacePanel, { WorkspaceRenameModal } from './workspace/WorkspacePanel'
-import DocumentAssetsModal from './workspace/DocumentAssetsModal'
-import ScratchPad from './workspace/ScratchPad'
-import LocalVideoModal from './workspace/LocalVideoModal'
 import { isLocalVideoLink, resolveProjectAsset, type AssetScope } from './workspace/documentAssets'
 import { useDocumentWorkspace } from './workspace/useDocumentWorkspace'
 import { workspaceFormulaMatcher, type WorkspaceSearchResult } from './workspace/workspaceSearch'
 import { findMatches, scrollToMatch } from './search'
-import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedWorkspaceLinks, resolveWikiPath,
-  workspaceBacklinks, workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
-import { parseWikiLink, wikiLinkEvent, wikiTitleKey } from './tiptap/WikiLink'
-import type { KnowledgeGraphView } from './workspace/KnowledgeGraphModal'
-import type { GraphDraft, GraphNode } from './workspace/noteGraph'
+import { commitWorkspaceRename, headingMatches, normalizeWorkspacePath, renamedWorkspaceLinks,
+  workspaceHeadings, type WorkspaceFile, type WorkspaceRename } from './workspace/documentWorkspace'
 import { packMarkdownAssets, storeClipboardAsset } from './markdownAssets'
 import { loadPublicationLayout, printPublicationCss, printWithPublicationLayout, savePublicationLayout, type PublicationLayout } from './publication/publicationLayout'
 import { renderSourcePreview, reviewSource } from './workspace/sourceReview'
-import EquationToolsModal from './EquationToolsModal'
 import ChapterOutline, { PrintContents } from './ChapterOutline'
-import ObjectToolsModal from './ObjectToolsModal'
-import ScholarTools, { type ScholarTab } from './ScholarTools'
-import VersionCompareModal, { type VersionComparison } from './workspace/VersionCompareModal'
+import type { ScholarTab } from './ScholarTools'
+import type { VersionComparison } from './workspace/VersionCompareModal'
 import type { VersionChange } from './workspace/versionChanges'
 import { ScholarBibliography } from './tiptap/ScholarNodes'
-import ExportPreflightModal from './publication/ExportPreflightModal'
 import { checkExport, exportTargetNames, type ExportReview, type ExportTarget } from './publication/exportPreflight'
 import { gotoDocumentNode } from './tiptap/objectReferences'
 import { equationNumberingKey, gotoEquation, insertEquationReference } from './math/equationIndex'
@@ -89,8 +66,6 @@ import { sessionMs, sessionStartedAt, totalUsageMs } from './usageTime'
 import type { EditorApi, OutlineItem } from './types'
 import * as actions from './editorActions'
 import SaveMenu from './publication/SaveMenu'
-import ExportCardModal from './publication/ExportCardModal'
-import { copyForWechatOfficialAccount } from './publication/wechatExport'
 import type { PublicationFormat, SaveFormat } from './publication/saveOptions'
 import { loadLocalMarkdownFiles, storeLocalMarkdownFile } from './docStore'
 import {
@@ -98,23 +73,18 @@ import {
   readLocalMarkdown, serializeLocalMarkdown,
   writeLocalMarkdown, type LocalDirectoryHandle, type LocalFileHandle, type LocalMarkdownFile,
 } from './localMarkdownFile'
-import { exportZhihuMarkdown } from './saveFormats'
 import { setMathEditHandler } from './mathEvents'
 import { useMarkdownEditor } from './useMarkdownEditor'
-import DocumentLibrary from './DocumentLibrary'
 import SidebarNav, { loadSidebar, saveSidebar, sidebarDrawer, type SidebarTab } from './SidebarNav'
 import { FOLDERS_KEY, folderNameKey } from './docFolders'
 import { IconOpen } from './icons'
 import { useDraftBackup } from './workspace/useDraftBackup'
-import CloudSyncModal from './sync/CloudSyncModal'
 import { cloudConfig } from './sync/cloudConfig'
 import { embedLocalImages } from './sync/portableImages'
-import type { CloudDocumentBinding } from './sync/cloudDocuments'
+import type { CloudDocumentBinding, RemoteDocument } from './sync/cloudDocuments'
 import { loadCloudAutoSavePref, saveCloudAutoSavePref, useCloudAutoSave } from './sync/useCloudAutoSave'
 import { mergeDocumentBackup, parseDocumentBackup, serializeDocumentBackup } from './workspace/documentBackup'
-import ShortcutModal from './ShortcutModal'
 import TypographyMenu from './TypographyMenu'
-import ZhihuModal from './ZhihuModal'
 import { copyZhihuRichContent, subscribeExtensionHandoff, toZhihuPasteHtml } from './zhihuExtensionDraft'
 import { applyTypography, loadTypography, saveTypography, type Typography } from './typography'
 import {
@@ -125,7 +95,6 @@ import {
   type PageBackground,
 } from './pageBackground'
 import { applyTheme, loadTheme, saveTheme, watchSystemTheme, type Theme } from './theme'
-import EffectPanel from './EffectPanel'
 import {
   loadMouseEffectSettings,
   resetMouseEffectSettings,
@@ -159,9 +128,35 @@ const SAVE_DELAY_MS = 1200
 const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
 const ZHIHU_LINK_IMPORT = LOCAL_FILE_EDITING || import.meta.env.MODE === 'online'
 const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
+const ArtworkDialog = lazy(() => import('./artwork/ArtworkDialog').then(module => ({ default: module.ArtworkDialog })))
+const ArtworkPreview = lazy(() => import('./artwork/ArtworkDialog').then(module => ({ default: module.ArtworkPreview })))
+const WorkspaceRenameModal = lazy(() => import('./workspace/WorkspacePanel').then(module => ({ default: module.WorkspaceRenameModal })))
+const ZhihuImportModal = lazy(() => import('./ZhihuImportModal'))
+const MathModal = lazy(() => import('./MathModal'))
+const TableModal = lazy(() => import('./TableModal'))
+const PlotDialog = lazy(() => import('./plots/PlotDialog'))
+const LinkModal = lazy(() => import('./LinkModal'))
+const VideoModal = lazy(() => import('./VideoModal'))
+const HelpModal = lazy(() => import('./HelpModal'))
+const MarkdownSourceModal = lazy(() => import('./workspace/MarkdownSourceModal'))
+const PublicationLayoutModal = lazy(() => import('./publication/PublicationLayoutModal'))
+const WorkspacePanel = lazy(() => import('./workspace/WorkspacePanel'))
+const DocumentAssetsModal = lazy(() => import('./workspace/DocumentAssetsModal'))
+const ScratchPad = lazy(() => import('./workspace/ScratchPad'))
+const LocalVideoModal = lazy(() => import('./workspace/LocalVideoModal'))
+const EquationToolsModal = lazy(() => import('./EquationToolsModal'))
+const ObjectToolsModal = lazy(() => import('./ObjectToolsModal'))
+const ScholarTools = lazy(() => import('./ScholarTools'))
+const VersionCompareModal = lazy(() => import('./workspace/VersionCompareModal'))
+const ExportPreflightModal = lazy(() => import('./publication/ExportPreflightModal'))
+const ExportCardModal = lazy(() => import('./publication/ExportCardModal'))
+const SearchBox = lazy(() => import('./SearchBox'))
+const DocumentLibrary = lazy(() => import('./DocumentLibrary'))
+const CloudSyncModal = lazy(() => import('./sync/CloudSyncModal'))
+const ShortcutModal = lazy(() => import('./ShortcutModal'))
+const ZhihuModal = lazy(() => import('./ZhihuModal'))
+const EffectPanel = lazy(() => import('./EffectPanel'))
 const FeedbackModal = lazy(() => import('./FeedbackModal'))
-const SlideDeckModal = lazy(() => import('./publication/SlideDeckModal'))
-const KnowledgeGraphModal = lazy(() => import('./workspace/KnowledgeGraphModal'))
 const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
 const AcademicAssistantDrawer = lazy(() => import('./ai/AcademicAssistantDrawer'))
 
@@ -240,7 +235,7 @@ export default function DadealbitEditor() {
   const draftRevisions = useRef(new Map<string, number>())
   const draftRevision = useRef(0)
   const [pendingDraftIds, setPendingDraftIds] = useState<ReadonlySet<string>>(() => new Set())
-  const { ids: openDocumentIds, capture: captureDocumentView, restore: restoreDocumentView, close: closeDocumentView } =
+  const { ids: openDocumentIds, capture: captureDocumentView, restore: restoreDocumentView, close: closeDocumentView, reorder: reorderDocumentTabs } =
     useDocumentTabs(LOCAL_FILE_EDITING, docs, currentId)
   const displayedDoc = useRef(currentId)
   const [markdownInput, setMarkdownInput] = useState(true)
@@ -270,8 +265,6 @@ export default function DadealbitEditor() {
   const [compareFeedback, setCompareFeedback] = useState('')
   const [exportReview, setExportReview] = useState<(ExportReview & ExportReviewRequest) | null>(null)
   const [pendingExportReview, setPendingExportReview] = useState<PendingExportReview | null>(null)
-  const [editionRequest, setEditionRequest] = useState<EditionRequest | null>(null)
-  const [editionBlockPicker, setEditionBlockPicker] = useState(false)
   const [reading, setReading] = useState(false)
   const [autoFadeChrome, setAutoFadeChrome] = useState(loadAutoFadeChrome)
   const [autoFadeChanged, setAutoFadeChanged] = useState(false)
@@ -284,15 +277,10 @@ export default function DadealbitEditor() {
   const [slashChoice, setSlashChoice] = useState<{ from: number; query: string; index: number }>()
   const slashKeys = useRef<(event: KeyboardEvent, match: SlashCommandMatch) => boolean>(() => false)
   const [scratchOpen, setScratchOpen] = useState(false)
-  const [lesson, setLesson] = useState<{ title: string; html: string } | null>(null)
-  const [slideDeck, setSlideDeck] = useState<SlideDeck | null>(null)
-  const [knowledgeGraph, setKnowledgeGraph] = useState<{ drafts: GraphDraft[]; currentId: string; initialView: KnowledgeGraphView }>()
   const [academicAssistantOpen, setAcademicAssistantOpen] = useState(false)
   const closeAcademicAssistant = useCallback(() => setAcademicAssistantOpen(false), [])
   const [splitOpen, setSplitOpen] = useState(false)
   const [splitRatio, setSplitRatio] = useState(50)
-  const [practiceOpen, setPracticeOpen] = useState(false)
-  const [variantsOpen, setVariantsOpen] = useState(false)
   const exportingWord = useRef(false)
 
   const [title, setTitle] = useState(bootDoc.title)
@@ -364,6 +352,10 @@ export default function DadealbitEditor() {
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
   const [effect, setEffect] = useState<MouseEffectSettings>(() => loadMouseEffectSettings())
   const [effectOpen, setEffectOpen] = useState(false)
+  const [effectMounted, setEffectMounted] = useState(() => loadLobbyOptions().enabled)
+  useEffect(() => {
+    if (effectOpen || (currentId && loadWritingPresets().bindings[currentId])) setEffectMounted(true)
+  }, [currentId, effectOpen])
 
   /* 鼠标点击特效：启动时按存下来的设置装上（默认「只显点击波纹」+ 淡蓝 + 80% 不透明度） */
   useEffect(() => {
@@ -1026,7 +1018,7 @@ export default function DadealbitEditor() {
     [scanIssues, withCurrentContent, writeStore],
   )
 
-  const openCloudDocument = useCallback((remote: Omit<Doc, 'id'>) => {
+  const openCloudDocument = useCallback(({ folder, ...remote }: RemoteDocument) => {
     const snapshot = snapshotDocuments()
     const link = remote.cloudSync
     const local = snapshot.find((doc) => !doc.trashedAt && doc.cloudSync && link &&
@@ -1036,8 +1028,13 @@ export default function DadealbitEditor() {
       if (!switchDoc(local.id)) throw new Error('无法打开本机草稿。')
       return
     }
-    const fresh = { ...createDoc(), ...remote }
-    if (!writeStore([fresh, ...snapshot], fresh.id)) throw new Error('无法在本机保存云端草稿。')
+    const folders = foldersRef.current
+    const existing = folders.find(item => item.id === remote.folderId) ??
+      (folder && folders.find(item => folderNameKey(item.name) === folderNameKey(folder.name)))
+    const nextFolders = folder && !existing ? [...folders, { ...folder, createdAt: Date.now(),
+      order: Math.max(-1, ...folders.map(item => item.order)) + 1 }] : undefined
+    const fresh = { ...createDoc(), ...remote, folderId: existing?.id ?? remote.folderId }
+    if (!writeStore([fresh, ...snapshot], fresh.id, undefined, nextFolders)) throw new Error('无法在本机保存云端草稿。')
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     titleRef.current = fresh.title
     setTitle(fresh.title)
@@ -1343,7 +1340,7 @@ export default function DadealbitEditor() {
     if (editor) editorRef.current = editor
   }, [editor])
 
-  const typewriterActive = typewriter && !reading && !splitOpen && !lesson && !slideDeck && !knowledgeGraph && !academicAssistantOpen
+  const typewriterActive = typewriter && !reading && !splitOpen && !academicAssistantOpen
   const typewriterMounted = useRef(false)
   useLayoutEffect(() => {
     if (!typewriterMounted.current) {
@@ -1632,13 +1629,14 @@ export default function DadealbitEditor() {
     const live = editorRef.current
     if (!live || live.isDestroyed || currentIdRef.current !== doc.id) throw new Error('请先打开要同步的草稿。')
     const snapshot = await embedLocalImages(live, assetScope)
-    return { ...doc, md: actions.getMarkdown(live, snapshot) }
+    const folder = foldersRef.current.find(item => item.id === doc.folderId)
+    return { ...doc, folder, md: actions.getMarkdown(live, snapshot) }
   }, [assetScope])
   const prepareShare = useCallback(async () => {
     const doc = snapshotCurrentDocument()
     const live = editorRef.current
     if (!live || live.isDestroyed) throw new Error('请先打开要分享的讲义。')
-    const snapshot = editionDocument(await embedLocalImages(live, assetScope), 'student')
+    const snapshot = await embedLocalImages(live, assetScope)
     const body = actions.buildExportBody(live, 'document', docLabel(doc), snapshot)
     const { html, failed } = await exportDiagrams(body, 'html')
     if (failed) throw new Error('有图表无法转为讲义内容。请检查图表后重试。')
@@ -1684,11 +1682,8 @@ export default function DadealbitEditor() {
       const path = workspacePaths.get(doc.id)
       return path && !doc.trashedAt ? [[path, doc] as const] : []
     })), [docs, workspacePaths])
-  const backlinks = useMemo(() => sidebarTab === 'workspace' && activeWorkspacePath
-    ? workspaceBacklinks(workspace.files, activeWorkspacePath, new Map([...workspaceDrafts].map(([path, doc]) => [path, doc.md])))
-    : [], [activeWorkspacePath, workspace.files, sidebarTab, workspaceDrafts])
 
-  const openWorkspaceFile = useCallback(async (file: WorkspaceFile, fragment = '') => {
+  const openWorkspaceFile = useCallback(async (file: WorkspaceFile) => {
     if (workspaceNavigation.current) return
     workspaceNavigation.current = true
     try {
@@ -1696,12 +1691,6 @@ export default function DadealbitEditor() {
       const id = await openLocalMarkdown(file.handle, file.directory, scope)
       if (!id || currentIdRef.current !== id) return
       setWorkspacePaths((paths) => new Map(paths).set(id, file.path))
-      if (fragment) {
-        const ed = editorRef.current
-        const heading = ed && actions.getOutline(ed).find((item) => headingMatches(item.text, fragment))
-        if (ed && heading) actions.gotoPos(ed, heading.pos)
-        else flash('目标文档中找不到该标题。')
-      }
       return id
     } catch { flash('无法打开工作区文档。') }
     finally { workspaceNavigation.current = false }
@@ -1721,74 +1710,13 @@ export default function DadealbitEditor() {
     else flash('文档内容已更新，请刷新工作区后重新检索。')
   }
 
-  const openDraftAt = useCallback((id: string, fragment = '') => {
+  const openDraftAt = useCallback((id: string) => {
     if (!switchDoc(id)) return false
     requestAnimationFrame(() => {
-      const ed = editorRef.current
-      if (!ed || ed.isDestroyed || currentIdRef.current !== id) return
-      if (!fragment) {
-        ed.commands.focus()
-        return
-      }
-      const heading = actions.getOutline(ed).find((item) => headingMatches(item.text, fragment))
-      if (heading) actions.gotoPos(ed, heading.pos)
-      else flash('目标草稿中找不到该标题。')
+      if (currentIdRef.current === id) editorRef.current?.commands.focus()
     })
     return true
-  }, [flash, switchDoc])
-
-  const findWikiDrafts = useCallback((name: string) => {
-    const key = wikiTitleKey(name)
-    return docsRef.current.filter((doc) => !doc.trashedAt &&
-      wikiTitleKey(doc.id === currentIdRef.current ? titleRef.current : doc.title) === key)
-  }, [])
-
-  const openKnowledgeGraph = useCallback((initialView: KnowledgeGraphView) => {
-    const currentId = currentIdRef.current
-    const ed = editorRef.current
-    const drafts = docsRef.current.filter((doc) => !doc.trashedAt).map((doc) => {
-      const snapshot = doc.id === currentId
-        ? { ...doc, title: titleRef.current, md: ed && !ed.isDestroyed ? actions.getMarkdown(ed) : mdRef.current }
-        : doc
-      return { id: snapshot.id, title: snapshot.title, md: snapshot.md, label: docLabel(snapshot) }
-    })
-    setKnowledgeGraph({ drafts, currentId, initialView })
-  }, [])
-
-  const openGraphDraft = useCallback((node: GraphNode, fragment?: string) => {
-    if (node.draftId !== undefined) return openDraftAt(node.draftId, fragment)
-    const matches = findWikiDrafts(node.title)
-    if (matches.length > 1) return false
-    if (matches.length === 1) return openDraftAt(matches[0].id, fragment)
-    return createDraft(node.title)
-  }, [createDraft, findWikiDrafts, openDraftAt])
-
-  useEffect(() => {
-    const follow = (event: Event) => {
-      const link = parseWikiLink((event as CustomEvent<string>).detail)
-      if (!link) return
-      if (!link.name) {
-        const ed = editorRef.current
-        const heading = ed && actions.getOutline(ed).find((item) => headingMatches(item.text, link.fragment))
-        if (ed && heading) actions.gotoPos(ed, heading.pos)
-        else flash('当前文档中找不到该标题。')
-        return
-      }
-      const path = resolveWikiPath(workspace.files.map((file) => file.path), workspacePaths.get(currentIdRef.current) ?? '', link.name)
-      const file = workspace.files.find((item) => item.path === path)
-      if (file) {
-        void openWorkspaceFile(file, link.fragment)
-        return
-      }
-      const drafts = findWikiDrafts(link.name)
-      if (drafts.length === 1) openDraftAt(drafts[0].id, link.fragment)
-      else if (drafts.length > 1) flash('找到多篇同名草稿。请先区分草稿标题。')
-      else if (workspace.status === 'permission') { chooseSidebarTab('workspace'); flash('请先重新连接工作区。') }
-      else flash('找不到目标草稿。可在「反向链接」中创建，或指定工作区文件路径。')
-    }
-    window.addEventListener(wikiLinkEvent, follow)
-    return () => window.removeEventListener(wikiLinkEvent, follow)
-  }, [chooseSidebarTab, findWikiDrafts, flash, openDraftAt, openWorkspaceFile, workspace.files, workspace.status, workspacePaths])
+  }, [switchDoc])
 
   const previewSource = useCallback(async (value: string) => {
     const ed = editorRef.current
@@ -1799,22 +1727,8 @@ export default function DadealbitEditor() {
   const checkSource = useCallback((value: string) => {
     const linked = sourceEdit ? localFiles.get(sourceEdit.id) : undefined
     const sourcePath = sourceEdit ? workspacePaths.get(sourceEdit.id) ?? '' : ''
-    const paths = workspace.files.map((file) => file.path)
     const home = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1)
-    return reviewSource(value, async (destination, wiki) => {
-      if (wiki) {
-        const link = parseWikiLink(destination)
-        if (!link || !paths.length && !workspaceRoot) return undefined
-        const path = resolveWikiPath(paths, sourcePath, link.name)
-        const target = workspace.files.find((file) => file.path === path)
-        if (!target) return `找不到唯一的链接目标「${link.name}」。`
-        if (!target.source) return `无法读取「${target.path}」。`
-        if (link.fragment && !workspaceHeadings(target.path === sourcePath ? value : target.source.markdown)
-          .some((heading) => headingMatches(heading.text, link.fragment))) {
-          return `「${target.path}」中找不到标题「${link.fragment.slice(1)}」。`
-        }
-        return undefined
-      }
+    return reviewSource(value, async (destination) => {
       const directory = sourcePath && workspaceRoot ? workspaceRoot : linked?.directory
       if (!directory) return undefined
       const [raw, fragment] = destination.split('#', 2)
@@ -1843,7 +1757,7 @@ export default function DadealbitEditor() {
       } catch { return `找不到或无法读取本地链接「${destination}」。` }
       return undefined
     })
-  }, [localFiles, sourceEdit, workspace.files, workspacePaths, workspaceRoot])
+  }, [localFiles, sourceEdit, workspacePaths, workspaceRoot])
 
   const renameWorkspaceFile = async (plan: WorkspaceRename) => {
     if (!workspaceRoot || localOperationRef.current || workspaceNavigation.current) throw new Error('有本地操作正在进行。')
@@ -2305,7 +2219,7 @@ export default function DadealbitEditor() {
       // 知乎用 .md：可能要先上传图片，过程中给提示；拿不到网址时它自己会拦住并说明怎么办
       flash('正在准备知乎 Markdown 文件…')
       try {
-        const out = await exportZhihuMarkdown(ed, titleRef.current, { onPhase: (t) => t && flash(t) })
+        const out = await (await import('./saveFormats')).exportZhihuMarkdown(ed, titleRef.current, { onPhase: (t) => t && flash(t) })
         flash(out.text, out.ok ? 'export' : undefined)
         if (out.ok) scheduleSave()
       } catch (e) {
@@ -2369,7 +2283,8 @@ export default function DadealbitEditor() {
     if (format === 'wechat') {
       if (!instance || instance.isDestroyed) return
       flash('正在生成微信公众号矢量公式排版…')
-      void copyForWechatOfficialAccount(instance, titleRef.current)
+      const title = titleRef.current
+      void import('./publication/wechatExport').then(({ copyForWechatOfficialAccount }) => copyForWechatOfficialAccount(instance, title))
         .then((res) => flash(res.text, res.ok ? 'export' : undefined))
         .catch((err) => flash('微信公众号排版复制失败：' + (err instanceof Error ? err.message : String(err)).slice(0, 100)))
       return
@@ -2400,15 +2315,6 @@ export default function DadealbitEditor() {
           flash('复制知乎格式失败，请改用「存到知乎草稿箱」面板。')
         }
       })()
-      return
-    }
-    if (LOCAL_FILE_EDITING && instance && !instance.isDestroyed && (format === 'editions' ||
-      ((format === 'docx' || format === 'pdf' || format === 'zhihu') && hasEditionBlocks(instance.state.doc)))) {
-      setEditionRequest({
-        doc: instance.state.doc, title: titleRef.current, format: format === 'editions' ? undefined : format,
-        contents: exportContentsTitle() !== undefined, assets: assetScope, layout: layout ?? publication,
-      })
-      if (format !== 'editions') finishExportReview(format)
       return
     }
     if (LOCAL_FILE_EDITING && instance && !instance.isDestroyed && (format === 'docx' || format === 'pdf' || format === 'zhihu')) {
@@ -2573,20 +2479,6 @@ export default function DadealbitEditor() {
     setEffectOpen(false)
     setCommandPaletteMode(true)
   }, [])
-  const openSlideDeck = useCallback(() => {
-    const instance = editorRef.current
-    if (!instance || instance.isDestroyed) return
-    const id = currentIdRef.current
-    const title = titleRef.current
-    const source = instance.state.doc
-    void import('./publication/slideDeck')
-      .then(({ buildSlideDeck }) => buildSlideDeck(instance, title, source))
-      .then((deck) => {
-        if (!instance.isDestroyed && currentIdRef.current === id) setSlideDeck(deck)
-      })
-      .catch(() => flash('无法生成幻灯片，请重试。'))
-  }, [flash])
-
   useEditorShortcuts({
     api,
     reading,
@@ -2625,9 +2517,6 @@ export default function DadealbitEditor() {
       openFeedback: () => setFeedbackOpen(true),
       openSearch: () => setSearchOpen(true),
       openCommandPalette,
-      openSlideDeck,
-      openBacklinks: () => openKnowledgeGraph('links'),
-      openKnowledgeGraph: () => openKnowledgeGraph('graph'),
       openAcademicAssistant: () => {
         if (sidebarDrawer()) setSidebarTab(undefined)
         setAcademicAssistantOpen(true)
@@ -2665,20 +2554,11 @@ export default function DadealbitEditor() {
       toggleWritingFocus: LOCAL_FILE_EDITING ? () => setWritingFocus((value) => !value) : undefined,
       toggleReadingMode: LOCAL_FILE_EDITING ? toggleReading : undefined,
       toggleScratchPad: () => setScratchOpen((open) => !open),
-      openPracticeTools: LOCAL_FILE_EDITING ? () => setPracticeOpen(true) : undefined,
-      openVariantTools: LOCAL_FILE_EDITING ? () => setVariantsOpen(true) : undefined,
-      openTeachingMode: () => {
-        const instance = editorRef.current
-        if (instance) setLesson({ title: titleRef.current, html: projectInteractiveHandout(
-          actions.buildExportBody(instance, 'interactive'),
-        ).html })
-      },
       insertLectureBlock: (language) => {
         const samples = {
           'dadealbit-plot': { expression: 'a*x^2+b*x+c', x: [-6, 6], y: [-10, 10],
             parameters: { a: { min: -3, max: 3, step: 0.1, value: 1 }, b: { min: -3, max: 3, step: 0.1, value: 0 },
               c: { min: -3, max: 3, step: 0.1, value: 0 } } },
-          'dadealbit-quiz': { question: '函数 y = x² + 2x 的最小值是多少？', answers: ['-1'], hint: '先将函数配方。' },
         }
         editorRef.current?.chain().focus().insertContent({
           type: 'codeBlock', attrs: { language }, content: [{ type: 'text', text: JSON.stringify(samples[language], null, 2) }],
@@ -2696,7 +2576,6 @@ export default function DadealbitEditor() {
       // 任务复用 listItem + taskChecked，按实际注册的命令判断支持情况。
       toggleTaskList: typeof editor?.commands.toggleTaskList === 'function'
         ? () => { editor.chain().focus().toggleTaskList().run() } : undefined,
-      markEditionBlock: LOCAL_FILE_EDITING ? () => setEditionBlockPicker(true) : undefined,
       openEquationTools: LOCAL_FILE_EDITING ? () => setEquationToolsOpen(true) : undefined,
       openObjectTools: LOCAL_FILE_EDITING ? () => setObjectToolsOpen(true) : undefined,
       openAssetManager: LOCAL_FILE_EDITING ? () => setAssetDocumentId(currentIdRef.current) : undefined,
@@ -2723,8 +2602,8 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, openArtwork, reviewExport,
-      toggleSidebarTab, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, openArtwork, reviewExport,
+      toggleSidebarTab, writingFocus, toggleReading, splitOpen,
       toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome, academicAssistantOpen, outlineOpen, editor],
   )
 
@@ -2734,9 +2613,7 @@ export default function DadealbitEditor() {
   const insertCommands = useMemo(() => slashCommands(toolbarActions, () => {
     setMathSeed({ latex: '', display: false, pos: null, startWithOcr: true })
     setMathOpen(true)
-  }, editor?.schema.nodes.wikiLink ? () => {
-    editor.chain().focus().insertContent({ type: 'text', text: '[[' }).run()
-  } : undefined), [toolbarActions, editor])
+  }), [toolbarActions])
 
   const chooseSlashCommand = (match: SlashCommandMatch, item: CommandItem) => {
     const instance = editorRef.current
@@ -2839,19 +2716,10 @@ export default function DadealbitEditor() {
         anchor={slashMatch.anchor} listId="zh-slash-command-list" selectedIndex={slashIndex(slashMatch)}
         onSelect={(item) => chooseSlashCommand(slashMatch, item)} />}
       <style>{interactivePublicationCss}</style>
-      {!reading && scratchOpen && currentId && <ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} />}
-      {lesson && <TeachingMode {...lesson} onClose={() => setLesson(null)} />}
-      {slideDeck && <Suspense fallback={null}>
-        <SlideDeckModal deck={slideDeck} onClose={() => setSlideDeck(null)} />
-      </Suspense>}
-      {knowledgeGraph && <Suspense fallback={null}>
-        <KnowledgeGraphModal {...knowledgeGraph} onOpen={openGraphDraft} onClose={() => setKnowledgeGraph(undefined)} />
-      </Suspense>}
+      {!reading && scratchOpen && currentId && <Suspense fallback={null}><ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} /></Suspense>}
       {academicAssistantOpen && editor && !reading && <Suspense fallback={null}>
         <AcademicAssistantDrawer editor={editor} documentId={currentId} getDocumentId={getAssistantDocumentId} onClose={closeAcademicAssistant} />
       </Suspense>}
-      {practiceOpen && editor && <PracticeTools editor={editor} documentId={currentId} title={title} onClose={() => setPracticeOpen(false)} />}
-      {variantsOpen && editor && <VariantTools editor={editor} title={title} onClose={() => setVariantsOpen(false)} />}
       {reading && <button className="zh-reading-exit" type="button" onClick={toggleReading} title="退出阅读模式（Esc）">退出阅读模式</button>}
       {LOCAL_FILE_EDITING && publication.preset !== 'default' &&
         <style media="print" data-publication-print-layout>{printPublicationCss(publication, title)}</style>}
@@ -2895,20 +2763,20 @@ export default function DadealbitEditor() {
         )}
         effectPanel={
           // 纯净版构建里这个常量是 true，特效面板（连同特效代码）都不会出现
-          !LOCAL_FILE_EDITING || __NO_MOUSE_EFFECT__ ? null : (
-            <EffectPanel
+          !LOCAL_FILE_EDITING || __NO_MOUSE_EFFECT__ || !(effectOpen || effectMounted) ? null : (
+            <Suspense fallback={null}><EffectPanel
               documentId={currentId}
               open={effectOpen}
               onOpenChange={setEffectOpen}
               settings={effect}
               onChange={setEffect}
               onReset={() => setEffect(resetMouseEffectSettings())}
-            />
+            /></Suspense>
           )
         }
         saveMenu={<SaveMenu onPick={chooseSaveFormat} onPreflight={handlers.openExportPreflight} localFileName={localFile?.handle.name} />}
         documentTabs={LOCAL_FILE_EDITING && !reading ? <DocumentTabs currentId={currentId} onSelect={switchDoc}
-          onClose={closeDocumentTab} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
+          onClose={closeDocumentTab} onReorder={reorderDocumentTabs} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
             const doc = activeDocs.find((item) => item.id === id)
             if (!doc) return []
             const file = localFiles.get(id)
@@ -3011,41 +2879,43 @@ export default function DadealbitEditor() {
 
       <div className="editor-shell">
         {!reading && sidebarTab && <SidebarNav tab={sidebarTab} local={LOCAL_FILE_EDITING} onTab={chooseSidebarTab} onClose={closeSidebar}>
-          {sidebarTab === 'library' && <DocumentLibrary key={String(libraryTemplates)} docs={activeDocs}
-            trashed={docs.filter((doc) => doc.trashedAt)} currentId={currentId} currentTitle={title}
-            folders={folders} folderFilter={folderFilter} onFolderSelect={setFolderFilter} onSaveFolder={saveFolder}
-            onDeleteFolder={removeFolder} onMoveDocument={moveDocument} onNavigate={afterSidebarNavigate}
-            onSwitch={switchDoc} onCreate={createDocument}
-            onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder)}
-            showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
-            onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}
-            onRestoreVersion={restoreVersion} onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
-            onBackup={backupDocuments} onRestore={restoreDocuments}
-            onCloudSync={cloudConfig ? () => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) } : undefined} />}
-          {sidebarTab === 'outline' && (LOCAL_FILE_EDITING && editor
-            ? <ChapterOutline editor={editor} includeContents={includeContents}
-              onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)} onClose={closeSidebar}
-              onNavigate={afterSidebarNavigate} />
-            : <aside className="zh-outline" aria-label="大纲">
-              {outline.length ? outline.map((item) => <button key={`${item.pos}-${item.text}`} type="button"
-                className={`zh-outline__item zh-outline__item--h${item.level}`} onClick={() => {
-                  if (editor) actions.gotoPos(editor, item.pos)
-                  afterSidebarNavigate()
-                }}>{item.text}</button>) : <div className="zh-outline__empty">当前文档无标题</div>}
-            </aside>)}
-          {sidebarTab === 'workspace' && (workspaceRoot ? <WorkspacePanel name={workspaceRoot.name} files={workspace.files}
-            editor={editor} drafts={workspaceDrafts} onOpenResult={(result) => { void openWorkspaceResult(result); afterSidebarNavigate() }}
-            active={activeWorkspaceFile} status={workspace.status} backlinks={backlinks}
-            onOpen={(file) => { void openWorkspaceFile(file); afterSidebarNavigate() }}
-            onChoose={workspace.choose} onReconnect={workspace.reconnect} onRefresh={() => void workspace.refresh(workspaceRoot)}
-            onClose={closeSidebar} onRename={setRenameFile} autoAssets={autoAssets}
-            onAutoAssets={(enabled) => {
-              setAutoAssets(enabled)
-              try { localStorage.setItem('dadealbit-auto-assets', enabled ? 'on' : 'off') } catch { /* 当前会话仍可使用。 */ }
-            }} /> : <div className="zh-sidebar__empty">
-              <p>选择磁盘上的 Markdown 文件夹，浏览文件、搜索正文与查找引用。</p>
-              <button type="button" className="zh-btn-plain" onClick={workspace.choose}>选择文件夹</button>
-            </div>)}
+          <Suspense fallback={null}>
+            {sidebarTab === 'library' && <DocumentLibrary key={String(libraryTemplates)} docs={activeDocs}
+              trashed={docs.filter((doc) => doc.trashedAt)} currentId={currentId} currentTitle={title}
+              folders={folders} folderFilter={folderFilter} onFolderSelect={setFolderFilter} onSaveFolder={saveFolder}
+              onDeleteFolder={removeFolder} onMoveDocument={moveDocument} onNavigate={afterSidebarNavigate}
+              onSwitch={switchDoc} onCreate={createDocument}
+              onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder)}
+              showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
+              onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}
+              onRestoreVersion={restoreVersion} onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
+              onBackup={backupDocuments} onRestore={restoreDocuments}
+              onCloudSync={cloudConfig ? () => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) } : undefined} />}
+            {sidebarTab === 'outline' && (LOCAL_FILE_EDITING && editor
+              ? <ChapterOutline editor={editor} includeContents={includeContents}
+                onContentsChange={(enabled) => setDocumentOption('exportContents', enabled)}
+                onNavigate={afterSidebarNavigate} />
+              : <aside className="zh-outline" aria-label="大纲">
+                {outline.length ? outline.map((item) => <button key={`${item.pos}-${item.text}`} type="button"
+                  className={`zh-outline__item zh-outline__item--h${item.level}`} onClick={() => {
+                    if (editor) actions.gotoPos(editor, item.pos)
+                    afterSidebarNavigate()
+                  }}>{item.text}</button>) : <div className="zh-outline__empty">当前文档无标题</div>}
+              </aside>)}
+            {sidebarTab === 'workspace' && (workspaceRoot ? <WorkspacePanel name={workspaceRoot.name} files={workspace.files}
+              editor={editor} drafts={workspaceDrafts} onOpenResult={(result) => { void openWorkspaceResult(result); afterSidebarNavigate() }}
+              active={activeWorkspaceFile} status={workspace.status}
+              onOpen={(file) => { void openWorkspaceFile(file); afterSidebarNavigate() }}
+              onChoose={workspace.choose} onReconnect={workspace.reconnect} onRefresh={() => void workspace.refresh(workspaceRoot)}
+              onClose={closeSidebar} onRename={setRenameFile} autoAssets={autoAssets}
+              onAutoAssets={(enabled) => {
+                setAutoAssets(enabled)
+                try { localStorage.setItem('dadealbit-auto-assets', enabled ? 'on' : 'off') } catch { /* 当前会话仍可使用。 */ }
+              }} /> : <div className="zh-sidebar__empty">
+                <p>选择磁盘上的 Markdown 文件夹，浏览文件、搜索正文与公式。</p>
+                <button type="button" className="zh-btn-plain" onClick={workspace.choose}>选择文件夹</button>
+              </div>)}
+          </Suspense>
         </SidebarNav>}
         <div className="zh-split-layout" style={splitOpen
           ? { '--zh-split-left': `${splitRatio}fr`, '--zh-split-right': `${100 - splitRatio}fr` } as CSSProperties
@@ -3083,7 +2953,7 @@ export default function DadealbitEditor() {
           </div>
         </div>
         {splitOpen && editor && <Suspense fallback={null}>
-          <SplitViewPane active={!reading && !slideDeck && !lesson} editor={editor} drafts={activeDocs} currentId={currentId}
+          <SplitViewPane active={!reading} editor={editor} drafts={activeDocs} currentId={currentId}
             ratio={splitRatio} onResize={setSplitRatio} onEdit={openDraftAt} onClose={() => setSplitOpen(false)}
             resolveAsset={resolveSplitAsset} />
         </Suspense>}
@@ -3096,7 +2966,7 @@ export default function DadealbitEditor() {
         {!reading && editor && <EditorContextMenu key={currentId} editor={editor}
           openFormula={handlers.openFormula} openLink={handlers.openLink} openTable={handlers.openTable}
           openAcademic={handlers.openAcademicAssistant}
-          editionActions={LOCAL_FILE_EDITING} feedback={flash} />}
+          feedback={flash} />}
 
       </div>
 
@@ -3134,195 +3004,193 @@ export default function DadealbitEditor() {
         })
       }} />}
 
-      {zhihuImport && <ZhihuImportModal initialAddress={zhihuImport.address} initialTitle={zhihuImport.title} onPasteLink={zhihuImport.pasteLink}
-        onClose={() => setZhihuImport(undefined)}
-        onImport={(article) => {
-          const opened = loadMarkdownFile(article.title + '.md', article.markdown)
-          if (!opened) return false
-          flash(article.linkedImages ? `知乎正文已导入。${article.linkedImages} 张图片保留为原网址。` : '知乎正文已导入为新草稿。')
-          return true
-        }} />}
+      <Suspense fallback={null}>
+        {zhihuImport && <ZhihuImportModal initialAddress={zhihuImport.address} initialTitle={zhihuImport.title} onPasteLink={zhihuImport.pasteLink}
+          onClose={() => setZhihuImport(undefined)}
+          onImport={(article) => {
+            const opened = loadMarkdownFile(article.title + '.md', article.markdown)
+            if (!opened) return false
+            flash(article.linkedImages ? `知乎正文已导入。${article.linkedImages} 张图片保留为原网址。` : '知乎正文已导入为新草稿。')
+            return true
+          }} />}
 
-      {sourceEdit && <MarkdownSourceModal initial={sourceEdit.initial} onPreview={previewSource} onReview={checkSource}
-        onApply={applyMarkdownSource} onSave={saveCurrentFile}
-        onClose={() => {
-          setSourceEdit(null)
-          requestAnimationFrame(() => {
-            if (!document.querySelector('.zh-modal-mask')) editorRef.current?.commands.focus()
+        {sourceEdit && <MarkdownSourceModal initial={sourceEdit.initial} onPreview={previewSource} onReview={checkSource}
+          onApply={applyMarkdownSource} onSave={saveCurrentFile}
+          onClose={() => {
+            setSourceEdit(null)
+            requestAnimationFrame(() => {
+              if (!document.querySelector('.zh-modal-mask')) editorRef.current?.commands.focus()
+            })
+          }} />}
+
+        {assetDocumentId === currentId && editor && !reading && <DocumentAssetsModal key={assetDocumentId}
+          editor={editor} scope={assetScope} canApply={() => currentIdRef.current === assetDocumentId}
+          onRemoteSaved={() => { scheduleSave(); scanIssues() }}
+          onClose={() => setAssetDocumentId(undefined)} onApplied={(count) => {
+            setAssetDocumentId(undefined)
+            scheduleSave()
+            scanIssues()
+            flash(`已修复 ${count} 处素材引用。`)
+          }} />}
+        {localVideo?.id === currentId && <LocalVideoModal key={localVideo.id + ':' + localVideo.path}
+          path={localVideo.path} scope={assetScope} onClose={() => setLocalVideo(undefined)} />}
+        {renameFile && <WorkspaceRenameModal file={renameFile} files={workspace.files} onCommit={renameWorkspaceFile}
+          onClose={() => setRenameFile(undefined)} />}
+        {publicationFormat && <PublicationLayoutModal format={publicationFormat} initial={publication} onClose={() => setPublicationFormat(undefined)} onApply={(layout) => {
+          savePublicationLayout(layout)
+          // 立即更新打印样式，PDF 在没有图表和预检问题时会直接调用 print()。
+          flushSync(() => {
+            setPublication(layout)
+            setPublicationFormat(undefined)
           })
+          requestSave(publicationFormat, layout)
         }} />}
 
-      {assetDocumentId === currentId && editor && !reading && <DocumentAssetsModal key={assetDocumentId}
-        editor={editor} scope={assetScope} canApply={() => currentIdRef.current === assetDocumentId}
-        onRemoteSaved={() => { scheduleSave(); scanIssues() }}
-        onClose={() => setAssetDocumentId(undefined)} onApplied={(count) => {
-          setAssetDocumentId(undefined)
-          scheduleSave()
-          scanIssues()
-          flash(`已修复 ${count} 处素材引用。`)
-        }} />}
-      {localVideo?.id === currentId && <LocalVideoModal key={localVideo.id + ':' + localVideo.path}
-        path={localVideo.path} scope={assetScope} onClose={() => setLocalVideo(undefined)} />}
-      {renameFile && <WorkspaceRenameModal file={renameFile} files={workspace.files} onCommit={renameWorkspaceFile}
-        onClose={() => setRenameFile(undefined)} />}
-      {publicationFormat && <PublicationLayoutModal format={publicationFormat} initial={publication} onClose={() => setPublicationFormat(undefined)} onApply={(layout) => {
-        savePublicationLayout(layout)
-        // 立即更新打印样式，PDF 在没有图表和预检问题时会直接调用 print()。
-        flushSync(() => {
-          setPublication(layout)
-          setPublicationFormat(undefined)
-        })
-        requestSave(publicationFormat, layout)
-      }} />}
+        {equationToolsOpen && editor && <EquationToolsModal editor={editor} automatic={numberEquations}
+          onToggle={(enabled) => setDocumentOption('numberEquations', enabled)} onClose={() => setEquationToolsOpen(false)}
+          onJump={(pos) => {
+            setEquationToolsOpen(false)
+            gotoEquation(editor, pos)
+          }}
+          onInsert={(pos) => {
+            if (!insertEquationReference(editor, pos)) return
+            setEquationToolsOpen(false)
+            scheduleSave()
+          }} />}
 
-      {equationToolsOpen && editor && <EquationToolsModal editor={editor} automatic={numberEquations}
-        onToggle={(enabled) => setDocumentOption('numberEquations', enabled)} onClose={() => setEquationToolsOpen(false)}
-        onJump={(pos) => {
-          setEquationToolsOpen(false)
-          gotoEquation(editor, pos)
-        }}
-        onInsert={(pos) => {
-          if (!insertEquationReference(editor, pos)) return
-          setEquationToolsOpen(false)
-          scheduleSave()
-        }} />}
+        {objectToolsOpen && editor && <ObjectToolsModal editor={editor} onClose={() => setObjectToolsOpen(false)} />}
+        {scholarTab && editor && <ScholarTools key={scholarTab} editor={editor} tab={scholarTab} onClose={() => setScholarTab(null)} />}
+        {comparison && <VersionCompareModal comparison={comparison} feedback={compareFeedback}
+          onRestore={restoreVersionChange} onClose={() => setComparison(null)} />}
 
-      {objectToolsOpen && editor && <ObjectToolsModal editor={editor} onClose={() => setObjectToolsOpen(false)} />}
-      {editionBlockPicker && editor && <EditionBlockPicker onClose={() => setEditionBlockPicker(false)} onPick={(kind) => {
-        setEditionBlockPicker(false)
-        if (!insertEditionBlock(editor, kind)) flash('无法标记所选内容。请选择完整的正文段落。')
-      }} />}
-      {editionRequest && editor && <EditionModal editor={editor} request={editionRequest} typography={typography}
-        onFeedback={flash} onClose={() => setEditionRequest(null)} />}
-      {scholarTab && editor && <ScholarTools key={scholarTab} editor={editor} tab={scholarTab} onClose={() => setScholarTab(null)} />}
-      {comparison && <VersionCompareModal comparison={comparison} feedback={compareFeedback}
-        onRestore={restoreVersionChange} onClose={() => setComparison(null)} />}
+        {exportReview && editor && <ExportPreflightModal review={exportReview}
+          onTarget={exportReview.resume ? undefined : reviewExport}
+          onClose={() => setExportReview(null)}
+          onLocate={(pos) => {
+            setPendingExportReview({ id: currentId, target: exportReview.target, resume: exportReview.resume, layout: exportReview.layout })
+            setExportReview(null)
+            gotoDocumentNode(editor, pos)
+          }}
+          onContinue={exportReview.resume ? () => {
+            const { resume: format, layout } = exportReview
+            setExportReview(null)
+            if (format) {
+              finishExportReview(format)
+              if (format === 'pdf') requestAnimationFrame(() => void saveAs(format, layout))
+              else void saveAs(format, layout)
+            }
+          } : undefined} />}
 
-      {exportReview && editor && <ExportPreflightModal review={exportReview}
-        onTarget={exportReview.resume ? undefined : reviewExport}
-        onClose={() => setExportReview(null)}
-        onLocate={(pos) => {
-          setPendingExportReview({ id: currentId, target: exportReview.target, resume: exportReview.resume, layout: exportReview.layout })
-          setExportReview(null)
-          gotoDocumentNode(editor, pos)
-        }}
-        onContinue={exportReview.resume ? () => {
-          const { resume: format, layout } = exportReview
-          setExportReview(null)
-          if (format) {
-            finishExportReview(format)
-            if (format === 'pdf') requestAnimationFrame(() => void saveAs(format, layout))
-            else void saveAs(format, layout)
-          }
-        } : undefined} />}
-
-      {folderDocuments.length > 0 && (
-        <div className="zh-modal-mask" onKeyDown={(event) => {
-          if (event.key === 'Escape') setFolderDocuments([])
-        }}>
-          <div className="zh-modal" role="dialog" aria-modal="true" aria-label="选择要打开的文档">
-            <div className="zh-modal__head">选择要打开的文档</div>
-            <div className="zh-modal__body zh-local-documents">
-              {folderDocuments.map(({ handle, directory }, index) => (
-                <button type="button" className="zh-btn-plain" key={index} autoFocus={index === 0} onClick={() => {
-                  setFolderDocuments([])
-                  void openLocalMarkdown(handle, directory).catch(() => flash('无法读取本地文档。'))
-                }}>{handle.name}</button>
-              ))}
-            </div>
-            <div className="zh-modal__footer">
-              <button type="button" className="zh-btn-plain" onClick={() => setFolderDocuments([])}>取消</button>
+        {folderDocuments.length > 0 && (
+          <div className="zh-modal-mask" onKeyDown={(event) => {
+            if (event.key === 'Escape') setFolderDocuments([])
+          }}>
+            <div className="zh-modal" role="dialog" aria-modal="true" aria-label="选择要打开的文档">
+              <div className="zh-modal__head">选择要打开的文档</div>
+              <div className="zh-modal__body zh-local-documents">
+                {folderDocuments.map(({ handle, directory }, index) => (
+                  <button type="button" className="zh-btn-plain" key={index} autoFocus={index === 0} onClick={() => {
+                    setFolderDocuments([])
+                    void openLocalMarkdown(handle, directory).catch(() => flash('无法读取本地文档。'))
+                  }}>{handle.name}</button>
+                ))}
+              </div>
+              <div className="zh-modal__footer">
+                <button type="button" className="zh-btn-plain" onClick={() => setFolderDocuments([])}>取消</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {localConflict === currentId && localFile && (
-        <div className="zh-modal-mask" onKeyDown={(event) => {
-          if (event.key === 'Escape' && !localOperation) setLocalConflict(null)
-        }}>
-          <div className="zh-modal" role="alertdialog" aria-modal="true" aria-labelledby="zh-local-conflict-title">
-            <div className="zh-modal__head" id="zh-local-conflict-title">原文件已在外部修改</div>
-            <div className="zh-modal__body">
-              <p>「{localFile.handle.name}」与打开时的内容不同。</p>
-              <p>重新加载会把当前草稿保留到版本历史。也可将当前内容另存为副本。</p>
-              {localConflictError && <p role="alert">{localConflictError}</p>}
-            </div>
-            <div className="zh-modal__footer">
-              <button type="button" className="zh-btn-plain" autoFocus disabled={!!localOperation} onClick={() => setLocalConflict(null)}>取消</button>
-              <button type="button" className="zh-btn-plain" disabled={!!localOperation} onClick={saveFileCopy}>另存副本</button>
-              <button type="button" className="zh-btn-solid" disabled={!!localOperation} onClick={reloadLocalFile}>重新加载原文件</button>
+        {localConflict === currentId && localFile && (
+          <div className="zh-modal-mask" onKeyDown={(event) => {
+            if (event.key === 'Escape' && !localOperation) setLocalConflict(null)
+          }}>
+            <div className="zh-modal" role="alertdialog" aria-modal="true" aria-labelledby="zh-local-conflict-title">
+              <div className="zh-modal__head" id="zh-local-conflict-title">原文件已在外部修改</div>
+              <div className="zh-modal__body">
+                <p>「{localFile.handle.name}」与打开时的内容不同。</p>
+                <p>重新加载会把当前草稿保留到版本历史。也可将当前内容另存为副本。</p>
+                {localConflictError && <p role="alert">{localConflictError}</p>}
+              </div>
+              <div className="zh-modal__footer">
+                <button type="button" className="zh-btn-plain" autoFocus disabled={!!localOperation} onClick={() => setLocalConflict(null)}>取消</button>
+                <button type="button" className="zh-btn-plain" disabled={!!localOperation} onClick={saveFileCopy}>另存副本</button>
+                <button type="button" className="zh-btn-solid" disabled={!!localOperation} onClick={reloadLocalFile}>重新加载原文件</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {cloudConfig && cloudOpen && <CloudSyncModal
-        onClose={() => { setCloudOpen(false); setCloudFocusShare(false); setRetryCloudId(undefined) }}
-        getCurrentDoc={snapshotCurrentDocument}
-        prepareDocument={prepareCloudDocument}
-        prepareShare={prepareShare}
-        onLinked={linkCloudDocument}
-        onOpenDoc={openCloudDocument}
-        onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
-        retryDocumentId={retryCloudId}
-        focusShare={cloudFocusShare}
-        autoSaveEnabled={cloudAutoSave}
-        onAutoSaveChange={setCloudAutoSave}
-      />}
-      <ExportCardModal
-        open={cardExportOpen}
-        editor={editor}
-        title={title}
-        onClose={() => setCardExportOpen(false)}
-      />
-      {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
-        onApply={applyPlot} onClose={closePlot} />}
-      {artworkTarget && <ArtworkDialog project={artworkTarget.project} onApply={applyArtwork} onClose={closeArtwork} />}
-      {!artworkTarget && incomingArtwork && <ArtworkPreview artwork={incomingArtwork} currentId={currentId}
-        drafts={activeDocs.map(doc => ({
-          id: doc.id, title: doc.id === currentId ? title : doc.title, open: openDocumentIds.includes(doc.id),
-        }))}
-        onApply={applyArtworkToDraft} onClose={() => setIncomingArtwork(null)} />}
-      <MathModal
-        open={mathOpen}
-        macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}
-        initialLatex={mathSeed.latex}
-        initialCaret={mathSeed.caret}
-        initialDisplay={mathSeed.display}
-        startWithOcr={mathSeed.startWithOcr}
-        onClose={() => setMathOpen(false)}
-        onConfirm={confirmMath}
-        onPlot={PLOT_TOOLS && mathSeed.pos !== null ? plotMath : undefined}
-      />
-      <TableModal
-        open={tableOpen}
-        onClose={() => setTableOpen(false)}
-        onConfirm={(rows, cols) => api.insertTable(rows, cols)}
-      />
-      <LinkModal
-        open={linkOpen}
-        initialText={linkText}
-        onClose={() => { setLinkOpen(false); setLinkText('') }}
-        onConfirm={(text, url) => api.insertLink(text, url)}
-      />
-      <VideoModal
-        open={videoOpen}
-        onClose={() => setVideoOpen(false)}
-        onConfirm={(url) => {
-          if (!api.insertVideo(url)) window.alert('这个视频链接暂时认不出来，支持 B 站或 YouTube 链接')
-        }}
-      />
-      <HelpModal
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-        onOpenShortcuts={() => {
-          setHelpOpen(false)
-          setShortcutsOpen(true)
-        }}
-      />
-      <SearchBox editor={editor} open={searchOpen} docs={activeDocs} currentId={currentId} onSwitch={switchDoc}
-        onClose={() => setSearchOpen(false)} />
+        {cloudConfig && cloudOpen && <CloudSyncModal
+          onClose={() => { setCloudOpen(false); setCloudFocusShare(false); setRetryCloudId(undefined) }}
+          getCurrentDoc={snapshotCurrentDocument}
+          prepareDocument={prepareCloudDocument}
+          prepareShare={prepareShare}
+          onLinked={linkCloudDocument}
+          onOpenDoc={openCloudDocument}
+          onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
+          retryDocumentId={retryCloudId}
+          focusShare={cloudFocusShare}
+          autoSaveEnabled={cloudAutoSave}
+          onAutoSaveChange={setCloudAutoSave}
+        />}
+        {cardExportOpen && <ExportCardModal
+          open
+          editor={editor}
+          title={title}
+          onClose={() => setCardExportOpen(false)}
+        />}
+        {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
+          onApply={applyPlot} onClose={closePlot} />}
+        {artworkTarget && <ArtworkDialog project={artworkTarget.project} onApply={applyArtwork} onClose={closeArtwork} />}
+        {!artworkTarget && incomingArtwork && <ArtworkPreview artwork={incomingArtwork} currentId={currentId}
+          drafts={activeDocs.map(doc => ({
+            id: doc.id, title: doc.id === currentId ? title : doc.title, open: openDocumentIds.includes(doc.id),
+          }))}
+          onApply={applyArtworkToDraft} onClose={() => setIncomingArtwork(null)} />}
+        {mathOpen && <MathModal
+          open
+          macros={mathOpen && editor ? documentMacros(editor.state.doc).macros : undefined}
+          initialLatex={mathSeed.latex}
+          initialCaret={mathSeed.caret}
+          initialDisplay={mathSeed.display}
+          startWithOcr={mathSeed.startWithOcr}
+          onClose={() => setMathOpen(false)}
+          onConfirm={confirmMath}
+          onPlot={PLOT_TOOLS && mathSeed.pos !== null ? plotMath : undefined}
+        />}
+        {tableOpen && <TableModal
+          open
+          onClose={() => setTableOpen(false)}
+          onConfirm={(rows, cols) => api.insertTable(rows, cols)}
+        />}
+        {linkOpen && <LinkModal
+          open
+          initialText={linkText}
+          onClose={() => { setLinkOpen(false); setLinkText('') }}
+          onConfirm={(text, url) => api.insertLink(text, url)}
+        />}
+        {videoOpen && <VideoModal
+          open
+          onClose={() => setVideoOpen(false)}
+          onConfirm={(url) => {
+            if (!api.insertVideo(url)) window.alert('这个视频链接暂时认不出来，支持 B 站或 YouTube 链接')
+          }}
+        />}
+        {helpOpen && <HelpModal
+          open
+          onClose={() => setHelpOpen(false)}
+          onOpenShortcuts={() => {
+            setHelpOpen(false)
+            setShortcutsOpen(true)
+          }}
+        />}
+      </Suspense>
+      {searchOpen && <Suspense fallback={null}>
+        <SearchBox editor={editor} docs={activeDocs} currentId={currentId} onSwitch={switchDoc}
+          onClose={() => setSearchOpen(false)} />
+      </Suspense>}
       {feedbackOpen && <Suspense fallback={null}>
         <FeedbackModal
           onClose={() => setFeedbackOpen(false)}
@@ -3331,24 +3199,26 @@ export default function DadealbitEditor() {
           totalMs={totalUsageMs(sessionStartedAt())}
         />
       </Suspense>}
-      <ShortcutModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      <ZhihuModal
-        open={zhihuOpen}
-        editor={editor}
-        docId={currentId}
-        title={title}
-        resumeExport={zhihuResume}
-        onResumeHandled={() => setZhihuResume(undefined)}
-        onExportReady={(target) => finishExportReview(target, true)}
-        onClose={() => setZhihuOpen(false)}
-        onLocateExport={(target, pos) => {
-          if (target !== 'zhihu' && target !== 'zhihu-draft') return
-          setPendingExportReview({ id: currentId, target, fromZhihuPanel: true })
-          setZhihuOpen(false)
-          if (editor) gotoDocumentNode(editor, pos)
-        }}
-        onRepairImages={(done) => repairImages(true, done)}
-      />
+      <Suspense fallback={null}>
+        {shortcutsOpen && <ShortcutModal open onClose={() => setShortcutsOpen(false)} />}
+        {zhihuOpen && <ZhihuModal
+          open
+          editor={editor}
+          docId={currentId}
+          title={title}
+          resumeExport={zhihuResume}
+          onResumeHandled={() => setZhihuResume(undefined)}
+          onExportReady={(target) => finishExportReview(target, true)}
+          onClose={() => setZhihuOpen(false)}
+          onLocateExport={(target, pos) => {
+            if (target !== 'zhihu' && target !== 'zhihu-draft') return
+            setPendingExportReview({ id: currentId, target, fromZhihuPanel: true })
+            setZhihuOpen(false)
+            if (editor) gotoDocumentNode(editor, pos)
+          }}
+          onRepairImages={(done) => repairImages(true, done)}
+        />}
+      </Suspense>
     </div>
   )
 }

@@ -9,10 +9,11 @@ import { SafeImage } from './tiptap/SafeImage'
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight'
 import { ReactNodeViewRenderer } from '@tiptap/react'
 import CodeBlockView from './CodeBlockView'
-import { createLowlight, common } from 'lowlight'
+import { deferCodeHighlighting, lowlight } from './tiptap/codeHighlighting'
 import { Markdown } from 'tiptap-markdown'
 import { MathBlock, MathInline } from './tiptap/MathNode'
 import { VideoEmbed } from './tiptap/VideoNode'
+import { Highlight } from './tiptap/Highlight'
 import { TextColor } from './tiptap/TextColor'
 import { DimColorFix } from './readableColors'
 import { SearchHighlight } from './search'
@@ -33,8 +34,6 @@ import { CaptionedTableView, MarkdownTable } from './tiptap/tableMarkdown'
 import { DocumentUndoRedo } from './tiptap/DocumentUndoRedo'
 import { MAX_IMAGE_FILE, getMarkdown, prepareImageDataUrl, setMarkdown } from './editorActions'
 import { clipboardGifLink, clipboardGifSource, restoreClipboardGifSources } from './imageClipboard'
-import { WikiLink } from './tiptap/WikiLink'
-import { EditionBlock } from './tiptap/EditionBlock'
 import { ReadingMode } from './tiptap/ReadingMode'
 import { FrontMatter, GithubAlert, StarterKitWithTasks } from './tiptap/portableMarkdown'
 import { SlashCommands, type SlashCommandMatch } from './commands/SlashCommands'
@@ -85,10 +84,15 @@ function clipboardTextSerializer(slice: Slice, view: EditorView): string {
   return stripLeakedMarks(content.textBetween(0, content.size, '\n\n', leaf), 'copy')
 }
 
-const lowlight = createLowlight(common)
-
 /** 代码块 + 语言选择器（语言长在代码块自己头上；导出的是文档本身，不含这行 UI） */
 const CodeBlockWithLang = CodeBlockLowlight.extend({
+  addProseMirrorPlugins() {
+    // The extension appends the syntax plugin after the standard code-block plugins.
+    const plugins = this.parent?.() ?? []
+    const syntax = plugins.pop()
+    if (syntax) deferCodeHighlighting(this.editor, syntax)
+    return plugins
+  },
   addNodeView() {
     return ReactNodeViewRenderer(CodeBlockView)
   },
@@ -289,14 +293,14 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
       MathBlock,
       DerivationCheck,
       VideoEmbed,
-      TextColor,
+      TextColor, Highlight,
       // 深色主题下把"太暗的文字颜色"显示成主题文字色（decoration，不动文档内容）
       DimColorFix,
       // 搜索高亮：也是 decoration，搜完不会在文档里留下任何痕迹
       SearchHighlight,
       GithubAlert,
       ...(__BUILD_MODE__ === 'effect' ? [WritingFocus, EquationNumbering, ObjectNumbering, ObjectReference, ChapterManagement,
-        ScholarReference, FootnoteDefinition, MathStatement, WikiLink, EditionBlock, ReadingMode, FrontMatter] : []),
+        ScholarReference, FootnoteDefinition, MathStatement, ReadingMode, FrontMatter] : []),
     ],
     // ⚠️ 初始内容**不能**交给 content: 直接解析 —— 那会绕过公式保护，
     //    $…$ 里的 \{ \} \% \# 会被 Markdown 的转义规则吃掉（实测：$\left \{ x \right \}$

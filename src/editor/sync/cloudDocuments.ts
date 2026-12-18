@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { docLabel, type Doc } from '../documents'
-import { validFolderId } from '../docFolders'
+import { docLabel, type Doc, type DocFolder } from '../documents'
+import { readFolders, validFolderId } from '../docFolders'
 
 export interface CloudDocumentBinding {
   userId: string
@@ -20,7 +20,10 @@ export interface CloudDocumentSummary {
 const TABLE = 'markdown_sync_documents'
 const PAGE_SIZE = 100
 
-function payloadFor(doc: Doc) {
+export type RemoteDocument = Omit<Doc, 'id'> & { folder?: DocFolder }
+export type PortableDocument = Doc & { folder?: DocFolder }
+
+function payloadFor(doc: Doc, folder?: DocFolder) {
   return {
     title: doc.title,
     label: docLabel(doc),
@@ -29,6 +32,8 @@ function payloadFor(doc: Doc) {
     numberEquations: doc.numberEquations ?? false,
     exportContents: doc.exportContents ?? false,
     folderId: doc.folderId,
+    folderName: folder?.name,
+    folderColor: folder?.color,
   }
 }
 
@@ -64,7 +69,9 @@ export async function readCloudDocument(client: SupabaseClient, userId: string, 
     throw new Error('云端文档的格式有误。')
   }
   const syncedAt = Date.parse(item.updated_at) || undefined
-  const doc: Omit<Doc, 'id'> = {
+  const [folder] = readFolders([{ id: body.folderId, name: body.folderName, color: body.folderColor }])
+  const doc: RemoteDocument = {
+    folder,
     title: body.title, md: body.md, at: body.at,
     numberEquations: body.numberEquations === true, exportContents: body.exportContents === true,
     folderId: validFolderId(body.folderId) ? body.folderId : undefined,
@@ -74,10 +81,10 @@ export async function readCloudDocument(client: SupabaseClient, userId: string, 
 }
 
 export async function writeCloudDocument(client: SupabaseClient, userId: string, documentId: string,
-  expectedRevision: number, doc: Doc | null): Promise<CloudDocumentBinding | null> {
+  expectedRevision: number, doc: PortableDocument | null): Promise<CloudDocumentBinding | null> {
   const { data, error } = await client.rpc('write_markdown_sync_document', {
     p_user_id: userId, p_document_id: documentId, p_expected_revision: expectedRevision,
-    p_payload: doc ? payloadFor(doc) : null,
+    p_payload: doc ? payloadFor(doc, doc.folder) : null,
   })
   if (!error && data == null) return null
   const result = requireResult(data, error)

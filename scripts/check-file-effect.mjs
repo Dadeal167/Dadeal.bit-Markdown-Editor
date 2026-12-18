@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 /** 验证双击版（file://）单文件里的鼠标特效是否生效 */
 import { chromium } from 'playwright-core'
 import { resolve } from 'node:path'
@@ -37,7 +38,7 @@ await page.screenshot({ path: resolve('.probe', 'file-spark.png'), clip: { x: 48
 await page.keyboard.press('Escape')
 await page.waitForTimeout(400)
 
-await page.locator('.zh-btn[title^="特效"]').click()
+await openEditorEffects(page)
 await page.waitForSelector('.zh-fx', { timeout: 4000 })
 await page.getByRole('button', { name: '鼠标', exact: true }).click()
 await page.waitForTimeout(300)
@@ -46,7 +47,7 @@ console.log('  面板里的档位: ' + items.map((s) => s.trim()).join(' / '))
 await page.keyboard.press('Escape')
 
 // 关掉后应该不再绘制
-await page.locator('.zh-btn[title^="特效"]').click()
+await openEditorEffects(page)
 await page.waitForSelector('.zh-fx', { timeout: 4000 })
 await page.getByRole('button', { name: '鼠标', exact: true }).click()
 await page.locator('.zh-fx__mode', { hasText: '关闭' }).click()

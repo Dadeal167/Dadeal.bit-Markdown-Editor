@@ -9,7 +9,7 @@ export const MAX_ASSISTANT_INPUT = 6000
 const MAX_OUTPUT = 50_000
 const TOKEN = /⟪LOCK_[0-9]+⟫/
 const PROTECTED = new Map([
-  ['mathInline', '公式'], ['mathBlock', '公式'], ['codeBlock', '代码'], ['wikiLink', '双链'],
+  ['mathInline', '公式'], ['mathBlock', '公式'], ['codeBlock', '代码'],
   ['scholarReference', '文献引用'], ['objectReference', '图表引用'], ['image', '图片'], ['videoEmbed', '视频'],
 ])
 

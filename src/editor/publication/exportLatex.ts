@@ -10,8 +10,6 @@ import { diagramPng, MERMAID_LANGUAGE } from '../mermaidDiagrams'
 import { BIB_LANGUAGE, parseBibTeX, scholarIndex, STATEMENT_NAMES, statementKind } from '../scholarIndex'
 import { indexObjects } from '../tiptap/objectReferences'
 import { videoPageUrl } from '../tiptap/VideoNode'
-import { parseWikiLink } from '../tiptap/WikiLink'
-import { editionDocument, hasEditionBlocks } from './editions'
 
 const specialCharacters: Record<string, string> = {
   '\\': '\\textbackslash{}', '&': '\\&', '%': '\\%', '$': '\\$', '#': '\\#', '_': '\\_',
@@ -162,8 +160,7 @@ async function decodeImage(source: string): Promise<ImageAttachment | null> {
 }
 
 /** Export from a single AST snapshot. The caller owns download and progress UI. */
-export async function exportLatex(editor: Editor, title: string, source = editor.state.doc) {
-  const doc = hasEditionBlocks(source) ? editionDocument(source, 'teacher') : source
+export async function exportLatex(editor: Editor, title: string, doc = editor.state.doc) {
   const equations = editorEquations(editor, doc)
   const macros = macrosForExport(doc)
   const scholar = scholarIndex(doc)
@@ -351,7 +348,6 @@ export async function exportLatex(editor: Editor, title: string, source = editor
         return `${id ? `\\refstepcounter{figure}\\label{${id}}` : ''}${href(String(node.attrs.src), placeholder)}`
       }
       case 'videoEmbed': return href(videoPageUrl(String(node.attrs.src ?? '')) ?? '', '在网页打开视频')
-      case 'wikiLink': return escapeText(parseWikiLink(String(node.attrs.raw ?? ''))?.label ?? String(node.attrs.raw ?? ''))
       case 'objectReference': {
         const target = objects.byId.get(String(node.attrs.target))
         return target ? `${target.kind === 'fig' ? '图' : '表'}~\\ref{${target.id}}` : '图表 [?]'

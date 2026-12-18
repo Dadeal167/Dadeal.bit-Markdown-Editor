@@ -8,7 +8,7 @@
  * 这个脚本走真实路径：开双击版 HTML → 导入一篇带公式/图片的文章 → 点面板里的
  * 「导出知乎 .md」→ 抓下载到的文件 → 检查公式、图片、正文是不是都对。
  */
-import { openZhihuDraft } from './editor-test-ui.mjs'
+import { openZhihuDraft, exportZhihuFile } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -113,12 +113,12 @@ check(
 // 打开「知乎」面板 → 导出
 await openZhihuDraft(page)
 await page.waitForTimeout(600)
-const exportButton = page.locator('.zh-zhihu__export .zh-pill--primary')
+const exportButton = page.getByRole('button', { name: '导出知乎用 Markdown', exact: true })
 check('面板中可导出知乎 Markdown', (await exportButton.count()) > 0)
 
 const [download] = await Promise.all([
   page.waitForEvent('download', { timeout: 15000 }),
-  exportButton.click(),
+  exportZhihuFile(page),
 ])
 const saved = resolve(DL, 'out.md')
 await download.saveAs(saved)
@@ -189,7 +189,7 @@ check(
 
 const [download2] = await Promise.all([
   page.waitForEvent('download', { timeout: 15000 }),
-  exportButton.click(),
+  exportZhihuFile(page),
 ])
 const saved2 = resolve(DL, 'out2.md')
 await download2.saveAs(saved2)
@@ -229,7 +229,7 @@ await openZhihuDraft(page)
 await page.waitForTimeout(500)
 const [download3] = await Promise.all([
   page.waitForEvent('download', { timeout: 15000 }),
-  exportButton.click(),
+  exportZhihuFile(page),
 ])
 const saved3 = resolve(DL, 'out3.md')
 await download3.saveAs(saved3)
@@ -265,7 +265,7 @@ await openZhihuDraft(page)
 await page.waitForTimeout(500)
 const [dl4] = await Promise.all([
   page.waitForEvent('download', { timeout: 20000 }).catch(() => null),
-  exportButton.click(),
+  exportZhihuFile(page),
 ])
 const saved4 = resolve(DL, 'local-only.md')
 if (dl4) await dl4.saveAs(saved4)

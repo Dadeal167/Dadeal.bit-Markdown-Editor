@@ -77,5 +77,12 @@ export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string
     setOpenIds((open) => open.filter((item) => item !== id))
   }, [])
 
-  return { ids, capture, restore, close }
+  const reorder = useCallback((source: string, target: string, after: boolean) => {
+    if (source === target || !ids.includes(source) || !ids.includes(target)) return
+    const next = ids.filter(id => id !== source)
+    next.splice(next.indexOf(target) + Number(after), 0, source)
+    setOpenIds(next)
+  }, [ids])
+
+  return { ids, capture, restore, close, reorder }
 }

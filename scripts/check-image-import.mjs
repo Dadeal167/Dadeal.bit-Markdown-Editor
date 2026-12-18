@@ -61,6 +61,8 @@ writeFileSync(mdPath, md, 'utf-8')
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const page = await browser.newPage({ viewport: { width: 1300, height: 1000 } })
+// Exercise the webkitdirectory fallback with real File objects, without opening a native OS picker.
+await page.addInitScript(() => { delete window.showDirectoryPicker })
 const errors = []
 page.on('pageerror', (e) => errors.push(String(e).slice(0, 120)))
 const mdNow = () => page.evaluate(() => window.__MD__?.() ?? '')
@@ -93,10 +95,10 @@ const afterImport = await page.evaluate(() => {
   }
 })
 check('导入后 3 张图片都打不开（相对路径）', afterImport.imgs === 3 && afterImport.broken === 3, `${afterImport.broken}/${afterImport.imgs} 裂图`)
-check('自动浮出提示条', afterImport.bar && /图片打不开/.test(afterImport.barText), afterImport.barText.slice(0, 40))
+check('自动浮出提示条', afterImport.bar && /3 张本地图片待导入/.test(afterImport.barText), afterImport.barText.slice(0, 40))
 check('提示条上有「选导出文件夹修复」按钮', afterImport.repairBtn)
 
-await page.getByTitle('先不管', { exact: true }).click()
+await page.getByTitle('关闭提示', { exact: true }).click()
 await page.locator('.zh-btn[title="更多"]').click()
 await page.getByRole('button', { name: '检查图片与公式（自动修复公式）' }).click()
 check('从菜单重新检查后立即可选择原图片恢复',

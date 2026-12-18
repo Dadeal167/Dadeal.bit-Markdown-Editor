@@ -1,4 +1,3 @@
-import { editionBlockLabels, editionBlockKind } from './editions'
 import { initializeHandoutWidgets } from './interactiveHandoutRuntime.js'
 import runtimeSource from './interactiveHandoutRuntime.js?raw'
 import interactiveHandoutCss from './interactiveHandout.css?raw'
@@ -6,19 +5,12 @@ import { interactiveGeometryCss, interactiveGeometryScript } from './interactive
 
 export { initializeHandoutWidgets }
 export const interactivePublicationCss = interactiveHandoutCss + '\n' + interactiveGeometryCss
-export const QUIZ_LANGUAGE = 'dadealbit-quiz'
 export const PLOT_LANGUAGE = 'dadealbit-plot'
 
 export interface InteractiveHandout {
   html: string
   css: string
   script: string
-}
-
-interface QuizSpec {
-  question: string
-  answers: string[]
-  hint?: string
 }
 
 type Range = [number, number]
@@ -45,16 +37,6 @@ function readJson(source: string): unknown {
 
 function isText(value: unknown, limit: number): value is string {
   return typeof value === 'string' && value.length <= limit && value.trim().length > 0
-}
-
-export function parseQuiz(source: string): QuizSpec | null {
-  const quiz = readJson(source)
-  if (!hasFields(quiz, ['question', 'answers', 'hint']) || !isText(quiz.question, 600)) return null
-  const { question, answers, hint } = quiz
-  if (!Array.isArray(answers) || answers.length < 1 || answers.length > 12
-    || !answers.every((answer) => isText(answer, 240))) return null
-  if (hint !== undefined && !isText(hint, 600)) return null
-  return { question, answers, hint }
 }
 
 const plotFunctions = new Set(['abs', 'asin', 'acos', 'atan', 'cos', 'exp', 'ln', 'log', 'sin', 'sqrt', 'tan'])
@@ -176,51 +158,6 @@ export function parsePlot(source: string): PlotSpec | null {
   return x && y && instructions ? { expression: plot.expression.trim(), instructions, x, y, parameters } : null
 }
 
-function createDisclosure(doc: Document, label: string): HTMLDetailsElement {
-  const details = doc.createElement('details')
-  details.className = 'handout-disclosure'
-  const summary = doc.createElement('summary')
-  summary.textContent = label
-  details.append(summary)
-  return details
-}
-
-function createQuiz(doc: Document, quiz: QuizSpec): HTMLElement {
-  const widget = doc.createElement('section')
-  widget.className = 'handout-widget handout-quiz'
-  const form = doc.createElement('form')
-  form.dataset.handoutAnswers = JSON.stringify(quiz.answers)
-  const label = doc.createElement('label')
-  label.className = 'handout-prompt'
-  label.textContent = quiz.question
-  const controls = doc.createElement('span')
-  controls.className = 'handout-quiz-controls'
-  const answer = doc.createElement('input')
-  answer.type = 'text'
-  answer.placeholder = '输入答案'
-  answer.autocomplete = 'off'
-  answer.maxLength = 240
-  answer.required = true
-  const button = doc.createElement('button')
-  button.type = 'submit'
-  button.textContent = '检查答案'
-  label.append(answer)
-  controls.append(label, button)
-  const result = doc.createElement('p')
-  result.className = 'handout-feedback'
-  result.setAttribute('role', 'status')
-  form.append(controls, result)
-  widget.append(form)
-  if (quiz.hint) {
-    const hint = createDisclosure(doc, editionBlockLabels.hint)
-    const content = doc.createElement('p')
-    content.textContent = quiz.hint
-    hint.append(content)
-    widget.append(hint)
-  }
-  return widget
-}
-
 function createPlot(doc: Document, plot: PlotSpec): HTMLElement {
   const widget = doc.createElement('figure')
   widget.className = 'handout-widget handout-plot'
@@ -254,10 +191,6 @@ function createPlot(doc: Document, plot: PlotSpec): HTMLElement {
 }
 
 export function createInteractiveWidget(doc: Document, language: string, source: string): HTMLElement | null {
-  if (language === QUIZ_LANGUAGE) {
-    const quiz = parseQuiz(source)
-    return quiz ? createQuiz(doc, quiz) : null
-  }
   if (language === PLOT_LANGUAGE) {
     const plot = parsePlot(source)
     return plot ? createPlot(doc, plot) : null
@@ -268,15 +201,8 @@ export function createInteractiveWidget(doc: Document, language: string, source:
 export function projectInteractiveHandout(html: string): InteractiveHandout {
   const template = document.createElement('template')
   template.innerHTML = html
-  for (const block of template.content.querySelectorAll('div[data-edition-kind]')) {
-    const kind = editionBlockKind(block.getAttribute('data-edition-kind'))
-    const replacement = kind === 'question' ? document.createElement('blockquote') : createDisclosure(document, editionBlockLabels[kind])
-    replacement.append(...block.childNodes)
-    block.replaceWith(replacement)
-  }
-  for (const block of template.content.querySelectorAll(`pre > code.language-${QUIZ_LANGUAGE},pre > code.language-${PLOT_LANGUAGE}`)) {
-    const language = block.classList.contains(`language-${QUIZ_LANGUAGE}`) ? QUIZ_LANGUAGE : PLOT_LANGUAGE
-    const widget = createInteractiveWidget(document, language, block.textContent ?? '')
+  for (const block of template.content.querySelectorAll('pre > code.language-' + PLOT_LANGUAGE)) {
+    const widget = createInteractiveWidget(document, PLOT_LANGUAGE, block.textContent ?? '')
     if (widget) block.parentElement?.replaceWith(widget)
   }
   return {

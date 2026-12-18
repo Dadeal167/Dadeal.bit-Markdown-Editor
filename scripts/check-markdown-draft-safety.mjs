@@ -123,6 +123,7 @@ try {
       assert.match(await reopened.locator('.ProseMirror').innerText(), /第二标签页的修改。继续输入。/)
       await reopened.getByRole('button', { name: '文档', exact: true }).click()
       const copy = reopened.locator('.zh-docmenu__open').filter({ has: reopened.getByText('草稿回归（冲突副本）', { exact: true }) })
+      await copy.first().waitFor()
       assert.equal(await copy.count(), 1)
       await copy.click()
       assert.match(await reopened.locator('.ProseMirror').innerText(), /第一标签页的修改。/)

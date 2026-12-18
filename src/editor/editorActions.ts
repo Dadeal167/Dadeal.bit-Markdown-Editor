@@ -24,7 +24,6 @@ import { convertRawMath, countRawMath, escapeNonMathDollars, looksLikeLatex } fr
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
 import { DEFAULT_TYPOGRAPHY, typographyCss, type Typography } from './typography'
 import { sniffImage } from '../shared/imageFormat'
-import { editionDocument, hasEditionBlocks } from './publication/editions'
 import { projectStaticHandoutGraphs } from './publication/interactiveHandout'
 import { markHandoutGeometryImages } from './publication/interactiveGeometry'
 import { markdownFrontMatter, prependMarkdownFrontMatter } from './markdownFrontMatter'
@@ -807,10 +806,7 @@ export function renderMathml(latex: string, display: boolean, macros: MathMacros
  * 把编辑器 HTML 里的公式节点与视频节点替换成导出用的形态：
  * 公式 → MathML；视频 → iframe（NodeView 不会出现在 getHTML 里，只有 data 属性）
  */
-export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | 'interactive' = 'document', contentsTitle?: string, source = editor.state.doc): string {
-  const content = __BUILD_MODE__ === 'effect' && format !== 'interactive' && hasEditionBlocks(source)
-    ? editionDocument(source, 'teacher')
-    : source
+export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | 'interactive' = 'document', contentsTitle?: string, content = editor.state.doc): string {
   const raw = getHTMLFromFragment(content.content, editor.schema)
   const doc = new DOMParser().parseFromString(`<div id="__export_root">${raw}</div>`, 'text/html')
   const root = doc.getElementById('__export_root')

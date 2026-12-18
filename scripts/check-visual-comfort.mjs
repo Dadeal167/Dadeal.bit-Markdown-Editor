@@ -179,7 +179,7 @@ async function checkTypography(page, online) {
 async function checkOutline(page) {
   await composeDraft(page)
   await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('group', { name: '演示与视图', exact: true }).getByRole('button', { name: '大纲', exact: true }).click()
+  await page.getByRole('group', { name: '阅读与视图', exact: true }).getByRole('button', { name: '大纲', exact: true }).click()
   const outline = page.getByRole('complementary', { name: '大纲' })
   await outline.waitFor()
   const active = outline.locator('button[aria-current="location"]')
@@ -206,7 +206,7 @@ async function checkOutline(page) {
   await outline.getByRole('button', { name: '展开 甲章' }).click()
   await outline.getByRole('button', { name: '上移 乙章', exact: true }).click()
   assert.deepEqual(await page.locator(prose + ' h1').allTextContents(), ['乙章', '甲章'])
-  await outline.getByRole('button', { name: '关闭大纲' }).click()
+  await page.getByRole('button', { name: '收起导航栏' }).click()
 }
 
 async function checkAssistant(page) {

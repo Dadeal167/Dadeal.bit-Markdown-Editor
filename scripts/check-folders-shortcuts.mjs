@@ -232,6 +232,8 @@ try {
   await page.keyboard.press('Control+Alt+o')
   await navigation.getByRole('tab', { name: '大纲', selected: true }).waitFor()
   await navigation.locator('.zh-outline').waitFor()
+  assert.equal(await navigation.locator('.zh-outline__head, .zh-outline__close').count(), 0)
+  await navigation.locator('.zh-outline > .zh-outline__option:first-child').filter({ hasText: '导出时添加目录' }).waitFor()
   await navigation.getByRole('tab', { name: '本地目录' }).click()
   await button(navigation, '选择文件夹').waitFor()
   for (const width of [900, 390]) {

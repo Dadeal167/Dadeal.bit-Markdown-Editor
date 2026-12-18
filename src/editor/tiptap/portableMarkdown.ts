@@ -46,6 +46,17 @@ const installed = new WeakSet<MarkdownIt>()
 function registerPortableBlocks(md: MarkdownIt) {
   if (installed.has(md)) return
   installed.add(md)
+  // Treat legacy metadata as visible text. Fenced and inline code are already separate tokens.
+  const legacy = /^<!--\s*\/?dadealbit:edition\b[^<>]*-->$/i
+  const escapeMarker = (raw: string) => md.utils.escapeHtml(raw.trim())
+  for (const rule of ['html_block', 'html_inline'] as const) {
+    const render = md.renderer.rules[rule]!
+    md.renderer.rules[rule] = (tokens, index, options, env, self) => {
+      const raw = tokens[index].content
+      if (!legacy.test(raw.trim())) return render(tokens, index, options, env, self)
+      return rule === 'html_block' ? '<p>' + escapeMarker(raw) + '</p>\n' : escapeMarker(raw)
+    }
+  }
   md.core.ruler.before('inline', 'dadealbit_portable_blocks', ({ tokens }) => {
     for (let index = 0; index < tokens.length - 2; index++) {
       const opening = tokens[index]

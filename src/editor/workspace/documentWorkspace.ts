@@ -1,11 +1,9 @@
 import MarkdownIt from 'markdown-it'
-import { WIKI_LINK, parseWikiLink, registerWikiLinks } from '../tiptap/WikiLink'
 import { replaceMathSpans } from '../tiptap/mathMarkdown'
 import { localFileMatches, markdownHash, readLocalMarkdown, serializeLocalMarkdown, writeLocalMarkdown,
   type LocalDirectoryHandle, type LocalFileHandle } from '../localMarkdownFile'
 
 export const workspaceMarkdown = new MarkdownIt({ html: true })
-registerWikiLinks(workspaceMarkdown)
 
 export interface WorkspaceFile {
   path: string
@@ -56,27 +54,11 @@ export function normalizeWorkspacePath(path: string) {
 }
 
 const fold = (value: string) => value.normalize('NFC').toLowerCase()
-const stem = (path: string) => path.replace(/\.(?:md|markdown)$/i, '')
 
 function existingPath(paths: readonly string[], name: string, key: (path: string) => string = (path) => path) {
   const exact = paths.filter((path) => key(path) === name)
   if (exact.length) return exact
   return paths.filter((path) => fold(key(path)) === fold(name))
-}
-
-export function resolveWikiPath(paths: readonly string[], from: string, name: string) {
-  if (!name) return paths.includes(from) ? from : undefined
-  const candidates = name.startsWith('/') ? [normalizeWorkspacePath(name)]
-    : [normalizeWorkspacePath(parentPath(from) + name), normalizeWorkspacePath(name)]
-  const key = (path: string) => /\.(?:md|markdown)$/i.test(name) ? path : stem(path)
-  for (const candidate of new Set(candidates)) {
-    if (!candidate) continue
-    const matching = existingPath(paths, candidate, key)
-    if (matching.length) return matching.length === 1 ? matching[0] : undefined
-  }
-  if (name.includes('/')) return undefined
-  const matching = existingPath(paths, name, (path) => key(path.slice(parentPath(path).length)))
-  return matching.length === 1 ? matching[0] : undefined
 }
 
 export const headingSlug = (value: string) => fold(value.trim()).replace(/[^\p{L}\p{N}_\s-]/gu, '').replace(/\s+/g, '-')
@@ -94,32 +76,6 @@ export function workspaceHeadings(markdown: string) {
     level: Number(token.tag.slice(1)),
     line: (token.map?.[0] ?? 0) + 1,
   }] : [])
-}
-
-// 通过 Markdown 解析器排除代码块、行内代码和转义链接，同时保留源码位置。
-export function wikiOccurrences(markdown: string) {
-  if (!markdown.includes('[[')) return []
-  let marker = '\uE000'
-  while (markdown.includes(marker)) marker += '\uE001'
-  const candidates: { at: number; raw: string }[] = []
-  const marked = markdown.replace(WIKI_LINK, (raw: string, _name, _fragment, _alias, at: number) => {
-    if (!parseWikiLink(raw)) return raw
-    const index = candidates.push({ raw, at }) - 1
-    return raw.slice(0, -2) + marker + index + '\uE002]]'
-  })
-  const valid: typeof candidates = []
-  for (const token of workspaceMarkdown.parse(marked.includes('$') ? replaceMathSpans(marked).md : marked, {})) {
-    for (const child of token.children ?? []) {
-      if (child.type !== 'wiki_link_open') continue
-      const raw = child.attrGet('data-wiki-link') ?? ''
-      const tagged = raw.lastIndexOf(marker)
-      if (tagged >= 0) {
-        const candidate = candidates[Number(raw.slice(tagged + marker.length, -3))]
-        if (candidate) valid.push(candidate)
-      }
-    }
-  }
-  return valid.sort((a, b) => a.at - b.at)
 }
 
 export function markdownFileLink(from: string, destination: string) {
@@ -173,34 +129,9 @@ function standardOccurrences(markdown: string) {
   return candidates.filter((_link, index) => ids.has(index))
 }
 
-export function workspaceBacklinks(files: WorkspaceFile[], target: string, drafts: ReadonlyMap<string, string>) {
-  const paths = files.map((file) => file.path)
-  return files.filter((file) => file.path !== target).flatMap((file) => {
-    const md = drafts.get(file.path) ?? file.source?.markdown ?? ''
-    const wiki = wikiOccurrences(md).filter(({ raw }) => {
-      const link = parseWikiLink(raw)
-      return link && resolveWikiPath(paths, file.path, link.name) === target
-    }).length
-    const count = wiki + standardOccurrences(md).filter(({ destination }) => resolveMarkdownPath(paths, file.path, destination) === target).length
-    return count ? [{ file, count }] : []
-  })
-}
-
 export function renamedWorkspaceLinks(markdown: string, paths: string[], from: string, oldPath: string, newPath: string) {
-  const nextPaths = paths.map((path) => path === oldPath ? newPath : path)
-  const links = wikiOccurrences(markdown).filter(({ raw }) => {
-    const link = parseWikiLink(raw)
-    return link?.name && resolveWikiPath(paths, from, link.name) === oldPath
-  })
   const name = newPath.slice(parentPath(newPath).length)
-  const changes = links.map(({ at, raw }) => {
-    const link = parseWikiLink(raw)!
-    const includeExtension = /\.(?:md|markdown)$/i.test(link.name)
-    const relative = parentPath(link.name) + (includeExtension ? name : stem(name))
-    const replacement = resolveWikiPath(nextPaths, from === oldPath ? newPath : from, relative) === newPath
-      ? relative : '/' + (includeExtension ? newPath : stem(newPath))
-    return { at, raw, replacement: '[[' + replacement + link.fragment + link.alias + ']]' }
-  })
+  const changes: { at: number; raw: string; replacement: string }[] = []
   const filename = name.replace(/[ %<>()]/g, (char) => '%' + char.codePointAt(0)!.toString(16).toUpperCase())
   for (const { at, raw, destination } of standardOccurrences(markdown)) {
     if (resolveMarkdownPath(paths, from, destination) !== oldPath) continue

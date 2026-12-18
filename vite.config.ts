@@ -185,6 +185,17 @@ export default defineConfig(({ mode }) => {
             },
           },
         }
-      : online ? { outDir: onlineSpine ? 'dist/online-spine' : 'dist/online', manifest: true } : {},
+      : online ? {
+          outDir: onlineSpine ? 'dist/online-spine' : 'dist/online',
+          manifest: true,
+          rollupOptions: {
+            output: {
+              // Keep the stable editor framework cacheable across application updates.
+              manualChunks(id) {
+                if (/\/node_modules\/(?:react|react-dom|scheduler|@tiptap|prosemirror-[^/]+)\//.test(id)) return 'editor-core'
+              },
+            },
+          },
+        } : {},
   }
 })

@@ -5,7 +5,6 @@ import { docLabel, type Doc } from './documents'
 
 interface Props {
   editor: Editor | null
-  open: boolean
   docs: Doc[]
   currentId: string
   onSwitch(id: string): boolean
@@ -24,7 +23,7 @@ const MAX_LISTED = 50
  * 下面还挂一个**结果列表**：每条把命中那段原文连同前后文完整显示出来，
  * 点一下就跳过去。只给「3/17」这种序号是看不出哪一处在哪儿的。
  */
-export default function SearchBox({ editor, open, docs, currentId, onSwitch, onClose }: Props) {
+export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }: Props) {
   const [query, setQuery] = useState('')
   const [current, setCurrent] = useState(0)
   const [replacing, setReplacing] = useState(false)
@@ -36,11 +35,11 @@ export default function SearchBox({ editor, open, docs, currentId, onSwitch, onC
   const listRef = useRef<HTMLDivElement | null>(null)
 
   const subscribe = useMemo(() => (refresh: () => void) => {
-    if (!editor || !open) return () => {}
+    if (!editor) return () => {}
     editor.on('transaction', refresh)
     return () => { editor.off('transaction', refresh) }
-  }, [editor, open])
-  const doc = useSyncExternalStore(subscribe, () => editor && open ? editor.state.doc : null)
+  }, [editor])
+  const doc = useSyncExternalStore(subscribe, () => editor ? editor.state.doc : null)
   const matches = useMemo(() => doc && !allDocs ? findMatches(doc, query) : [], [doc, query, allDocs])
   const hasTextMatch = useMemo(() => replacing && doc !== null && findMatches(doc, query, 1, false).length > 0,
     [doc, query, replacing])
@@ -48,7 +47,7 @@ export default function SearchBox({ editor, open, docs, currentId, onSwitch, onC
   const safe = total ? Math.min(current, total - 1) : 0
   const documentResults = useMemo(() => {
     const keyword = deferredQuery.trim()
-    if (!open || !allDocs || !editor || !keyword) return []
+    if (!allDocs || !editor || !keyword) return []
     const results = []
     for (const item of docs) {
       const label = docLabel(item)
@@ -58,45 +57,34 @@ export default function SearchBox({ editor, open, docs, currentId, onSwitch, onC
       if (titleMatch || matches.length) results.push({ id: item.id, label, match: matches[0] })
     }
     return results
-  }, [open, allDocs, editor, deferredQuery, docs, currentId, doc])
+  }, [allDocs, editor, deferredQuery, docs, currentId, doc])
 
   // 打开时清空并聚焦（每次打开都是新的一次搜索）
   useEffect(() => {
-    if (!open) return
-    setQuery('')
-    setCurrent(0)
-    setReplacing(false)
-    setReplacement('')
-    setMessage('')
-    setAllDocs(false)
-    editor && setSearch(editor, { query: '', current: 0 })
     const t = window.setTimeout(() => inputRef.current?.focus(), 30)
     return () => window.clearTimeout(t)
-  }, [open, editor])
+  }, [editor])
 
   // 关键词或当前项变了：同步给插件（重画高亮）并把当前命中滚进视野
   useEffect(() => {
-    if (!editor || !open) return
+    if (!editor) return
     setSearch(editor, { query: allDocs ? '' : query, current: safe })
     if (!allDocs) scrollToMatch(editor, matches[safe])
-  }, [editor, open, query, safe, matches, allDocs])
+  }, [editor, query, safe, matches, allDocs])
 
   /* 当前那条在列表里跟着滚 —— 用回车翻的时候，列表得自己跟上，
      否则翻到第 20 条时列表还停在开头，看不出跳到哪了 */
   useEffect(() => {
-    if (!open || !total) return
+    if (!total) return
     const box = listRef.current
     const item = box?.querySelector<HTMLElement>(`[data-idx="${safe}"]`)
     item?.scrollIntoView({ block: 'nearest' })
-  }, [open, safe, total])
+  }, [safe, total])
 
-  // 关掉时清掉高亮，别让黄色底色留在正文里
-  useEffect(() => {
-    if (!editor) return
-    if (!open) setSearch(editor, { query: '', current: 0 })
-  }, [editor, open])
-
-  if (!open) return null
+  // 懒加载面板关闭时卸载，同步撤掉正文中的搜索高亮。
+  useEffect(() => () => {
+    if (editor && !editor.isDestroyed) setSearch(editor, { query: '', current: 0 })
+  }, [editor])
 
   const go = (delta: number) => {
     if (!total) return

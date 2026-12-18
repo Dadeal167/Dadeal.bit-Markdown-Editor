@@ -37,7 +37,6 @@ try {
   const code = (language, config) => ({ type: 'codeBlock', attrs: { language }, content: [
     { type: 'text', text: typeof config === 'string' ? config : JSON.stringify(config, null, 2) },
   ] })
-  const edition = (kind, text) => ({ type: 'editionBlock', attrs: { kind }, content: [paragraph(text)] })
   const geometry = {
     version: 1, view: { x: 0, y: 0, sx: 36, sy: 36 },
     options: { grid: 'off', axisX: true, axisY: true, labels: true, background: '#fcfdff' },
@@ -64,8 +63,6 @@ try {
     math('(x-1)^2=x^2-2x+1'), paragraph('独立练习'),
     code('dadealbit-plot', plot),
     geometryImage('互动坐标图', geometry), geometryImage('高级圆弧图', advanced),
-    edition('hint', '先把分数约分。'),
-    code('dadealbit-quiz', { question: '用分数回答二分之一。', answers: ['1/2'] }),
     code('dadealbit-calc', 'm = 2 kg\na = 3.5 m/s²\nF = m·a =\nwrong = 3 m + 1 s ='),
   ])
   await editor.getByText('这一步可能有误').waitFor()
@@ -84,50 +81,14 @@ try {
   assert.equal(await curve.isVisible(), true)
   await page.emulateMedia({ media: 'screen' })
 
-  await page.getByTitle('更多', { exact: true }).click()
-  const toolSearch = page.getByRole('searchbox', { name: '搜索功能' })
-  assert.equal(await page.getByRole('group', { name: '演示与视图' }).locator('[data-key="teaching-mode"]').count(), 1)
-  await toolSearch.fill('板书讲课模式')
-  await toolSearch.press('Enter')
-  const teaching = page.getByRole('dialog', { name: '板书讲课模式' })
-  await teaching.getByRole('heading', { name: '推导与图像' }).waitFor()
-  assert.equal(await teaching.getByRole('slider').count(), 0)
-  for (let index = 0; index < 6; index++) await page.keyboard.press('Space')
-  assert.equal(await teaching.getByRole('slider').count(), 3)
-  const teachingCurve = teaching.locator('.handout-plot path')
-  assert.ok(await teachingCurve.getAttribute('d'))
-  await page.keyboard.press('Space')
-  const teachingPoint = teaching.locator('.handout-geometry-point[data-point-name="A"]')
-  const teachingPosition = await teachingPoint.getAttribute('aria-label')
-  await teachingPoint.press('ArrowRight')
-  assert.notEqual(await teachingPoint.getAttribute('aria-label'), teachingPosition)
-  await teaching.getByRole('button', { name: '红笔' }).click()
-  const overlay = teaching.locator('.zh-teaching__body > canvas')
-  const area = await overlay.boundingBox()
-  await page.mouse.move(area.x + 90, area.y + 100)
-  await page.mouse.down()
-  await page.mouse.move(area.x + 180, area.y + 180, { steps: 6 })
-  await page.mouse.up()
-  assert.equal(await overlay.evaluate((canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data.some(Boolean)), true)
-  await page.keyboard.press('Escape')
-  await teaching.waitFor({ state: 'hidden' })
-
   const output = await save('interactive-html')
   const saved = resolve('.probe', 'learning-tools', 'standalone.html')
   await mkdir(resolve('.probe', 'learning-tools'), { recursive: true })
   await output.saveAs(saved)
-  assert.match(await readFile(saved, 'utf8'), /<details class="handout-disclosure">/)
   const offlinePage = await context.newPage()
   await offlinePage.route(/^https?:/, (route) => route.abort())
   offlinePage.on('pageerror', (error) => errors.push(error.message))
   await offlinePage.goto(pathToFileURL(saved).href)
-  const disclosure = offlinePage.locator('details.handout-disclosure').first()
-  assert.equal(await disclosure.getAttribute('open'), null)
-  await disclosure.locator('summary').click()
-  await disclosure.getByText('先把分数约分。').waitFor()
-  await offlinePage.getByRole('textbox', { name: '用分数回答二分之一。' }).fill('2/4')
-  await offlinePage.getByRole('button', { name: '检查答案' }).click()
-  await offlinePage.getByRole('status').getByText('回答正确。').waitFor()
   const exportedPlot = offlinePage.locator('.handout-plot')
   const exportedCurve = exportedPlot.locator('path')
   const initial = await exportedCurve.getAttribute('d')
@@ -260,7 +221,7 @@ try {
   })
   await warningCount(2)
   assert.deepEqual(errors, [])
-  console.log('推导、单位、函数图、几何图、讲课、离线答题、公式转写、草稿纸、知识依赖和 Word 图像通过。')
+  console.log('推导、单位、函数图、几何图、离线交互、公式转写、草稿纸、知识依赖和 Word 图像通过。')
 } finally {
   await browser.close()
 }

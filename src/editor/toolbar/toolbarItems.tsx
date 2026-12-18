@@ -58,10 +58,6 @@ export interface ToolbarHandlers {
   toggleWritingFocus?: () => void
   toggleReadingMode?: () => void
   toggleScratchPad?: () => void
-  openTeachingMode?: () => void
-  openSlideDeck(): void
-  openBacklinks(): void
-  openKnowledgeGraph(): void
   openAcademicAssistant(): void
   toggleAcademicAssistant(): void
   academicAssistantOpen: boolean
@@ -75,11 +71,8 @@ export interface ToolbarHandlers {
   autoFadeChrome: boolean
   toggleAutoFadeChrome(): void
   openWritingGoal(): void
-  openPracticeTools?: () => void
-  openVariantTools?: () => void
-  insertLectureBlock?: (language: 'dadealbit-plot' | 'dadealbit-quiz') => void
+  insertLectureBlock?: (language: 'dadealbit-plot') => void
   insertQuantityBlock?: () => void
-  markEditionBlock?: () => void
   openEquationTools?: () => void
   openObjectTools?: () => void
   openAssetManager?: () => void
@@ -194,7 +187,7 @@ function insertion(api: EditorApi, handlers: ToolbarHandlers): ToolbarItem[] {
         table,
         { key: 'link', label: '链接', shortcut: 'link', keywords: '插入链接 超链接 网址 link', icon: <IconLink />, onClick: handlers.openLink },
         { key: 'video', label: '视频', keywords: '插入视频 bilibili YouTube', icon: <IconVideo />, onClick: handlers.openVideo },
-        { key: 'hr', label: '分割线', keywords: '分页 分隔线 幻灯片 slide break', icon: <IconHr />, onClick: () => api.insertHr() },
+        { key: 'hr', label: '分割线', keywords: '分页 分隔线 break', icon: <IconHr />, onClick: () => api.insertHr() },
         ...(handlers.insertCallout ? [{ key: 'callout', label: '提示块', keywords: 'Callout TIP NOTE 警告 定理', onClick: handlers.insertCallout }] : []),
         ...(handlers.toggleTaskList ? [{ key: 'tasks', label: '任务清单', keywords: 'TODO 复选框 待办 checklist', onClick: handlers.toggleTaskList }] : []),
       ]),
@@ -208,11 +201,8 @@ function insertion(api: EditorApi, handlers: ToolbarHandlers): ToolbarItem[] {
       ]),
       ...section('讲义与学术', [
         ...(scholar ? [{ key: 'statements', label: '数学结构块', keywords: '定理 证明 例题', onClick: () => scholar('statements') }] : []),
-        ...(handlers.markEditionBlock ? [{ key: 'edition-block', label: '分版标记（题干/提示/答案）',
-          keywords: '标记题目、提示、答案或解析 分版 学生版 试题', onClick: handlers.markEditionBlock }] : []),
         ...(handlers.insertLectureBlock ? [
           { key: 'handout-plot', label: '交互函数图', keywords: '插入交互函数图 坐标 绘图 参数 滑块 plot 曲线', onClick: () => handlers.insertLectureBlock?.('dadealbit-plot') },
-          { key: 'handout-quiz', label: '讲义填空', keywords: '插入讲义填空 答题 练习 自动判断', onClick: () => handlers.insertLectureBlock?.('dadealbit-quiz') },
         ] : []),
         ...(handlers.insertQuantityBlock ? [{ key: 'quantity-block', label: '单位计算', keywords: '插入单位计算 物理 单位 量纲 计算',
           onClick: handlers.insertQuantityBlock }] : []),
@@ -241,9 +231,7 @@ function moreMenu(api: EditorApi, handlers: ToolbarHandlers,
   return {
     key: 'more', label: '更多', icon: <IconMore />, searchable: true,
     menu: [
-      ...section('演示与视图', [
-        { key: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 幻灯片 四季 放映 slides', onClick: handlers.openSlideDeck },
-        ...(handlers.openTeachingMode ? [{ key: 'teaching-mode', label: '板书讲课模式', keywords: '演示 讲义 幻灯片 红笔 激光笔', onClick: handlers.openTeachingMode }] : []),
+      ...section('阅读与视图', [
         ...(handlers.toggleReadingMode ? [{ key: 'reading-mode', label: '阅读模式', shortcut: 'readingMode',
           keywords: '只读 沉浸', onClick: handlers.toggleReadingMode }] : []),
         outline,
@@ -260,13 +248,9 @@ function moreMenu(api: EditorApi, handlers: ToolbarHandlers,
           { key: 'statement-dependencies', label: '知识依赖', keywords: '定理 引理 循环引用 前置知识', onClick: () => scholar('dependencies') },
         ] : []),
         ...(handlers.openObjectTools ? [{ key: 'object-tools', label: '图表题注与引用', onClick: handlers.openObjectTools }] : []),
-        { key: 'backlinks', label: '反向链接', keywords: '出链 双链 引用 backlinks', onClick: handlers.openBacklinks },
-        { key: 'knowledge-graph', label: '知识图谱', keywords: '草稿 关系 SVG graph', onClick: handlers.openKnowledgeGraph },
-        ...(handlers.openPracticeTools ? [{ key: 'practice-tools', label: '练习与错题本', keywords: '复习 错题 卡片', onClick: handlers.openPracticeTools }] : []),
-        ...(handlers.openVariantTools ? [{ key: 'variant-tools', label: '参数化出题', keywords: '变式 一题多变 试卷', onClick: handlers.openVariantTools }] : []),
       ]),
       ...section('源码与体检', [
-        ...(handlers.openWorkspace ? [{ key: 'open-workspace', label: '本地工作区', keywords: '反向链接 文件树', onClick: handlers.openWorkspace }] : []),
+        ...(handlers.openWorkspace ? [{ key: 'open-workspace', label: '本地工作区', keywords: '文件树 跨文件搜索', onClick: handlers.openWorkspace }] : []),
         ...(handlers.openMarkdownSource ? [{ key: 'markdown-source', label: '编辑 Markdown 源码', keywords: '原文 校对 source', onClick: handlers.openMarkdownSource }] : []),
         ...(handlers.openAssetManager ? [{ key: 'asset-manager', label: '素材管理与断链修复', keywords: '本地图片 GIF 视频 重连 保存远程素材 离线 网络图片', onClick: handlers.openAssetManager }] : []),
         ...(handlers.openExportPreflight ? [{ key: 'export-preflight', label: '导出前检查', keywords: '预检 审校', onClick: handlers.openExportPreflight }] : []),
