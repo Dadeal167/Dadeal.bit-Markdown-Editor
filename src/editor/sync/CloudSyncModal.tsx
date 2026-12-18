@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import type { Doc } from '../documents'
 import { getCloudSyncClient } from './cloudClient'
@@ -7,10 +7,10 @@ import { listCloudDocuments, readCloudDocument, writeCloudDocument,
   type CloudDocumentBinding, type CloudDocumentSummary } from './cloudDocuments'
 import { listShares, publishShare, revokeShare, shareUrl, type DocumentShare } from './cloudShares'
 import { versionChanges } from '../workspace/versionChanges'
+import type { AuthMode, AuthPhase } from './CloudAuthForm'
 import './cloudSync.css'
 
-const RETURN_URL = 'https://dadealbit.xyz/editor/'
-type AuthMode = 'login' | 'register' | 'reset' | 'recovery'
+const CloudAuthForm = lazy(() => import('./CloudAuthForm'))
 
 interface Props {
   onClose(): void
@@ -33,19 +33,6 @@ function diffPreview(markdown: string) {
   return compact.length > 4000 ? compact.slice(0, 4000) + '\n…' : compact
 }
 
-const authLabels: Record<AuthMode, string> = {
-  login: '登录', register: '注册', reset: '发送重置链接', recovery: '保存新密码',
-}
-
-function authError(error: { code?: string; status?: number }) {
-  if (error.code === 'invalid_credentials') return '邮箱或密码有误。'
-  if (error.code === 'email_not_confirmed') return '请先点击验证邮件里的链接。'
-  if (error.status === 429) return '操作过于频繁，请稍后再试。'
-  if (error.code === 'weak_password') return '密码没有达到安全要求。请使用更长的密码。'
-  if (error.code === 'same_password') return '请使用一个不同的新密码。'
-  return '账号操作失败。请检查网络和输入信息后重试。'
-}
-
 export default function CloudSyncModal(props: Props) {
   if (!cloudConfig) return null
   return <CloudPanel {...props} config={cloudConfig} />
@@ -58,10 +45,10 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   const [client] = useState<SupabaseClient>(() => getCloudSyncClient(config))
   const [session, setSession] = useState<Session | null | undefined>()
   const [mode, setMode] = useState<AuthMode>('login')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [authPhase, setAuthPhase] = useState<AuthPhase>('idle')
   const [items, setItems] = useState<CloudDocumentSummary[]>()
-  const [busy, setBusy] = useState(false)
+  const [cloudBusy, setCloudBusy] = useState(false)
+  const busy = cloudBusy || authPhase === 'busy' || authPhase === 'github'
   const [feedback, setFeedback] = useState('')
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState<Conflict>()
@@ -72,7 +59,14 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   const shareSectionRef = useRef<HTMLElement>(null)
   const userRef = useRef<string | undefined>(undefined)
   const attemptedRetry = useRef(false)
+  // Supabase can emit SIGNED_IN before signInWithPassword resolves. Keep the submit
+  // button mounted through its success transition without delaying the session itself.
+  const showAuth = !session || mode === 'recovery' || authPhase !== 'idle'
   const userId = session?.user.id
+  const finishAuth = useCallback(() => {
+    setAuthPhase('idle')
+    setMode(previous => previous === 'reset' ? previous : 'login')
+  }, [])
 
   useEffect(() => {
     const node = dialog.current
@@ -88,7 +82,10 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
         setCopiedLink('')
       }
       if (event === 'PASSWORD_RECOVERY') setMode('recovery')
-      if (event === 'SIGNED_OUT') setMode('login')
+      if (event === 'SIGNED_OUT') {
+        setMode('login')
+        setAuthPhase('idle')
+      }
       setSession(next)
     })
     return () => { subscription.unsubscribe(); node?.close() }
@@ -114,55 +111,14 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     return () => { active = false }
   }, [client, mode, userId])
 
-  const auth = async (event: FormEvent) => {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    setError('')
-    setFeedback('')
-    try {
-      const address = email.trim()
-      if (mode === 'reset') {
-        const { error } = await client.auth.resetPasswordForEmail(address, { redirectTo: RETURN_URL })
-        if (error) { setError(authError(error)); return }
-        setFeedback('如果该邮箱已注册，你将收到重置链接。')
-      } else if (mode === 'recovery') {
-        const { error } = await client.auth.updateUser({ password })
-        if (error) { setError(authError(error)); return }
-        setMode('login')
-        setFeedback('密码已更新。')
-      } else if (mode === 'register') {
-        const { data, error } = await client.auth.signUp({ email: address, password, options: { emailRedirectTo: RETURN_URL } })
-        if (error) { setError(authError(error)); return }
-        if (!data.session) {
-          setMode('login')
-          setFeedback('请查看验证邮件，确认邮箱后即可登录。')
-        }
-      } else {
-        const { error } = await client.auth.signInWithPassword({ email: address, password })
-        if (error) { setError(authError(error)); return }
-      }
-      setPassword('')
-    } catch {
-      setError('账号操作失败。请检查网络连接后重试。')
-    } finally { setBusy(false) }
-  }
-
-  const changeMode = (next: AuthMode) => {
-    setMode(next)
-    setPassword('')
-    setError('')
-    setFeedback('')
-  }
-
   const runCloudTask = async (task: () => Promise<void>) => {
     if (busy) return
-    setBusy(true)
+    setCloudBusy(true)
     setFeedback('')
     setError('')
     try { await task() }
     catch (cause) { setError(cause instanceof Error ? cause.message : '云端操作失败，请稍后重试。') }
-    finally { setBusy(false) }
+    finally { setCloudBusy(false) }
   }
 
   const refresh = async (id: string) => {
@@ -203,16 +159,16 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   }
 
   useEffect(() => {
-    if (attemptedRetry.current || !retryDocumentId || !userId || mode !== 'login' || busy) return
+    if (attemptedRetry.current || !retryDocumentId || !userId || showAuth || busy) return
     attemptedRetry.current = true
     try { if (getCurrentDoc().id === retryDocumentId) save() } catch { /* 用户可在面板上再试 */ }
-  }, [busy, getCurrentDoc, mode, retryDocumentId, userId])
+  }, [busy, getCurrentDoc, showAuth, retryDocumentId, userId])
 
   useEffect(() => {
     if (focusShare && session && shareSectionRef.current) {
       shareSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
-  }, [focusShare, session])
+  }, [focusShare, session, showAuth])
 
   const publish = () => {
     if (!userId || !window.confirm('创建或更新公开的只读快照？任何获得链接的人都能阅读。标记为提示、答案或解析的版本区块仅保留在你的草稿中。')) return
@@ -279,31 +235,16 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     </header>
     <div className="zh-modal__body zh-cloud-body" aria-busy={busy}>
       {session === undefined ? <p role="status">正在读取登录状态…</p> :
-        !session || mode === 'recovery' ? <form className="zh-cloud-form" onSubmit={auth}>
-          {focusShare && mode !== 'recovery' && <p className="zh-cloud-note">登录云端账号后，即可为当前文档一键生成公开只读分享链接（对方无需登录即可阅读并复制到自己的编辑器）。</p>}
-          {mode !== 'recovery' && <label>邮箱
-            <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          </label>}
-          {mode !== 'reset' && <label>{mode === 'recovery' ? '新密码' : '密码'}
-            <input type="password" minLength={mode === 'login' ? undefined : 6} required
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password}
-              onChange={(event) => setPassword(event.target.value)} />
-          </label>}
-          <div className="zh-cloud-actions">
-            <button type="submit" className="zh-btn-solid" disabled={busy}>{authLabels[mode]}</button>
-            {mode === 'login' ? <>
-              <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => changeMode('register')}>注册账号</button>
-              <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => changeMode('reset')}>忘记密码</button>
-            </> : mode !== 'recovery' && <button type="button" className="zh-btn-plain" disabled={busy}
-              onClick={() => changeMode('login')}>返回登录</button>}
-          </div>
-        </form> : <>
+        showAuth ? <Suspense fallback={<p role="status">正在加载登录表单…</p>}>
+          <CloudAuthForm client={client} config={config} mode={mode} phase={authPhase} focusShare={focusShare}
+            setMode={setMode} setPhase={setAuthPhase} setError={setError} setFeedback={setFeedback} onDone={finishAuth} />
+        </Suspense> : <>
           <div className="zh-cloud-account">
             <span>{session.user.email}</span>
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(async () => {
               const { error } = await client.auth.signOut({ scope: 'local' })
               if (error) throw new Error('无法退出登录，请稍后重试。')
-              changeMode('login')
+              setMode('login')
             })}>退出登录</button>
           </div>
           <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、动图和排版设置会一并同步。</p>
@@ -356,7 +297,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             </ul>}
           </section>
         </>}
-      {busy && <p className="zh-cloud-note" role="status">正在处理…</p>}
+      {cloudBusy && <p className="zh-cloud-note" role="status">正在处理…</p>}
       {feedback && <p className="zh-cloud-note" role="status">{feedback}</p>}
       {error && <p className="zh-cloud-error" role="alert">{error}</p>}
     </div>

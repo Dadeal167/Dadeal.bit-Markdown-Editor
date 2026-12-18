@@ -4271,6 +4271,13 @@ textarea::placeholder {
   font-size: 11px;
 }
 
+.zh-feedback__github {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 10px;
+  margin: 2px 0 16px;
+}
+
 .zh-feedback__alt {
   margin-top: 10px;
   color: var(--zh-secondary);

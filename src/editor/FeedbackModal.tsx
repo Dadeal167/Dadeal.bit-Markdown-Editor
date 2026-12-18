@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { GitHubCat } from './github/GitHubCat'
 import { useEscapeClose } from './useEscapeClose'
 import {
   FEEDBACK_MAIL,
@@ -9,7 +10,6 @@ import {
 } from './usageTime'
 
 interface Props {
-  open: boolean
   onClose(): void
   /** 当前文档字数（状态栏那个数） */
   wordCount: number
@@ -21,43 +21,16 @@ interface Props {
 
 type CopyState = 'idle' | 'done' | 'fail'
 
-/**
- * 「更多 → 使用反馈」：把统计信息填好，复制走就能发邮件。
- *
- * **为什么把"复制"当主按钮，而不是"用邮件发送"**：
- * 那个按钮是个 `mailto:` 链接，实测有三个坑，全都表现为"点了没反应"：
- *   1. 电脑没装 / 没配默认邮件客户端 → 浏览器什么都不做（最常见）
- *   2. 用 Gmail / QQ 邮箱网页版的人，mailto 拉起的是系统邮件程序，不是他平时写信的地方
- *   3. Windows 对 mailto 长度有限制（约 2048 字符），超了会静默失败
- * 所以主路径改成：**一键复制收件人 + 标题 + 正文**，然后下面给几个常用邮箱的网页版入口，
- * 粘进去就能发。`mailto` 留成次选，并写明"没反应就用上面那个"。
- */
-export default function FeedbackModal({ open, onClose, wordCount, sessionMs, totalMs }: Props) {
+/** GitHub 链接直接打开，邮件反馈只有用户主动复制或发起邮件时才离开编辑器。 */
+export default function FeedbackModal({ onClose, wordCount, sessionMs, totalMs }: Props) {
   const [copied, setCopied] = useState<CopyState>('idle')
   const [mailCopied, setMailCopied] = useState(false)
-  /**
-   * 反馈正文：**可以自己改**（用户要求"加上可以修改内容的功能"）。
-   *
-   * 每次「打开」都按最新统计重新生成一份；但用户一旦改过（touched），就不再覆盖 ——
-   * 一边写一边看着时长在跳、正文被重写，是最气人的那种体验。
-   * 想回到自动那份，界面上有「恢复自动内容」。
-   */
-  const [draft, setDraft] = useState('')
-  const [touched, setTouched] = useState(false)
-  const wasOpen = useRef(false)
-  useEscapeClose(open, onClose)
-
-  useEffect(() => {
-    if (open && !wasOpen.current) {
-      setDraft(feedbackBody({ wordCount, sessionMs, totalMs }))
-      setTouched(false)
-    }
-    wasOpen.current = open
-  }, [open, wordCount, sessionMs, totalMs])
-
-  if (!open) return null
-
   const stats = { wordCount, sessionMs, totalMs }
+  // 仅在本次弹窗挂载时取一次统计快照，避免计时更新覆盖用户编辑。
+  const [draft, setDraft] = useState(() => feedbackBody(stats))
+  const [touched, setTouched] = useState(false)
+  useEscapeClose(true, onClose)
+
   /* 编辑过的正文才拿去复制 / 发信；没编辑过时 draft 就是自动生成的那份 */
   const body = draft || feedbackBody(stats)
   const mailto = feedbackMailto(stats, body)
@@ -102,20 +75,19 @@ export default function FeedbackModal({ open, onClose, wordCount, sessionMs, tot
         <div className="zh-modal__head">
           <span>
             使用反馈
-            <span className="zh-modal__sub">发到 {FEEDBACK_MAIL}</span>
+            <span className="zh-modal__sub">{FEEDBACK_MAIL}</span>
           </span>
           <button type="button" className="zh-modal__close" onClick={onClose} aria-label="关闭">
             ✕
           </button>
         </div>
         <div className="zh-modal__body">
+          <nav className="zh-feedback__github" aria-label="GitHub 反馈">
+            <GitHubCat href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose">报告问题或建议功能</GitHubCat>
+            <GitHubCat href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/discussions">加入讨论</GitHubCat>
+          </nav>
           <div className="zh-zhihu__msg">
-            遇到问题、或者想要什么功能，都欢迎告诉我。
-            <br />
-            下面这段是<b>反馈的正文</b>，<b>可以直接在这里改</b>（想说什么写在开头那两行空行里就行），
-            点第 1 步那个按钮复制走，粘到你平时用的邮箱里发出去。
-            <br />
-            <b>不会带上你的文档内容</b> —— 只有你写的这段话，加上字数和使用时长这几个数字。
+            也可以通过邮件反馈。下方正文可以编辑，默认只附字数和使用时长，<b>不会带上你的文档内容</b>。
           </div>
 
           <div className="zh-feedback__todo">
@@ -183,13 +155,6 @@ export default function FeedbackModal({ open, onClose, wordCount, sessionMs, tot
             }}
           />
 
-          <div className="zh-feedback__alt">
-            <a className="zh-feedback__mailto" href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose"
-              target="_blank" rel="noopener noreferrer">报告问题或建议功能</a>
-            {' · '}
-            <a className="zh-feedback__mailto" href="https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/discussions"
-              target="_blank" rel="noopener noreferrer">加入讨论</a>
-          </div>
           <div className="zh-feedback__alt">
             装过邮件客户端的话，也可以直接
             <a className="zh-feedback__mailto" href={mailto} onClick={onClose}>

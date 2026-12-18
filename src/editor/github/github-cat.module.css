@@ -1,0 +1,45 @@
+/* The SVG rim and the button always paint from the same opaque colour. */
+.button {
+  --stage-plain: var(--zh-hover);
+  --ul-fg: var(--zh-text);
+  --cat: var(--stage-plain);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  padding: 0 16px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--zh-line);
+  background-color: var(--cat);
+  color: var(--ul-fg);
+  text-decoration: none;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.button:disabled { opacity: .65; cursor: default; }
+.button:focus-visible { outline: 2px solid var(--zh-blue); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .button:not(:disabled):hover { --cat: color-mix(in srgb, var(--ul-fg) 6%, var(--stage-plain)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .button { transition: transform 150ms ease-out; }
+  .button:not(:disabled):active { transform: scale(.985); }
+}
+
+.mark { display: block; flex: none; }
+.mark svg { display: block; }
+
+/* At rest it is GitHub's mark and nothing else. Once the cat stirs, the mark is a plain disc and the cat is ours. */
+.disc { display: none; }
+.button[data-alive] .whole { display: none; }
+.button[data-alive] .disc { display: block; }
+
+.cat { position: absolute; inset: 0; display: none; width: 100%; height: 100%; max-width: none; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.button[data-alive] .cat { display: block; }
+.ink { color: currentColor; fill: currentColor; stroke: currentColor; }
+.ground { color: var(--cat); fill: var(--cat); stroke: var(--cat); }

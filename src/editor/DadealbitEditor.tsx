@@ -35,7 +35,6 @@ import type { SavedPlot } from './plots/plotState'
 import LinkModal from './LinkModal'
 import VideoModal from './VideoModal'
 import HelpModal from './HelpModal'
-import FeedbackModal from './FeedbackModal'
 import ExportFeedback, { type ExportEffect } from './ExportFeedback'
 import './interfaceEffects.css'
 import SearchBox from './SearchBox'
@@ -160,6 +159,7 @@ const SAVE_DELAY_MS = 1200
 const LOCAL_FILE_EDITING = __BUILD_MODE__ === 'effect'
 const ZHIHU_LINK_IMPORT = LOCAL_FILE_EDITING || import.meta.env.MODE === 'online'
 const PLOT_TOOLS = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
+const FeedbackModal = lazy(() => import('./FeedbackModal'))
 const SlideDeckModal = lazy(() => import('./publication/SlideDeckModal'))
 const KnowledgeGraphModal = lazy(() => import('./workspace/KnowledgeGraphModal'))
 const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
@@ -3323,13 +3323,14 @@ export default function DadealbitEditor() {
       />
       <SearchBox editor={editor} open={searchOpen} docs={activeDocs} currentId={currentId} onSwitch={switchDoc}
         onClose={() => setSearchOpen(false)} />
-      <FeedbackModal
-        open={feedbackOpen}
-        onClose={() => setFeedbackOpen(false)}
-        wordCount={wordCount}
-        sessionMs={sessionMs()}
-        totalMs={totalUsageMs(sessionStartedAt())}
-      />
+      {feedbackOpen && <Suspense fallback={null}>
+        <FeedbackModal
+          onClose={() => setFeedbackOpen(false)}
+          wordCount={wordCount}
+          sessionMs={sessionMs()}
+          totalMs={totalUsageMs(sessionStartedAt())}
+        />
+      </Suspense>}
       <ShortcutModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <ZhihuModal
         open={zhihuOpen}
