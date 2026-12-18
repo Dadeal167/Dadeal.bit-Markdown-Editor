@@ -41,8 +41,7 @@ async function palette(page, name) {
 
 async function openDrawer(page, toolbar) {
   if (toolbar) {
-    await page.getByTitle('更多', { exact: true }).click()
-    await page.getByRole('button', { name: 'AI 学术助手', exact: true }).click()
+    await page.getByTitle('AI 助手', { exact: true }).click()
   } else {
     await palette(page, '打开 AI 学术助手（润色 / 推导检查）')
   }

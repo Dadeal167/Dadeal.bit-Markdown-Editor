@@ -385,7 +385,7 @@ check('命中公式时无法用正文替换按钮修改公式', await page.getBy
 check('只剩公式命中时禁用全部替换文字', await page.getByRole('button', { name: '全部替换文字', exact: true }).isDisabled())
 await page.getByRole('textbox', { name: '替换为', exact: true }).press('Escape')
 const undo = page.getByRole('button', { name: '撤销', exact: true })
-if (!await undo.isVisible()) await page.getByTitle('编辑', { exact: true }).click()
+if (!await undo.isVisible()) await page.getByTitle('格式', { exact: true }).click()
 await undo.click()
 check('一次撤销整次批量替换，保留先前单次替换', await page.evaluate(() =>
   window.__EDITOR__.state.doc.firstChild.textContent === '经典力学；牛顿力学'))

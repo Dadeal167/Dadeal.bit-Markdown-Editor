@@ -1,4 +1,4 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { chooseSaveFormat, openAppearance } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -86,7 +86,7 @@ try {
 
   await page.getByTitle('更多', { exact: true }).click()
   const toolSearch = page.getByRole('searchbox', { name: '搜索功能' })
-  assert.equal(await page.locator('[data-key="teaching-mode"]').count(), 0, '板书讲课应归入讲义与教学')
+  assert.equal(await page.getByRole('group', { name: '演示与视图' }).locator('[data-key="teaching-mode"]').count(), 1)
   await toolSearch.fill('板书讲课模式')
   await toolSearch.press('Enter')
   const teaching = page.getByRole('dialog', { name: '板书讲课模式' })
@@ -235,15 +235,16 @@ try {
   await page.getByRole('tab', { name: '忽略推导测试', exact: true }).click()
   await warningCount(1)
 
-  await more('自动检查推导')
+  const derivationToggle = async () => (await openAppearance(page, '界面')).getByRole('button', { name: '自动检查推导' })
+  await (await derivationToggle()).click()
   await warningCount(0)
   await page.reload()
   await page.waitForFunction(() => window.__EDITOR__?.isInitialized)
-  await page.getByTitle('更多', { exact: true }).click()
-  const switchItem = page.locator('[data-key="derivation-check"]')
+  const switchItem = await derivationToggle()
   assert.equal(await switchItem.getAttribute('aria-pressed'), 'false')
   await warningCount(0)
   await switchItem.click()
+  await page.keyboard.press('Escape')
   await warningCount(1)
   await page.evaluate(() => {
     const instance = window.__EDITOR__

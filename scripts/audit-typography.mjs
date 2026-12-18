@@ -1,4 +1,4 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { chooseSaveFormat, openAppearance } from './editor-test-ui.mjs'
 /**
  * 正文排版体检：字号 / 字体（整篇）＋ 文字颜色（选中内容）＋ 与公式互不干扰
  * 前提：pnpm dev 已运行
@@ -38,11 +38,7 @@ const docFontSize = () =>
   page.evaluate(() => getComputedStyle(document.querySelector('.zh-prose')).fontSize)
 const docFontFamily = () =>
   page.evaluate(() => getComputedStyle(document.querySelector('.zh-prose')).fontFamily)
-const openPanel = async () => {
-  if (await page.locator('.zh-typomenu').isVisible().catch(() => false)) return
-  await page.locator('.zh-btn[title="正文字号 / 字体 / 颜色 / 背景"]').click()
-  await page.waitForSelector('.zh-typomenu', { timeout: 4000 })
-}
+const openPanel = () => openAppearance(page)
 const closePanel = async () => {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(250)
@@ -76,15 +72,17 @@ await ready()
 
 /* ---------- 1. 面板存在且五段齐全 ---------- */
 await openPanel()
-const sections = await page.locator('.zh-typomenu__section').allInnerTexts()
+const sections = await page.locator('.zh-typomenu__section:visible').allInnerTexts()
+const appearance = await openAppearance(page, '主题与背景')
+const backgroundCount = await appearance.locator('[data-bg-row]').count()
+await openPanel()
 record(
-  '字体面板有「字号 / 字体 / 颜色 / 背景 / 我的字体」五段',
-  sections.length === 5 &&
+  '外观保留字号、字体、颜色、背景和我的字体',
+  sections.length === 4 &&
     sections[0].includes('字号') &&
     sections[1].includes('正文字体') &&
     sections[2].includes('颜色') &&
-    sections[3].includes('背景') &&
-    sections[4].includes('我的字体'),
+    sections[3].includes('我的字体') && backgroundCount === 1,
   sections.map((s) => s.replace(/\n/g, ' ').slice(0, 12)).join(' | '),
 )
 record('默认正文字号 16px', (await docFontSize()) === '16px', await docFontSize())

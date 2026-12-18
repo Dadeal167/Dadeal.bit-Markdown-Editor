@@ -18,21 +18,35 @@ export async function openZhihuDraft(page) {
   await chooseSaveFormat(page, 'zhihu-draft')
 }
 
+export async function openAppearance(page, tab = '排版') {
+  const panel = page.locator('.zh-typomenu')
+  if (!await panel.isVisible()) await page.getByRole('button', { name: '外观', exact: true }).click()
+  const target = panel.getByRole('tab', { name: tab, exact: true })
+  if (await target.getAttribute('aria-selected') !== 'true') await target.click()
+  return panel
+}
+
+export async function selectEditorTheme(page, label) {
+  const panel = await openAppearance(page, '主题与背景')
+  await panel.getByRole('button', { name: label, exact: true }).click()
+  if (await panel.isVisible()) await page.keyboard.press('Escape')
+}
+
 export async function openEditorEffects(page) {
-  await page.getByTitle('更多', { exact: true }).click()
-  await page.locator('[data-key="effects"]').click()
+  const panel = await openAppearance(page, '主题与背景')
+  await panel.getByRole('button', { name: '打开动态壁纸与鼠标特效', exact: true }).click()
 }
 
 async function openMarkdownInputSetting(page) {
   const control = page.locator('.zh-menu:visible [data-key="markdown-input"]')
-  if (!await control.isVisible()) await page.getByTitle('编辑', { exact: true }).click()
+  if (!await control.isVisible()) await page.getByTitle('格式', { exact: true }).click()
   return control
 }
 
 export async function getMarkdownInputState(page) {
   const control = await openMarkdownInputSetting(page)
   const state = await control.getAttribute('aria-pressed')
-  await page.getByTitle('编辑', { exact: true }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   if (state !== 'true' && state !== 'false') throw new Error('Markdown 输入菜单项缺少开关状态。')
   return state === 'true'
 }

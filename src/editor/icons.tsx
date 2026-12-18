@@ -19,6 +19,19 @@ export const IconItalic = () => <svg {...base} aria-hidden="true"><path d="M10 5
 export const IconPlus = () => <svg {...base} aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
 export const IconReading = () => <svg {...base} aria-hidden="true"><path d="M12 7a8 8 0 0 0-8-2v13a8 8 0 0 1 8 2 8 8 0 0 1 8-2V5a8 8 0 0 0-8 2Zm0 0v13" /></svg>
 export const IconCommand = () => <svg {...base} aria-hidden="true"><path d="M9 7v10a2 2 0 1 1-2-2h10a2 2 0 1 1-2 2V7a2 2 0 1 1 2 2H7a2 2 0 1 1 2-2Z" /></svg>
+export const IconAssistant = () => (
+  <svg {...base} aria-hidden="true">
+    <path d="M9 19H6l-2 2v-5a7 7 0 0 1-1-4.2A7 7 0 0 1 10 5h1m1 14h2a7 7 0 0 0 7-7v-1" />
+    <path d="M17 3c.6 2.2 1.8 3.4 4 4-2.2.6-3.4 1.8-4 4-.6-2.2-1.8-3.4-4-4 2.2-.6 3.4-1.8 4-4Z" />
+    <path d="M8 13h6" />
+  </svg>
+)
+export const IconSplit = () => (
+  <svg {...base} aria-hidden="true">
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <path d="M12 5v14M6.8 9h2m-2 3.5h2m6.5-3.5h2m-2 3.5h2" />
+  </svg>
+)
 
 export const IconUndo = () => (
   <svg {...base}>

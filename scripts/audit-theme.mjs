@@ -2,6 +2,7 @@
  * 浅深色主题体检：切换 / 生效 / 持久化 / 打印回浅色 / 关键元素对比度
  * 前提：pnpm dev 已运行
  */
+import { openAppearance, selectEditorTheme } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -31,9 +32,7 @@ const ready = async () => {
   await page.waitForTimeout(1200)
 }
 const pickTheme = async (label) => {
-  await page.getByTitle('界面', { exact: true }).click()
-  await page.waitForTimeout(200)
-  await page.locator('.zh-menu__item', { hasText: label }).click()
+  await selectEditorTheme(page, label)
   await page.waitForTimeout(400)
 }
 const colors = () =>
@@ -44,7 +43,7 @@ const colors = () =>
     }
     return {
       theme: document.documentElement.dataset.theme,
-      bodyBg: g('body', 'backgroundColor'),
+      bodyBg: g('.editor-page', 'backgroundColor'),
       cardBg: g('.editor-card', 'backgroundColor'),
       text: g('.zh-prose', 'color'),
       toolbarBg: g('.zh-toolbar', 'backgroundColor'),
@@ -66,12 +65,12 @@ await pickTheme('深色')
 const dark = await colors()
 record(
   '切到深色：页面 / 白卡 / 文字都变了',
-  dark.theme === 'dark' && dark.bodyBg === 'rgb(22, 24, 28)' && dark.cardBg === 'rgb(30, 33, 38)',
+  dark.theme === 'dark' && dark.bodyBg === 'rgb(20, 22, 26)' && dark.cardBg === 'rgb(27, 30, 36)',
   `body=${dark.bodyBg} card=${dark.cardBg}`,
 )
 record(
   '深色下正文是浅色字',
-  dark.text === 'rgb(230, 232, 234)',
+  dark.text === 'rgb(221, 225, 231)',
   dark.text,
 )
 // 亮度对比：正文文字应明显亮于卡片底色
@@ -87,10 +86,10 @@ const contrast = await page.evaluate(() => {
 record('深色下文字与底色对比足够', contrast >= 60, `亮度差 ${contrast}%`)
 
 /* 3. 工具栏 / 状态栏 / 下拉 / 弹窗也变深 */
-await page.getByTitle('界面', { exact: true }).click()
+await openAppearance(page, '主题与背景')
 await page.waitForTimeout(300)
 const menuBg = await page.evaluate(() => {
-  const el = document.querySelector('.zh-menu')
+  const el = document.querySelector('.zh-typomenu')
   return el ? getComputedStyle(el).backgroundColor : null
 })
 await page.keyboard.press('Escape')
@@ -104,10 +103,10 @@ const modalBg = await (async () => {
 })()
 record(
   '下拉 / 弹窗在深色下也是深底',
-  menuBg === 'rgb(35, 38, 44)' && modalBg === 'rgb(30, 33, 38)',
+  menuBg === 'rgb(35, 38, 44)' && modalBg === 'rgb(27, 30, 36)',
   `menu=${menuBg} modal=${modalBg}`,
 )
-record('工具栏与状态栏跟随主题', dark.toolbarBg === 'rgb(30, 33, 38)' && dark.statusBg === 'rgb(30, 33, 38)')
+record('工具栏与状态栏跟随主题', dark.toolbarBg === 'rgba(27, 30, 36, 0.88)' && dark.statusBg === 'rgb(27, 30, 36)', [dark.toolbarBg, dark.statusBg].join(' / '))
 
 /* 4. 公式在深色下可见（KaTeX 用 currentColor）
    ⚠️ 这个套件跑在**共享的 dev server** 上，前一个套件可能已经把文档换成没有公式的内容了。
@@ -128,7 +127,7 @@ const mathColor = await page.evaluate(() => {
 })
 record(
   '公式在深色下用浅色字',
-  mathColor === 'rgb(230, 232, 234)',
+  mathColor === 'rgb(221, 225, 231)',
   mathColor ?? '**页面上没有公式**（连补都没补上）',
 )
 
@@ -151,7 +150,7 @@ await pickTheme('浅色')
 const light = await colors()
 record(
   '切回浅色',
-  light.theme === 'light' && light.bodyBg === 'rgb(248, 248, 250)' && light.cardBg === 'rgb(255, 255, 255)',
+  light.theme === 'light' && light.bodyBg === 'rgb(244, 245, 247)' && light.cardBg === 'rgb(255, 255, 255)',
   `body=${light.bodyBg}`,
 )
 
@@ -159,12 +158,8 @@ record(
 const markedItem = async (p) => {
   await p.keyboard.press('Escape')
   await p.waitForTimeout(120)
-  await p.getByTitle('界面', { exact: true }).click()
-  await p.waitForTimeout(250)
-  // 选中项里有 ✓，读的时候去掉再比
-  const marked = await p.$$eval('.zh-menu .zh-menu__item--on:is([data-key="light"], [data-key="dark"], [data-key="system"])', (els) =>
-    els.map((e) => e.textContent.replace('✓', '').trim()),
-  )
+  const panel = await openAppearance(p, '主题与背景')
+  const marked = await panel.getByRole('group', { name: '主题模式' }).getByRole('button', { pressed: true }).allTextContents()
   await p.keyboard.press('Escape')
   await p.waitForTimeout(150)
   return marked
@@ -195,7 +190,7 @@ record('选了跟随系统后，菜单里勾在「跟随系统」上', markedSys
    （`<span style="color:#000"><span class="zh-dim-color">字</span></span>`），
    所以要比的是最内层的计算色，而不是外层作者那份行内色。 */
 {
-  const DIM = 'rgb(230, 232, 234)' // --zh-text 的深色取值
+  const DIM = 'rgb(221, 225, 231)' // --zh-text 的深色取值
   const BLACK = 'rgb(0, 0, 0)'
   await page.evaluate(() => {
     const ed = window.__EDITOR__
@@ -249,6 +244,8 @@ record('选了跟随系统后，菜单里勾在「跟随系统」上', markedSys
 await context.close()
 const ctx2 = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: 'light' })
 const page2 = await ctx2.newPage()
+page2.on('pageerror', (e) => errors.push(e.message))
+page2.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
 await page2.goto(BASE, { waitUntil: 'load', timeout: 60000 })
 await page2.waitForSelector('.ProseMirror', { timeout: 30000 })
 await page2.waitForTimeout(1200)
@@ -257,12 +254,10 @@ await page2.waitForTimeout(1200)
    以前 decoration 只在 React 的 theme 变化时才重算，"跟随系统"时系统变了没人推，
    深色下太暗的文字还是黑的，直到用户下一次编辑才恢复。 */
 {
-  const DIM = 'rgb(230, 232, 234)'
+  const DIM = 'rgb(221, 225, 231)'
   // 确保是"跟随系统"
   await page2.keyboard.press('Escape')
-  await page2.getByTitle('界面', { exact: true }).click()
-  await page2.waitForTimeout(200)
-  await page2.locator('.zh-menu__item', { hasText: '跟随系统' }).click()
+  await selectEditorTheme(page2, '跟随系统')
   await page2.waitForTimeout(400)
   await page2.evaluate(() => {
     const ed = window.__EDITOR__

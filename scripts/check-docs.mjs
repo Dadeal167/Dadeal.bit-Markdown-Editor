@@ -1,3 +1,4 @@
+import { openEditorEffects } from './editor-test-ui.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -45,7 +46,8 @@ try {
   await page.getByTitle('更多', { exact: true }).click()
   assert.equal(await page.getByRole('button', { name: '时钟显示秒数', exact: true }).count(), 0)
   assert.match(await page.locator('.zh-statusbar__clock-digits').innerText(), /^\d{2}:\d{2}$/)
-  await page.getByRole('button', { name: '动态壁纸与鼠标特效', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await openEditorEffects(page)
   await page.getByRole('button', { name: '背景', exact: true }).waitFor()
   await page.keyboard.press('Escape')
 

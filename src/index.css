@@ -393,16 +393,8 @@ body {
   align-items: center;
   gap: 4px;
   padding: 2.5px 16px; /* 40px 按钮 + 上下 2.5px + 1px 边框 = 46px */
-  /* 宽屏永不换行（保证 46px）；注意这里不能用 overflow 滚动——
-     那会把按钮的下拉面板裁掉（绝对定位的下拉会跟着被裁剪）。
-     窄屏才允许换行，宁可高一点也不能让菜单看不见。 */
+  /* 顶栏保持单行，窄屏允许横向滚动。下拉面板独立定位于视口。 */
   flex-wrap: nowrap;
-}
-
-@media (max-width: 1279px) {
-  .zh-toolbar__inner {
-    flex-wrap: wrap;
-  }
 }
 
 .zh-toolbar__group {
@@ -527,8 +519,8 @@ body {
 .zh-document-tabs button:focus-visible,
 .zh-open-choices:focus-visible { outline: 2px solid var(--zh-blue); outline-offset: -2px; }
 
-[data-toolbar-mode] .zh-toolbar__inner { flex-wrap: wrap; }
 [data-toolbar-mode] .zh-menu { max-height: calc(100dvh - 90px); overflow-y: auto; max-width: calc(100vw - 16px); }
+.zh-toolbar .zh-menu { box-sizing: border-box; overflow-y: auto; }
 .zh-menu__section {
   color: var(--zh-secondary);
   font-size: 11px;
@@ -536,11 +528,23 @@ body {
   padding: 10px 10px 4px;
 }
 .zh-menu__section:not(:first-child) { border-top: 1px solid var(--zh-line); margin-top: 4px; }
-.zh-menu--organized { width: 580px; --zh-popup-height-limit: min(62dvh, 600px); }
-.zh-command-groups { columns: 2; column-gap: 8px; }
-.zh-menu--organized .zh-menu__group { break-inside: avoid; padding: 2px 0 6px; }
+.zh-menu--organized { width: 580px; --zh-popup-height-limit: min(74dvh, 640px); scrollbar-width: thin; scrollbar-color: var(--zh-line) transparent; }
+.zh-menu--organized::-webkit-scrollbar { width: 6px; }
+.zh-menu--organized::-webkit-scrollbar-thumb { background: var(--zh-line); border-radius: 6px; }
+.zh-command-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; align-items: start; }
+.zh-command-groups:has(> :only-child) { grid-template-columns: 1fr; }
+.zh-menu--organized .zh-menu__group { min-width: 0; padding: 2px 0 6px; }
 .zh-menu--organized .zh-menu__section { border-top: 1px solid var(--zh-line); }
 .zh-menu--organized .zh-menu__item { white-space: normal; line-height: 1.5; }
+.zh-menu--insert {
+  width: min(260px, calc(100vw - 16px));
+  --zh-popup-height-limit: min(72dvh, 520px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--zh-line) transparent;
+}
+.zh-menu--insert::-webkit-scrollbar { width: 6px; }
+.zh-menu--insert::-webkit-scrollbar-thumb { background: var(--zh-line); border-radius: 6px; }
+.zh-menu--insert .zh-menu__item { white-space: normal; line-height: 1.5; }
 .zh-menu__item[data-current='true'] { background: var(--zh-hover); color: var(--zh-blue); }
 .zh-command-search {
   position: sticky;
@@ -582,7 +586,7 @@ body {
 [data-toolbar-mode='bar'] [data-effect-ui] .zh-statusbar__save { display: none; }
 
 .zh-toolbar-dock--bar [data-toolbar-show-on] { display: none; }
-.zh-effect-anchor { width: 0; min-width: 0; height: 40px; }
+.zh-toolbar > .zh-effect-anchor { position: absolute; top: 2.5px; right: 12px; width: 0; height: 40px; }
 
 @media (max-width: 760px) {
   .zh-toolbar-dock--bar .zh-toolbar__inner {
@@ -602,7 +606,7 @@ body {
     pointer-events: none;
   }
 }
-[data-effect-ui] .zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { min-width: 56px; }
+.zh-toolbar-dock--bar .zh-toolbar__group .zh-btn { box-sizing: border-box; width: 56px; min-width: 56px; white-space: nowrap; }
 @media (min-width: 1240px) {
   .zh-toolbar-dock--bar [data-toolbar-show-on='desktop'] { display: block; }
 }
@@ -679,7 +683,7 @@ body {
 
 @media (max-width: 600px) {
   .zh-menu--organized { width: min(390px, calc(100vw - 16px)); }
-  .zh-command-groups { columns: 1; }
+  .zh-command-groups { grid-template-columns: 1fr; }
   .zh-toolbar-dock--orb .zh-toolbar {
     max-height: calc(100dvh - 130px);
     overflow-y: auto;

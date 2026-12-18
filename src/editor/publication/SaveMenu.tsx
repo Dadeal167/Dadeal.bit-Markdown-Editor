@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { IconExport, IconSave } from '../icons'
-import { useAnchoredMenu } from '../useAnchoredMenu'
+import { useAnchoredMenu, useMenuDismiss } from '../useAnchoredMenu'
 
 import { LATEX_EXPORT_LABEL, type SaveFormat } from './saveOptions'
 
@@ -14,6 +14,7 @@ type SaveGroup = keyof typeof groupLabels
 
 interface Props {
   onPick(format: SaveFormat): void
+  onPreflight?(): void
   /** 菜单弹出方向：状态栏那个在底部，要往上弹 */
   direction?: 'down' | 'up'
   disabled?: boolean
@@ -24,7 +25,7 @@ interface Props {
   localFileName?: string
 }
 
-export default function SaveMenu({ onPick, direction = 'down', disabled, pill, label = '保存', localFileName }: Props) {
+export default function SaveMenu({ onPick, onPreflight, direction = 'down', disabled, pill, label = '保存', localFileName }: Props) {
   const [open, setOpen] = useState(false)
   const [group, setGroup] = useState<SaveGroup>()
   const [interactiveHtml, setInteractiveHtml] = useState(false)
@@ -39,28 +40,11 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
     if (open) menu.current?.querySelector('button')?.focus({ preventScroll: true })
   }, [open, group])
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      if (group) {
-        setGroup(undefined)
-        setInteractiveHtml(false)
-      } else {
-        if (menu.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open, group])
+  useMenuDismiss(open, ref, () => setOpen(false), () => {
+    if (group) return showGroup()
+    if (menu.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true })
+    setOpen(false)
+  })
 
   function showGroup(next?: SaveGroup) {
     setGroup(next)
@@ -159,6 +143,12 @@ export default function SaveMenu({ onPick, direction = 'down', disabled, pill, l
               {action('zhihu', '导出知乎用 Markdown（.md）', '下载文件后，在知乎写作页选择「导入」。内嵌图片需要公开链接。')}
             </>}
           </>}
+          {fullEditor && !group && onPreflight && <div className="zh-menu__group" style={{ borderTop: '1px solid var(--zh-line)', marginTop: 6, paddingTop: 4 }}>
+            <button type="button" className="zh-menu__item" data-action="export-preflight" onClick={() => {
+              setOpen(false)
+              onPreflight()
+            }}>导出前检查</button>
+          </div>}
         </div>
       )}
     </div>

@@ -7,7 +7,9 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import Toolbar from './Toolbar'
 import MobileInsertTools from './toolbar/MobileInsertTools'
-import type { ToolbarHandlers } from './toolbar/toolbarItems'
+import { toolbarGroups, type ToolbarHandlers, type ToolbarModeControls } from './toolbar/toolbarItems'
+import { writingControls } from './toolbar/appearance'
+import { indexToolbar, paletteCommands, slashCommands } from './commands/editorCommands'
 import StatusBar, { type CloudSaveState } from './StatusBar'
 import ZhihuImportModal from './ZhihuImportModal'
 import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
@@ -90,7 +92,7 @@ import * as actions from './editorActions'
 import SaveMenu from './publication/SaveMenu'
 import ExportCardModal from './publication/ExportCardModal'
 import { copyForWechatOfficialAccount } from './publication/wechatExport'
-import { LATEX_EXPORT_LABEL, type PublicationFormat, type SaveFormat } from './publication/saveOptions'
+import type { PublicationFormat, SaveFormat } from './publication/saveOptions'
 import { loadLocalMarkdownFiles, storeLocalMarkdownFile } from './docStore'
 import {
   includeSourceFrontMatter, localFileMatches, localFilePickers, markdownHash, markdownTypes, projectImportedImages,
@@ -257,7 +259,10 @@ export default function DadealbitEditor() {
   const [typewriter, setTypewriter] = useState(loadTypewriterMode)
   const [goalRequest, setGoalRequest] = useState(0)
   const toggleTypewriterMode = useCallback(() => setTypewriter((enabled) => !enabled), [])
-  const openWritingGoal = useCallback(() => setGoalRequest((request) => request + 1), [])
+  const openWritingGoal = useCallback(() => {
+    if (sidebarDrawer()) setSidebarTab(undefined)
+    setGoalRequest((request) => request + 1)
+  }, [])
   const [equationToolsOpen, setEquationToolsOpen] = useState(false)
   const [objectToolsOpen, setObjectToolsOpen] = useState(false)
   const [scholarTab, setScholarTab] = useState<ScholarTab | null>(null)
@@ -2564,6 +2569,8 @@ export default function DadealbitEditor() {
   const openCommandPalette = useCallback(() => {
     const instance = editorRef.current
     if (instance && !instance.isDestroyed) dismissSlashCommands(instance)
+    setTypographyOpen(false)
+    setEffectOpen(false)
     setCommandPaletteMode(true)
   }, [])
   const openSlideDeck = useCallback(() => {
@@ -2596,6 +2603,15 @@ export default function DadealbitEditor() {
 
   const getAssistantDocumentId = useCallback(() => currentIdRef.current, [])
 
+  const toolbarControlsRef = useRef<ToolbarModeControls | null>(null)
+  const showEffects = useCallback(() => {
+    if (sidebarDrawer()) setSidebarTab(undefined)
+    setTypographyOpen(false)
+    setEffectOpen(true)
+  }, [])
+
+  const openEffects = LOCAL_FILE_EDITING && !__NO_MOUSE_EFFECT__ ? showEffects : undefined
+
   const handlers: ToolbarHandlers = useMemo(
     () => ({
       openFormula: () => {
@@ -2616,6 +2632,12 @@ export default function DadealbitEditor() {
         if (sidebarDrawer()) setSidebarTab(undefined)
         setAcademicAssistantOpen(true)
       },
+      toggleAcademicAssistant: () => {
+        if (sidebarDrawer()) setSidebarTab(undefined)
+        setAcademicAssistantOpen((open) => !open)
+      },
+      academicAssistantOpen,
+      outlineOpen,
       toggleSplitView: () => setSplitOpen((open) => !open),
       splitView: splitOpen,
       toggleTypewriterMode,
@@ -2667,6 +2689,13 @@ export default function DadealbitEditor() {
           type: 'codeBlock', attrs: { language: QUANTITY_LANGUAGE }, content: [{ type: 'text', text: QUANTITY_SAMPLE }],
         }).run()
       },
+      insertCallout: editor?.schema.nodes.githubAlert ? () => {
+        editor.chain().focus().insertContent({ type: 'githubAlert', attrs: { kind: 'TIP' },
+          content: [{ type: 'paragraph' }] }).run()
+      } : undefined,
+      // 任务复用 listItem + taskChecked，按实际注册的命令判断支持情况。
+      toggleTaskList: typeof editor?.commands.toggleTaskList === 'function'
+        ? () => { editor.chain().focus().toggleTaskList().run() } : undefined,
       markEditionBlock: LOCAL_FILE_EDITING ? () => setEditionBlockPicker(true) : undefined,
       openEquationTools: LOCAL_FILE_EDITING ? () => setEquationToolsOpen(true) : undefined,
       openObjectTools: LOCAL_FILE_EDITING ? () => setObjectToolsOpen(true) : undefined,
@@ -2694,40 +2723,20 @@ export default function DadealbitEditor() {
       writingFocus,
       exportMathDiag,
     }),
-    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, reviewExport,
+    [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openSlideDeck, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, openArtwork, reviewExport,
       toggleSidebarTab, writingFocus, toggleReading, openKnowledgeGraph, splitOpen,
-      toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome],
+      toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome, academicAssistantOpen, outlineOpen, editor],
   )
 
-  const insertCommands = useMemo<CommandItem[]>(() => {
-    const items: CommandItem[] = []
-    const add = (id: string, label: string, keywords: string, run?: () => void) => {
-      if (run) items.push({ id, label, keywords, group: '插入', run })
-    }
-    add('formula', '公式', '插入公式 数学 LaTeX', handlers.openFormula)
-    add('table', '表格', '插入表格 table', handlers.openTable)
-    add('code', '代码块', '程序 code', api.toggleCodeBlock)
-    add('diagram', '流程图', 'Mermaid 图表', handlers.insertMermaidDiagram)
-    add('ocr', '截图识公式', '图片识别 OCR 截图转 LaTeX', () => {
-      setMathSeed({ latex: '', display: false, pos: null, startWithOcr: true })
-      setMathOpen(true)
-    })
-    add('plot', '函数图', '坐标绘图 plot 曲线', handlers.openPlot ?? (handlers.insertLectureBlock
-      ? () => handlers.insertLectureBlock?.('dadealbit-plot') : undefined))
-    if (editor?.schema.nodes.githubAlert) add('callout', '提示块', 'Callout TIP NOTE 警告 定理', () => {
-      editor.chain().focus().insertContent({ type: 'githubAlert', attrs: { kind: 'TIP' },
-        content: [{ type: 'paragraph' }] }).run()
-    })
-    add('tasks', '任务清单', 'TODO 复选框 待办 checklist', () => editor?.chain().focus().toggleTaskList().run())
-    add('image', '图片', '照片 image', handlers.pickImage)
-    add('link', '插入链接', '网址 link', handlers.openLink)
-    if (editor?.schema.nodes.wikiLink) add('wiki-link', '双链', '草稿 笔记 双向引用 wikilink', () => {
-      editor.chain().focus().insertContent({ type: 'text', text: '[[' }).run()
-    })
-    add('heading', '一级标题', '章节 heading h1', () => api.setHeading(1))
-    add('page-break', '分页', '分隔线 幻灯片 slide break', api.insertHr)
-    return items
-  }, [api, editor, handlers])
+  const groups = useMemo(() => toolbarGroups(api, handlers), [api, handlers])
+  const writing = useMemo(() => writingControls(handlers), [handlers])
+  const toolbarActions = useMemo(() => indexToolbar(groups), [groups])
+  const insertCommands = useMemo(() => slashCommands(toolbarActions, () => {
+    setMathSeed({ latex: '', display: false, pos: null, startWithOcr: true })
+    setMathOpen(true)
+  }, editor?.schema.nodes.wikiLink ? () => {
+    editor.chain().focus().insertContent({ type: 'text', text: '[[' }).run()
+  } : undefined), [toolbarActions, editor])
 
   const chooseSlashCommand = (match: SlashCommandMatch, item: CommandItem) => {
     const instance = editorRef.current
@@ -2751,56 +2760,25 @@ export default function DadealbitEditor() {
     if (!commandPaletteMode) return []
     const documents = [...activeDocs].sort((left, right) => Number(right.id === currentId) - Number(left.id === currentId) ||
       Number(openDocumentIds.includes(right.id)) - Number(openDocumentIds.includes(left.id)) || right.at - left.at)
+    const folderNames = new Map(folders.map((folder) => [folder.id, folder.name]))
     const documentItems: CommandItem[] = documents.map((doc) => ({
       id: `doc:${doc.id}`, label: docLabel(doc.id === currentId ? { ...doc, title } : doc), group: '文档',
-      keywords: '笔记 草稿 标签页 打开 切换 ' + (folders.find(({ id }) => id === doc.folderId)?.name ?? ''),
-      badge: folders.find(({ id }) => id === doc.folderId)?.name ?? (doc.id === currentId ? '当前文档' : '未分类'),
+      keywords: '笔记 草稿 标签页 打开 切换 ' + ((doc.folderId && folderNames.get(doc.folderId)) ?? ''),
+      badge: (doc.folderId && folderNames.get(doc.folderId)) ?? (doc.id === currentId ? '当前文档' : '未分类'),
       run: () => { if (switchDoc(doc.id)) api.focus() },
     }))
     const headingItems: CommandItem[] = editor ? actions.getOutline(editor).map(({ pos, text, level }) => ({
       id: `heading:${pos}`, label: text, keywords: '章节 标题 大纲 跳转', group: '章节', description: `H${level}`,
       run: () => { if (!editor.isDestroyed) actions.gotoPos(editor, pos) },
     })) : []
-    const view: CommandItem[] = [
-      { id: 'slide-deck', label: '幻灯片演示模式', keywords: '演播 四季 放映 slides', group: '视图', run: handlers.openSlideDeck },
-      { id: 'backlinks', label: '反向链接', keywords: '出链 双链 引用 backlinks', group: '视图', run: handlers.openBacklinks },
-      { id: 'knowledge-graph', label: '知识图谱', keywords: '草稿 关系 SVG graph', group: '视图', run: handlers.openKnowledgeGraph },
-      ...(!reading ? [{ id: 'split-view', label: '切换左右分屏（对照草稿 / 源码）', keywords: '双栏 左右双栏分屏 Markdown split',
-        group: '视图', run: handlers.toggleSplitView }] : []),
-      ...(!reading ? [
-        { id: 'academic-assistant', label: '打开 AI 学术助手（润色 / 推导检查）', keywords: 'AI 润色 诊断 学术', group: '视图',
-          run: handlers.openAcademicAssistant },
-        { id: 'typewriter', label: '切换打字机居中模式', keywords: '光标 居中 跟随 typewriter', group: '视图', run: handlers.toggleTypewriterMode },
-        { id: 'auto-fade-chrome', label: '切换打字自动渐隐顶底栏', keywords: '沉浸 顶栏 底栏', group: '视图', run: handlers.toggleAutoFadeChrome },
-        { id: 'writing-goal', label: '设置写作字数目标', keywords: '字数 进度 阅读 goal', group: '视图', run: handlers.openWritingGoal },
-      ] : []),
-      { id: 'theme-dark', label: '切换深色主题', keywords: '夜间 暗色 dark', group: '视图', run: () => api.setTheme('dark') },
-      { id: 'theme-light', label: '切换浅色主题', keywords: '白天 亮色 light', group: '视图', run: () => api.setTheme('light') },
-      { id: 'theme-system', label: '主题跟随系统', keywords: '自动 system', group: '视图', run: () => api.setTheme('system') },
-    ]
-    const editing: CommandItem[] = reading ? [] : [
-      ...insertCommands,
-      ...([
-        ['wechat', '复制微信公众号排版', '微信 公众号 SVG'],
-        ['card-image', '导出高清长图与知识卡片', '卡片 长图 PNG 海报 四季'],
-        ...(cloudConfig ? [['cloud-share', '生成公开分享链接', '分享 只读 链接 云端'] as const] : []),
-        ['zhihu-copy', '复制知乎排版', '知乎 富文本'],
-        ['zhihu-draft', '存到知乎草稿箱', '知乎 存草稿'],
-        ['plain', '下载 Markdown（.md）', '保存 导出 md'],
-        ['docx', '导出 Word', '报告 docx'],
-        ['latex', LATEX_EXPORT_LABEL, 'tex XeLaTeX 论文 报告 BibTeX'],
-        ['pdf', '导出 PDF', '打印 文档'],
-      ] as const).map(([format, label, keywords]) => ({
-        id: format, label, keywords, group: '导出', run: () => chooseSaveFormat(format),
-      })),
-      { id: 'new-document', label: '新建文档', group: '文档', keywords: '草稿 新标签页', run: () => createDocument() },
-      { id: 'search-document', label: '查找和替换正文', group: '文档', keywords: '搜索 内容 Ctrl F', run: handlers.openSearch },
-      ...(handlers.openMarkdownSource ? [{ id: 'markdown-source', label: '编辑 Markdown 源码', group: '文档',
-        keywords: '原文 source', run: handlers.openMarkdownSource }] : []),
-    ]
-    return [...documentItems, ...headingItems, ...editing, ...view]
-  }, [activeDocs, api, chooseSaveFormat, commandPaletteMode, createDocument, currentId, editor, folders, handlers,
-    insertCommands, openDocumentIds, reading, switchDoc, title])
+    const commands = paletteCommands({
+      actions: toolbarActions, slash: insertCommands, writing, toolbar: toolbarControlsRef,
+      setTheme: api.setTheme, reading, canShare: Boolean(cloudConfig),
+      onSave: chooseSaveFormat, onCreate: () => createDocument(), onEffects: openEffects,
+    })
+    return [...documentItems, ...headingItems, ...commands]
+  }, [activeDocs, api, chooseSaveFormat, commandPaletteMode, createDocument, currentId, editor, folders,
+    insertCommands, openDocumentIds, openEffects, reading, switchDoc, title, toolbarActions, writing])
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || !slashMatch || commandPaletteMode || reading) return
@@ -2878,8 +2856,8 @@ export default function DadealbitEditor() {
       {LOCAL_FILE_EDITING && publication.preset !== 'default' &&
         <style media="print" data-publication-print-layout>{printPublicationCss(publication, title)}</style>}
       <Toolbar
-        api={api}
-        handlers={handlers}
+        focusEditor={api.focus}
+        groups={groups}
         panelsOpen={typographyOpen || effectOpen}
         onDismissPanels={() => {
           setTypographyOpen(false)
@@ -2894,7 +2872,8 @@ export default function DadealbitEditor() {
             </button>
           </div>
         }
-        typographyMenu={
+        toolbarControlsRef={toolbarControlsRef}
+        typographyMenu={(toolbarControls) => (
           <TypographyMenu
             open={typographyOpen}
             onOpenChange={setTypographyOpen}
@@ -2907,11 +2886,16 @@ export default function DadealbitEditor() {
             onCustomFontsChange={setCustomFonts}
             pageBackground={pageBackground}
             onPageBackgroundChange={setPageBackground}
+            theme={api.theme}
+            onThemeChange={api.setTheme}
+            toolbarControls={toolbarControls}
+            onOpenEffects={openEffects}
+            writingControls={writing}
           />
-        }
+        )}
         effectPanel={
           // 纯净版构建里这个常量是 true，特效面板（连同特效代码）都不会出现
-          __NO_MOUSE_EFFECT__ ? null : (
+          !LOCAL_FILE_EDITING || __NO_MOUSE_EFFECT__ ? null : (
             <EffectPanel
               documentId={currentId}
               open={effectOpen}
@@ -2922,8 +2906,7 @@ export default function DadealbitEditor() {
             />
           )
         }
-        saveMenu={<SaveMenu onPick={chooseSaveFormat} localFileName={localFile?.handle.name} />}
-        onOpenEffects={() => setEffectOpen(true)}
+        saveMenu={<SaveMenu onPick={chooseSaveFormat} onPreflight={handlers.openExportPreflight} localFileName={localFile?.handle.name} />}
         documentTabs={LOCAL_FILE_EDITING && !reading ? <DocumentTabs currentId={currentId} onSelect={switchDoc}
           onClose={closeDocumentTab} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
             const doc = activeDocs.find((item) => item.id === id)
@@ -2932,9 +2915,11 @@ export default function DadealbitEditor() {
             const status = diskStatuses.get(id)
             const diskPending = status && status.file === file && status.md === doc.md && !status.saved
             const pending = pendingDraftIds.has(id) || Boolean(diskPending)
+            const folderName = folders.find((folder) => folder.id === doc.folderId)?.name
+            const description = diskPending ? '有待写回原文件的改动' : pending ? '草稿有待保存'
+              : file ? `已关联原文件 ${file.handle.name}` : '浏览器草稿'
             return [{ id, title: docLabel(id === currentId ? { ...doc, title } : doc), pending,
-              description: diskPending ? '有待写回原文件的改动' : pending ? '草稿有待保存'
-                : file ? `已关联原文件 ${file.handle.name}` : '浏览器草稿' }]
+              description: folderName ? `${folderName} · ${description}` : description }]
           })} /> : undefined}
       />
 
@@ -3140,6 +3125,7 @@ export default function DadealbitEditor() {
           : diskStatus?.file !== localFile || diskStatus?.md !== storedMarkdown ? '正在核对原文件'
           : diskStatus?.saved ? '已保存到原文件' : '原文件有待保存的改动'}
         onExport={chooseSaveFormat}
+        onExportPreflight={handlers.openExportPreflight}
       />
       {cloudConfig && editor && !reading && !mathOpen && <MobileMathBar editor={editor} onChoose={(latex, caret) => {
         flushSync(() => {

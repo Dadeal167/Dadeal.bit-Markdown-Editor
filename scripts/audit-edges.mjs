@@ -1,4 +1,4 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { openAppearance, selectEditorTheme, chooseSaveFormat } from './editor-test-ui.mjs'
 /**
  * 边角体检（测试覆盖不到的地方）：
  *  - 空文档 / 超长文档 / 极端文本的 Markdown 往返
@@ -113,9 +113,10 @@ const savedPath = await trickyDl.path()
 const savedText = savedPath ? readFileSync(savedPath, 'utf-8') : ''
 const roundTrip = resolve(tmpdir(), 'edge-roundtrip.md')
 writeFileSync(roundTrip, savedText, 'utf-8')
+await page.getByRole('button', { name: '打开方式', exact: true }).click()
 const [chooser] = await Promise.all([
   page.waitForEvent('filechooser', { timeout: 6000 }),
-  page.locator('.zh-btn[title="打开"]').click(),
+  page.getByRole('button', { name: '导入为浏览器草稿', exact: true }).click(),
 ])
 await chooser.setFiles(roundTrip)
 await page.waitForTimeout(1500)
@@ -198,7 +199,7 @@ await page.keyboard.type('末尾追加')
 await page.waitForTimeout(300)
 const typeCost = Date.now() - t2
 record(
-  '320 段长文档不卡（载入 < 2.5s、取值 < 300ms、打字 < 600ms）',
+  '300 段长文档不卡（载入 < 2.5s、取值 < 300ms、打字 < 600ms）',
   setCost < 2500 && readCost < 300 && typeCost < 600,
   `载入 ${setCost}ms / 取值 ${readCost}ms / 打字 ${typeCost}ms`,
 )
@@ -206,17 +207,14 @@ record(
 /* ---------- 5. 快速操作不报错 ---------- */
 const beforeErrCount = errors.length
 for (let i = 0; i < 4; i += 1) {
-  await page.getByTitle('界面', { exact: true }).click()
-  await page.waitForTimeout(120)
-  await page.locator('.zh-menu__item', { hasText: i % 2 ? '深色' : '浅色' }).click()
+  await selectEditorTheme(page, i % 2 ? '深色' : '浅色')
   await page.waitForTimeout(150)
 }
 await page.locator('.zh-btn[title^="我的文档"]').click()
 await page.waitForTimeout(150)
 await page.locator('.zh-docmenu__new').click()
 await page.waitForTimeout(400)
-await page.locator('.zh-btn[title^="我的文档"]').click()
-await page.waitForTimeout(150)
+if (!await page.locator('.zh-docmenu').isVisible()) await page.getByTitle(/^我的文档/).click()
 await page.locator('.zh-docmenu__open').last().click()
 await page.waitForTimeout(500)
 record('快速切主题 / 建文档 / 切文档不报错', errors.length === beforeErrCount, `新增错误 ${errors.length - beforeErrCount} 条`)
@@ -235,8 +233,8 @@ const narrow = await page.evaluate(() => {
   }
 })
 record(
-  '窄屏工具栏自动换行且不出屏',
-  narrow.lastRight <= narrow.viewport + 1 && narrow.cardWidth <= narrow.viewport,
+  '窄屏工具栏单行且不出屏',
+  narrow.barHeight < 80 && narrow.lastRight <= narrow.viewport + 1 && narrow.cardWidth <= narrow.viewport,
   `工具栏高 ${narrow.barHeight}px，最右 ${narrow.lastRight} / 视口 ${narrow.viewport}`,
 )
 await page.locator('.zh-btn[title="更多"]').click()
@@ -266,11 +264,9 @@ await page.screenshot({ path: resolve(OUT, 'edge-permil.png') })
 // 深色下的公式弹窗 + 字体面板 + 文档下拉
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
-await page.getByTitle('界面', { exact: true }).click()
-await page.waitForTimeout(200)
-await page.locator('.zh-menu__item', { hasText: '深色' }).click()
+await selectEditorTheme(page, '深色')
 await page.waitForTimeout(400)
-await page.locator('.zh-btn[title="正文字号 / 字体 / 颜色 / 背景"]').click()
+await openAppearance(page)
 await page.waitForTimeout(400)
 await page.screenshot({ path: resolve(OUT, 'edge-dark-typomenu.png') })
 await page.keyboard.press('Escape')

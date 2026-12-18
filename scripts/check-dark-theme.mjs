@@ -1,3 +1,4 @@
+import { openAppearance, selectEditorTheme } from './editor-test-ui.mjs'
 /**
  * 深色模式体检：每个面板在深色下**底色必须够暗、字色必须够亮**。
  *
@@ -9,7 +10,7 @@
  * 这种"写死的浅色"肉眼一个个点很费劲，所以做成脚本量**计算样式**。
  *
  * 判定：底色亮度 < 90 且字色亮度 > 140 才算过（深色下）。
- * 走的是**用户真实路径** —— 点工具栏「主题」→ 菜单里选「深色」，
+ * 走的是**用户真实路径** —— 点工具栏「外观 → 主题与背景」→ 菜单里选「深色」，
  * 而不是直接改 localStorage（直接改存档会绕过主题初始化，量出来的不可信）。
  */
 import { chromium } from 'playwright-core'
@@ -46,16 +47,8 @@ await page.waitForTimeout(1000)
 const themeNow = () => page.evaluate(() => document.documentElement.dataset.theme)
 check('默认是浅色（切之前的基线）', (await themeNow()) === 'light', await themeNow())
 
-/* 真实路径：工具栏「主题」或「工具/更多 → 深色主题」 */
 async function switchTheme(label) {
-  const direct = page.locator('.zh-btn[title^="主题"]')
-  if (await direct.count()) {
-    await direct.first().click()
-  } else {
-    await page.locator('.zh-btn[title="更多"]').click()
-  }
-  await page.waitForTimeout(300)
-  await page.locator('.zh-menu button', { hasText: label }).first().click()
+  await selectEditorTheme(page, label)
   await page.waitForTimeout(600)
 }
 await switchTheme('深色')
@@ -191,7 +184,7 @@ for (let i = 0; i < 4 && (await page.locator('.zh-modal--math').count()) > 0; i+
 await page.waitForTimeout(300)
 
 /* 字体面板 */
-await page.locator('.zh-btn[title="正文字号 / 字体 / 颜色 / 背景"]').click()
+await openAppearance(page)
 await page.waitForSelector('.zh-typomenu', { timeout: 5000 })
 await page.waitForTimeout(400)
 await darkOk('.zh-typomenu__clear', '字体面板·清除颜色')
@@ -244,7 +237,7 @@ await page.waitForTimeout(300)
 
 /* 大纲 */
 const outlineBtn = page.locator('.zh-btn[title="大纲"]')
-if (await outlineBtn.count()) {
+if (await outlineBtn.isVisible()) {
   await outlineBtn.first().click()
 } else {
   await page.locator('.zh-btn[title="更多"]').click()

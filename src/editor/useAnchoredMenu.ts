@@ -4,7 +4,7 @@ export function useAnchoredMenu(open: boolean, anchor: RefObject<HTMLElement | n
   menu: RefObject<HTMLElement | null>, direction: 'down' | 'up' = 'down') {
   useLayoutEffect(() => {
     const panel = menu.current
-    if (__BUILD_MODE__ !== 'effect' || !open || !panel || !anchor.current) return
+    if (!open || !panel || !anchor.current) return
     const padding = 8
     const trigger = anchor.current
     const position = () => {
@@ -43,4 +43,28 @@ export function useAnchoredMenu(open: boolean, anchor: RefObject<HTMLElement | n
       window.removeEventListener('scroll', onScroll, true)
     }
   }, [open, anchor, menu, direction])
+}
+
+/** 弹出菜单通常保留正文选区。在编辑器处理 Escape 之前关闭最上层菜单。 */
+export function useMenuDismiss(open: boolean, root: RefObject<HTMLElement | null>,
+  close: () => void, escape: () => void) {
+  useLayoutEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) close()
+    }
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented ||
+          document.querySelector('dialog[open], .zh-modal-mask')) return
+      event.preventDefault()
+      event.stopPropagation()
+      escape()
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', keydown, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('keydown', keydown, true)
+    }
+  }, [open, root, close, escape])
 }

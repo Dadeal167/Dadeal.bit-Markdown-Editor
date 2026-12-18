@@ -1,38 +1,81 @@
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
+const online = process.argv.includes('--online')
+const origin = 'https://dadealbit.xyz'
+const onlineRoot = resolve('dist/online')
+const app = online ? origin + '/editor/' : pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href
+const compactGroups = [['文档', '打开'], ['格式', '外观'], ['公式', '图片', '插入'],
+  ['AI 助手', '搜索'], ['保存', '更多']]
+const desktopGroups = [compactGroups[0], ['撤销', '重做', '格式', '外观'], ['公式', '图片', '表格', '插入'],
+  ['AI 助手', '分屏', '搜索', '命令'], compactGroups[4]]
+const wideGroups = [compactGroups[0], ['撤销', '重做', '格式', '标题', '加粗', '斜体', '外观'], desktopGroups[2],
+  [...desktopGroups[3], '大纲'], compactGroups[4]]
+
+async function prepare(page, errors) {
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  await page.route('http://127.0.0.1:5174/status', route => route.fulfill({
+    json: { ok: false }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-dadealbit-token' },
+  }))
+  if (!online) return
+  const mime = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8',
+    '.json': 'application/json', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
+  await page.route(origin + '/editor/**', async (route) => {
+    const relative = new URL(route.request().url()).pathname.slice('/editor/'.length) || 'index.html'
+    const file = resolve(onlineRoot, relative)
+    const body = file.startsWith(onlineRoot + sep) ? await readFile(file).catch(() => null) : null
+    if (body) await route.fulfill({ body, contentType: mime[extname(file)] })
+    else await route.fulfill({ status: 404 })
+  })
+}
+
 const browser = await chromium.launch({ channel: 'msedge' })
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 920 } })
+  console.log('Microsoft Edge ' + browser.version() + ' ' + (online ? 'online' : 'offline'))
+  // 每次使用全新上下文。避免向分屏的 sandbox 预览注入访问 navigator.serviceWorker 的脚本。
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const errors = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  await prepare(page, errors)
   const toolbar = page.getByRole('region', { name: '编辑工具栏', exact: true })
   const ready = () => page.waitForFunction(() => window.__EDITOR__?.isInitialized)
+  const appearance = page.locator('.zh-typomenu')
+  const appearanceButton = toolbar.getByTitle('外观（排版 / 主题与背景 / 界面）', { exact: true })
+  const openAppearance = async (tab = '排版') => {
+    if (!await appearance.isVisible()) await appearanceButton.click()
+    const target = appearance.getByRole('tab', { name: tab, exact: true })
+    if (await target.getAttribute('aria-selected') !== 'true') await target.click()
+    await appearance.getByRole('tabpanel', { name: tab, exact: true }).waitFor()
+    return appearance
+  }
+  const openEffects = async () => {
+    await openAppearance('主题与背景')
+    await appearance.getByRole('button', { name: '打开动态壁纸与鼠标特效', exact: true }).click()
+    await appearance.waitFor({ state: 'hidden' })
+    await page.getByRole('switch', { name: '动态壁纸', exact: true }).waitFor()
+  }
   const selectMode = async (text) => {
     if (!await toolbar.isVisible()) {
       await page.keyboard.press('Control+Alt+t')
       await page.getByRole('button', { name: '展开工具栏', exact: true }).click()
     }
-    await page.getByTitle('更多', { exact: true }).click()
-    await page.getByRole('button', { name: text, exact: true }).click()
+    await openAppearance('界面')
+    await appearance.getByRole('button', { name: text, exact: true }).click()
   }
-  await page.goto(pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href)
+  await page.goto(app)
   await ready()
   assert.equal(await toolbar.isVisible(), true)
   assert.equal(await page.locator('.zh-statusbar__save').isVisible(), false)
-  const labels = () => toolbar.locator('.zh-btn:visible .zh-btn__label').allTextContents()
-  const compactLabels = ['文档', '打开', '保存', '编辑', '字体', '图片', '公式', '插入', '搜索', '工具']
-  const desktopLabels = ['文档', '打开', '保存', '撤销', '重做', '编辑', '加粗', '斜体', '字体',
-    '图片', '公式', '表格', '插入', '搜索', '大纲', '工具']
-  const wideLabels = ['文档', '打开', '保存', '撤销', '重做', '编辑', '标题', '加粗', '斜体', '字体',
-    '列表', '引用', '代码块', '图片', '公式', '表格', '链接', '视频', '插入', '搜索', '大纲',
-    '阅读模式', '工具']
-  for (const [width, expected] of [[2520, wideLabels], [1640, wideLabels], [1240, desktopLabels], [900, compactLabels]]) {
-    await page.setViewportSize({ width, height: 920 })
-    assert.deepEqual(await labels(), expected)
+  const groups = () => toolbar.locator('.zh-toolbar__group').evaluateAll(elements => elements.map(group =>
+    [...group.querySelectorAll('.zh-btn')].filter(button => button.getClientRects().length)
+      .map(button => button.querySelector('.zh-btn__label').textContent)))
+  for (const [width, expected] of [[2520, wideGroups], [1640, wideGroups], [1440, desktopGroups],
+    [1280, desktopGroups], [1240, desktopGroups], [900, compactGroups]]) {
+    await page.setViewportSize({ width, height: width === 900 ? 844 : 900 })
+    assert.deepEqual(await groups(), expected)
     const layout = await toolbar.evaluate((node) => {
       const buttons = [...node.querySelectorAll('.zh-btn')].filter((button) => button.getClientRects().length > 0)
         .map((button) => button.getBoundingClientRect())
@@ -41,13 +84,18 @@ try {
         withinBounds: buttons.at(-1).right < node.getBoundingClientRect().right,
         fixedSize: buttons.every(({ width, height }) => width >= 56 && width <= 60 && height === 40),
         tabsBelow: node.nextElementSibling.getBoundingClientRect().top >= node.getBoundingClientRect().bottom,
+        icons: [...node.querySelectorAll('.zh-btn')].filter(button => button.getClientRects().length).every(button => {
+          const svg = button.querySelector('svg')
+          return svg?.getAttribute('width') === '18' && svg.getAttribute('height') === '18' &&
+            svg.getAttribute('stroke-width') === '1.7'
+        }),
       }
     })
-    assert.ok(layout.singleRow && layout.tabsBelow && layout.withinBounds && layout.fixedSize,
+    assert.ok(layout.singleRow && layout.tabsBelow && layout.withinBounds && layout.fixedSize && layout.icons,
       `工具栏在 ${width}px 应保持按钮尺寸与下一行标签：${JSON.stringify(layout)}`)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  assert.deepEqual(await labels(), compactLabels)
+  assert.deepEqual(await groups(), compactGroups)
   const mobileBar = await toolbar.locator('.zh-toolbar__inner').evaluate((bar) => ({
     scrolls: bar.scrollWidth > bar.clientWidth,
     tops: [...new Set([...bar.querySelectorAll('.zh-btn')].filter((button) => button.getClientRects().length)
@@ -69,11 +117,15 @@ try {
   assert.ok(detailsBounds.x >= 0 && detailsBounds.x + detailsBounds.width <= 320)
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 390, height: 844 })
-  await toolbar.getByTitle('更多', { exact: true }).click()
-  await toolbar.locator('[data-key="effects"]').click()
-  await page.getByRole('switch', { name: '动态壁纸', exact: true }).waitFor()
+  await openAppearance()
+  const appearanceBounds = await appearance.boundingBox()
+  assert.ok(appearanceBounds.x >= 0 && appearanceBounds.y >= 0 && appearanceBounds.x + appearanceBounds.width <= 391 &&
+    appearanceBounds.y + appearanceBounds.height <= 845, '手机外观面板应在视口内')
+  assert.deepEqual(await appearance.getByRole('tab').allTextContents(), ['排版', '主题与背景', '界面'])
+  assert.equal(await appearance.getByRole('tab', { name: '排版' }).getAttribute('aria-selected'), 'true')
+  await openEffects()
   await page.keyboard.press('Escape')
-  await page.getByTitle('编辑', { exact: true }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('button', { name: '撤销', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 1680, height: 920 })
@@ -85,40 +137,78 @@ try {
   await page.locator('.zh-outline').waitFor()
   await toolbar.getByTitle('大纲', { exact: true }).click()
   await page.locator('.zh-outline').waitFor({ state: 'hidden' })
-  await page.getByTitle('编辑', { exact: true }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('group', { name: '编辑历史', exact: true }).getByRole('button', { name: '重做', exact: true }).waitFor()
   await page.getByRole('group', { name: '文字格式', exact: true }).getByRole('button', { name: '清除格式', exact: true }).waitFor()
   await page.getByRole('group', { name: '段落格式', exact: true }).getByRole('button', { name: '三级标题', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByTitle('更多', { exact: true }).click()
-  const view = page.getByRole('group', { name: '视图', exact: true })
+  const view = page.getByRole('group', { name: '演示与视图', exact: true })
   await view.getByRole('button', { name: '阅读模式', exact: true }).waitFor()
-  await view.getByRole('button', { name: '专注模式', exact: true }).waitFor()
+  await view.getByRole('button', { name: /^命令面板/ }).waitFor()
+  await view.getByRole('button', { name: /^左右双栏分屏/ }).waitFor()
   await view.getByRole('button', { name: '大纲', exact: true }).click()
   await page.locator('.zh-outline').waitFor()
+  await openAppearance()
+  await page.keyboard.press('Escape')
+  await appearance.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.zh-outline').isVisible(), true, '关闭外观时保留已停靠的大纲')
   await page.getByTitle('更多', { exact: true }).click()
-  await view.getByRole('button', { name: '大纲', exact: true }).click()
+  await view.getByRole('button', { name: /^大纲/ }).click()
   await page.locator('.zh-outline').waitFor({ state: 'hidden' })
   await page.keyboard.press('Escape')
-  await page.getByTitle('插入', { exact: true }).click()
-  await toolbar.locator('.zh-menu').getByRole('button', { name: '表格', exact: true }).click()
+  const insertTrigger = toolbar.getByTitle('插入', { exact: true })
+  const insert = toolbar.locator('.zh-menu--insert')
+  const insertSections = [
+    ['基础', ['表格', '链接', '视频', '分割线', '提示块', '任务清单']],
+    ['图表与绘图', [...(online ? ['坐标绘图', '图片转公式'] : []), 'Mermaid']],
+    ['讲义与学术', ['数学结构块', '分版标记', '交互函数图', '讲义填空', '单位计算', '脚注']],
+  ]
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: width < 1000 ? 844 : 900 })
+    await insertTrigger.click()
+    assert.deepEqual(await insert.locator('.zh-menu__section').allTextContents(), insertSections.map(([section]) => section))
+    for (const [section, entries] of insertSections) {
+      const labels = await insert.getByRole('group', { name: section, exact: true }).getByRole('button').allTextContents()
+      for (const entry of entries) assert.ok(labels.some(label => label.includes(entry)), section + ' 应含 ' + entry)
+    }
+    const bounds = await insert.boundingBox()
+    assert.ok(bounds.x >= -1 && bounds.y >= -1 && bounds.x + bounds.width <= width + 1 &&
+      bounds.y + bounds.height <= (width < 1000 ? 845 : 901), '插入菜单应在视口内')
+    assert.match(await insert.evaluate(menu => getComputedStyle(menu).overflowY), /auto|scroll/)
+    await page.keyboard.press('Escape')
+    await insert.waitFor({ state: 'hidden' })
+  }
+  await page.evaluate(() => {
+    window.__EDITOR__.commands.setContent('<p>待办</p>')
+    window.__EDITOR__.commands.focus('start')
+  })
+  await insertTrigger.click()
+  await insert.getByRole('button', { name: '任务清单', exact: true }).click()
+  await page.locator('.ProseMirror input[type="checkbox"]').waitFor()
+  assert.match(await page.evaluate(() => window.__MD__()), /- \[ \] 待办/)
+  await page.keyboard.press('Control+z')
+  await page.locator('.ProseMirror input[type="checkbox"]').waitFor({ state: 'detached' })
+  await insertTrigger.click()
+  await insert.getByRole('button', { name: '表格', exact: true }).click()
   await page.getByRole('dialog', { name: '插入表格', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await page.getByTitle('更多', { exact: true }).click()
   assert.deepEqual(await page.locator('.zh-menu--organized .zh-menu__section').allTextContents(),
-    ['文档与工作区', '写作与学术', '检查与诊断', '视图', '设置', '帮助'])
+    ['演示与视图', '学术管理', '源码与体检', '系统与帮助'])
   const toolsSearch = page.getByRole('searchbox', { name: '搜索功能', exact: true })
   const toolsMenu = page.locator('.zh-menu--organized')
-  const teachingEntry = toolsMenu.locator('[data-key="teaching-tools"]')
-  const teachingCommand = toolsMenu.locator('[data-key="teaching-mode"]')
-  assert.equal(await teachingCommand.count(), 0)
-  await teachingEntry.click()
-  await teachingCommand.waitFor()
-  await toolsMenu.locator('[data-key="practice-tools"]').waitFor()
-  await toolsMenu.locator('[data-key="variant-tools"]').waitFor()
-  await page.keyboard.press('Escape')
-  await teachingEntry.waitFor()
-  await toolsSearch.fill('讲义')
+  for (const [section, entries] of [
+    ['演示与视图', ['幻灯片演示模式', '板书讲课模式', '阅读模式', '大纲', '全屏', '草稿纸']],
+    ['学术管理', ['公式编号与引用', 'LaTeX 宏定义', '参考文献', '知识依赖', '图表题注与引用',
+      '反向链接', '知识图谱', '练习与错题本', '参数化出题']],
+    ['源码与体检', ['本地工作区', '编辑 Markdown 源码', '素材管理与断链修复', '导出前检查', '检查图片与公式']],
+    ['系统与帮助', ['自定义快捷键', '快捷键帮助', '使用反馈', '导出公式诊断']],
+  ]) {
+    const labels = await toolsMenu.getByRole('group', { name: section, exact: true }).getByRole('button').allTextContents()
+    for (const entry of entries) assert.ok(labels.some(label => label.includes(entry)), section + ' 应含 ' + entry)
+  }
+  await toolsSearch.fill('公式')
   const orderedKeys = await toolsMenu.locator('.zh-menu__item[data-key]').evaluateAll(
     (entries) => entries.map((entry) => entry.getAttribute('data-key')))
   assert.ok(orderedKeys.length > 2)
@@ -145,17 +235,75 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert.equal(await toolsMenu.evaluate(node => getComputedStyle(node).animationName), 'none')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await toolsSearch.fill('动态壁纸 材质')
-  await toolsSearch.press('Enter')
-  await page.getByRole('switch', { name: '动态壁纸', exact: true }).waitFor()
   await page.keyboard.press('Escape')
-  await page.getByTitle('保存', { exact: true }).click()
-  assert.deepEqual(await page.locator('.zh-menu--save > button').allTextContents(),
-    ['下载 Markdown（.md）', 'Markdown 选项›', 'Word（.docx）', 'PDF', '网页（.html）›', '发到知乎›'])
-  await page.locator('[data-save-group="zhihu"]').click()
-  await page.locator('.zh-menu--save [data-format="zhihu-draft"]').click()
+  const save = toolbar.getByTitle('保存', { exact: true })
+  const saveMenu = toolbar.locator('.zh-menu--save')
+  await save.click()
+  assert.deepEqual(await saveMenu.locator('> button[data-format], > button[data-save-group]')
+    .evaluateAll(buttons => buttons.map(button => button.dataset.format ?? button.dataset.saveGroup)),
+  online ? ['zhihu-draft', 'wechat', 'card-image', 'cloud-share', 'plain', 'docx', 'pdf', 'latex'] :
+    ['plain', 'markdown', 'docx', 'pdf', 'web', 'zhihu'])
+  const preflight = page.getByRole('dialog', { name: '导出前检查', exact: true })
+  if (!online) {
+    const preflightEntry = saveMenu.locator('[data-action="export-preflight"]')
+    assert.equal(await preflightEntry.getAttribute('data-format'), null)
+    await preflightEntry.click()
+    await preflight.waitFor()
+    await page.keyboard.press('Escape')
+    await preflight.waitFor({ state: 'hidden' })
+    await save.click()
+    await saveMenu.locator('[data-save-group="zhihu"]').click()
+    assert.equal(await saveMenu.locator('[data-action="export-preflight"]').count(), 0)
+  }
+  await saveMenu.locator('[data-format="zhihu-draft"]').click()
   await page.locator('.zh-modal--zhihu').waitFor()
   await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openAppearance('主题与背景')
+  await appearance.getByRole('button', { name: '深色', exact: true }).click()
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
+  assert.equal(await appearance.getByRole('button', { name: '深色', exact: true }).getAttribute('aria-pressed'), 'true')
+  await appearance.getByRole('button', { name: '跟随系统', exact: true }).click()
+  assert.equal(await appearance.getByRole('button', { name: '跟随系统', exact: true }).getAttribute('aria-pressed'), 'true')
+  await appearance.getByRole('button', { name: '浅色', exact: true }).click()
+  await appearance.getByTitle('背景：淡黄', { exact: true }).click()
+  assert.equal(await page.locator('.editor-card').evaluate(card => getComputedStyle(card).backgroundColor), 'rgb(253, 246, 227)')
+  await appearance.getByTitle('背景：默认（跟随主题）', { exact: true }).click()
+  await openAppearance('界面')
+  for (const entry of ['打字机居中模式', '打字自动渐隐顶底栏', '专注模式', '自动检查推导']) {
+    assert.match(await appearance.getByRole('button', { name: entry, exact: true }).getAttribute('aria-pressed'), /^(true|false)$/)
+  }
+  await appearance.getByRole('button', { name: '写作字数目标', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+
+  await toolbar.getByTitle(/^我的文档/).click()
+  const library = page.getByRole('tabpanel', { name: '文档库' })
+  await library.waitFor()
+  const assistantTrigger = toolbar.getByRole('button', { name: 'AI 助手', exact: true })
+  const assistant = page.getByRole('complementary', { name: 'AI 学术助手' })
+  await assistantTrigger.click()
+  await assistant.waitFor()
+  assert.match(await assistantTrigger.getAttribute('class'), /zh-btn--active/)
+  assert.equal(await library.isVisible(), true)
+  await assistantTrigger.click()
+  await assistant.waitFor({ state: 'hidden' })
+  const splitTrigger = toolbar.getByRole('button', { name: '分屏', exact: true })
+  const split = page.getByRole('complementary', { name: '分屏对照' })
+  await splitTrigger.click()
+  await split.waitFor()
+  assert.match(await splitTrigger.getAttribute('class'), /zh-btn--active/)
+  assert.equal(await library.isVisible(), true)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await splitTrigger.click()
+  await split.waitFor({ state: 'hidden' })
+  await toolbar.getByTitle(/^我的文档/).click()
+  await library.waitFor({ state: 'hidden' })
+  await toolbar.getByRole('button', { name: '命令', exact: true }).click()
+  const palette = page.getByRole('dialog', { name: '全局命令面板' })
+  await palette.waitFor()
+  await page.keyboard.press('Escape')
+  await palette.waitFor({ state: 'hidden' })
+
   await page.evaluate(() => {
     window.__EDITOR__.commands.setContent('<p>选区内容与后续正文。</p>')
     window.__EDITOR__.commands.setTextSelection({ from: 1, to: 5 })
@@ -188,14 +336,15 @@ try {
   await orb.click()
   await page.waitForTimeout(3200)
   assert.equal(await toolbar.isVisible(), true, '工具栏展开时不应空闲隐藏')
-  await page.getByTitle('编辑', { exact: true }).click()
+  assert.deepEqual(await groups(), compactGroups)
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('button', { name: '加粗', exact: true }).click()
   assert.equal(await page.evaluate(() => window.__EDITOR__.isActive('bold')), true)
   assert.equal(await page.evaluate(() => window.__EDITOR__.getText()), '选区内容与后续正文。')
-  await page.getByTitle('编辑', { exact: true }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   assert.equal(await page.evaluate(() => window.__EDITOR__.isActive('bold')), false)
-  await page.getByTitle('编辑', { exact: true }).click()
+  await page.getByTitle('格式', { exact: true }).click()
   await page.getByRole('button', { name: '重做', exact: true }).click()
   assert.equal(await page.evaluate(() => window.__EDITOR__.isActive('bold')), true)
   await page.locator('.zh-title').click()
@@ -214,14 +363,12 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await toolbar.isVisible(), false)
   await page.keyboard.press('Control+Alt+d')
-  const library = page.getByRole('tabpanel', { name: '文档库' })
   await library.waitFor()
   assert.equal(await toolbar.isVisible(), false)
   await page.keyboard.press('Escape')
   await library.waitFor({ state: 'hidden' })
   await orb.click()
-  await page.getByTitle('更多', { exact: true }).click()
-  await toolbar.locator('[data-key="effects"]').click()
+  await openEffects()
   await page.getByRole('switch', { name: '动态壁纸', exact: true }).check()
   const pending = page.waitForEvent('filechooser')
   await page.getByRole('group', { name: '背景来源', exact: true }).getByRole('button', { name: '导入图片或视频', exact: true }).click()
@@ -244,8 +391,8 @@ try {
   assert.equal(await page.locator('html').getAttribute('data-memory-lobby'), 'on')
   await orb.click()
   assert.equal(await page.locator('.zh-fx').isVisible(), false)
-  await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('button', { name: '深色主题', exact: true }).click()
+  await openAppearance('主题与背景')
+  await appearance.getByRole('button', { name: '深色', exact: true }).click()
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark')
   await page.getByRole('button', { name: '收起编辑工具栏', exact: true }).click()
   await mkdir('.probe/toolbar-interface', { recursive: true })
@@ -292,8 +439,8 @@ try {
   assert.ok(edge.x >= 0 && edge.x + edge.width <= 390 && edge.y + edge.height <= 844, '拖动不得越出窗口')
   assert.equal(await toolbar.isVisible(), false)
   await orb.click()
-  await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('button', { name: '重置悬浮球位置', exact: true }).click()
+  await openAppearance('界面')
+  await appearance.getByRole('button', { name: '重置悬浮球位置', exact: true }).click()
   assert.equal(await page.locator('.zh-toolbar-orb').evaluate(node => Math.round(node.getBoundingClientRect().left)), 12)
   await page.locator('.zh-title').focus()
   await page.keyboard.press('Control+/')
@@ -327,9 +474,9 @@ try {
   await ready()
   assert.equal(await toolbar.isVisible(), true)
   assert.equal(await page.locator('.zh-toolbar-orb').count(), 0)
-  const touchPage = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, offline: true })
-  touchPage.on('pageerror', error => errors.push(error.message))
-  await touchPage.goto(pathToFileURL(resolve('Dadealbit Markdown 编辑器.html')).href)
+  const touchPage = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  await prepare(touchPage, errors)
+  await touchPage.goto(app)
   await touchPage.evaluate(() => localStorage.setItem('dadealbit-toolbar-mode-v1', 'orb'))
   await touchPage.reload()
   await touchPage.waitForFunction(() => window.__EDITOR__?.isInitialized)
@@ -350,5 +497,5 @@ try {
   await touchPage.getByRole('region', { name: '编辑工具栏', exact: true }).waitFor()
   await touchPage.close()
   assert.deepEqual(errors, [])
-  console.log('PASS: 格式与插入菜单、工具搜索与键盘操作、减少动态效果、特效切页与背景保留，以及悬浮球的隐藏、拖动、快捷键、触控、窗口边界、选区、深色与打印。')
+  console.log('PASS: 五组顶栏、三组插入、三合一外观、四组更多、保存、侧栏与 AI/分屏共存、悬浮球及主题。')
 } finally { await browser.close() }

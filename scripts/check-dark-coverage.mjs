@@ -74,7 +74,8 @@ const stripPrintMedia = (css) => {
   return out
 }
 
-const css = stripPrintMedia(stripComments(readFileSync(idxPath, 'utf8')))
+const css = [idxPath, resolve('src/editor/appearanceMenu.css')]
+  .map(path => stripPrintMedia(stripComments(readFileSync(path, 'utf8')))).join('\n')
 const dark = stripComments(readFileSync(darkPath, 'utf8'))
 
 /** "写死的浅色"：这些在深色主题下必须被覆盖，否则就是一块白 */

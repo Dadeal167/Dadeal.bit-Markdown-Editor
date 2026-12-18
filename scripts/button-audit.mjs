@@ -1,7 +1,7 @@
 /**
  * 工具栏全按钮体检：逐个点击并校验效果，输出每个按钮的真实结果
  */
-import { chooseSaveFormat, getMarkdownInputState, openZhihuDraft, toggleMarkdownInput } from './editor-test-ui.mjs'
+import { openAppearance, chooseSaveFormat, getMarkdownInputState, openZhihuDraft, toggleMarkdownInput } from './editor-test-ui.mjs'
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -51,7 +51,7 @@ const click = async (name) => {
   if ((await toolbarBtn.count()) > 0) {
     await toolbarBtn.first().click()
   } else {
-    const parent = { 清除格式: '编辑', 分割线: '插入' }[name]
+    const parent = { 清除格式: '格式', 引用: '格式', 代码块: '格式', 分割线: '插入', 视频: '插入', 链接: '插入' }[name]
     if (parent && !await page.locator('.zh-menu:visible').count()) await page.getByTitle(parent, { exact: true }).click()
     await page.locator('.zh-menu__item:visible', { hasText: name }).first().click()
   }
@@ -83,7 +83,7 @@ await page.evaluate(() => {
 
 // 0. 工具栏按钮清单体检
 const toolbarAudit = await page.evaluate(() => {
-  const buttons = [...document.querySelectorAll('.zh-btn')]
+  const buttons = [...document.querySelectorAll('.zh-toolbar__inner .zh-btn')].filter((el) => el.getClientRects().length)
   return {
     count: buttons.length,
     emptyLabel: buttons.filter((b) => !(b.innerText || '').trim()).length,
@@ -93,7 +93,7 @@ const toolbarAudit = await page.evaluate(() => {
 })
 record(
   '工具栏渲染（各按钮均有图标和文字）',
-  toolbarAudit.count === 23 &&
+  toolbarAudit.count === 20 &&
     toolbarAudit.emptyLabel === 0 &&
     toolbarAudit.emptyIcon === 0,
   `${toolbarAudit.count} 个：${toolbarAudit.labels.replace(/\n/g, ' ')}`,
@@ -158,18 +158,18 @@ record('代码块', /```[^\n]*\n[\s\S]*?code测试[\s\S]*?\n```/.test(now), '尾
 await caretToEnd()
 await page.keyboard.press('Enter')
 await page.keyboard.type('有序项')
-await click('列表')
+await click('格式')
 await click('有序列表')
 now = await md()
-record('列表 → 有序列表', /1\.\s*有序项/.test(now), (now.match(/1\.\s*有序项.*/)?.[0] ?? '未找到'))
+record('格式 → 有序列表', /1\.\s*有序项/.test(now), (now.match(/1\.\s*有序项.*/)?.[0] ?? '未找到'))
 
 await caretToEnd()
 await page.keyboard.press('Enter')
 await page.keyboard.type('无序项')
-await click('列表')
+await click('格式')
 await click('无序列表')
 now = await md()
-record('列表 → 无序列表', /[*-]\s*无序项/.test(now), (now.match(/[*-]\s*无序项.*/)?.[0] ?? '未找到'))
+record('格式 → 无序列表', /[*-]\s*无序项/.test(now), (now.match(/[*-]\s*无序项.*/)?.[0] ?? '未找到'))
 
 // 3. 文件类
 //   「保存」菜单：三种"图片一定显示得出来"的格式（知乎用 .md / 网页 / PDF）
@@ -223,11 +223,10 @@ record(
 )
 await page.keyboard.press('Escape')
 
-// 工具菜单：主题；保存菜单：知乎。
-await click('更多')
-const themeItems = await page.locator('.zh-menu:visible :is([data-key="light"], [data-key="dark"], [data-key="system"])').allInnerTexts()
+const panel = await openAppearance(page, '主题与背景')
+const themeItems = await panel.getByRole('group', { name: '主题模式' }).getByRole('button').allInnerTexts()
 record(
-  '工具 → 浅色 / 深色 / 跟随系统',
+  '外观 → 浅色 / 深色 / 跟随系统',
   themeItems.length === 3,
   themeItems.join(' / '),
 )
@@ -311,14 +310,14 @@ await click('更多')
 await page.waitForTimeout(200)
 const moreTexts = (await page.locator('.zh-menu__item').allInnerTexts()).map((t) => t.trim())
 record(
-  'Markdown 输入开关位于「编辑」菜单',
+  'Markdown 输入开关位于「格式」菜单',
   !moreTexts.some((t) => t.includes('Markdown 输入')),
   moreTexts.map((t) => t.split('\n')[0]).join(' / '),
 )
 await page.keyboard.press('Escape')
 await toggleMarkdownInput(page)
 await page.waitForTimeout(500)
-record('编辑 → Markdown 输入关', !await getMarkdownInputState(page))
+record('格式 → Markdown 输入关', !await getMarkdownInputState(page))
 
 // 关掉 Markdown 输入后，格式按钮仍应正常工作（编辑器会重建，命令要打在新实例上）
 // 注意：重建后编辑器失焦，要先点回正文再输入

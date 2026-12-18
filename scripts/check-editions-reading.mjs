@@ -75,7 +75,8 @@ try {
       }
     })
   })
-  await more('标记题目、提示、答案或解析')
+  await page.getByTitle('插入', { exact: true }).click()
+  await page.getByRole('button', { name: '分版标记（题干/提示/答案）', exact: true }).click()
   await page.getByRole('button', { name: '标记为提示', exact: true }).click()
   assert.equal(await blocks.count(), 4)
   const hint = blocks.filter({ hasText: '可用因式分解。' })

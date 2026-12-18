@@ -1,6 +1,6 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconSpark } from './icons'
-import { useAnchoredMenu } from './useAnchoredMenu'
+import { useAnchoredMenu, useMenuDismiss } from './useAnchoredMenu'
 import './effects/effectStyles.css'
 import './effects/background/background.css'
 import { loadLobbyOptions } from './effects/background/lobbySettings'
@@ -24,22 +24,14 @@ export default function EffectPanel({ documentId, open, onOpenChange, settings, 
   const ref = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   useAnchoredMenu(open, ref, panel)
+  useLayoutEffect(() => {
+    if (open) panel.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true })
+  }, [open])
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onOpenChange(false)
-    }
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [open, onOpenChange])
+  useMenuDismiss(open, ref, () => onOpenChange(false), () => {
+    onOpenChange(false)
+    document.querySelector<HTMLButtonElement>('.zh-toolbar button[aria-label="外观"]')?.focus({ preventScroll: true })
+  })
 
   const [lobbyMounted, setLobbyMounted] = useState(() => loadLobbyOptions().enabled)
   useEffect(() => {

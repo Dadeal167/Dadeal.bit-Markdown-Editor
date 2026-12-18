@@ -5,13 +5,15 @@
  * 写入文档 / 排版 / 主题 / 自定义字体 / 快捷键 → 关闭 → 重新打开 → 逐项核对。
  */
 import { chromium } from 'playwright-core'
+import { openAppearance, selectEditorTheme } from './editor-test-ui.mjs'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 const friendly = resolve('Dadealbit Markdown 编辑器.html')
 const fileUrl = 'file:///' + friendly.replace(/\\/g, '/')
-const katexFont = resolve('node_modules', 'katex', 'dist', 'fonts', 'KaTeX_Main-Regular.woff2')
+const katexFont = resolve(dirname(fileURLToPath(import.meta.resolve('katex'))), 'fonts', 'KaTeX_Main-Regular.woff2')
 
 if (!existsSync(friendly) || !existsSync(katexFont)) {
   console.error('需要先 pnpm build，并且 node_modules/katex 要在')
@@ -71,8 +73,7 @@ await page.keyboard.type('错题本内容')
 await page.waitForTimeout(1800)
 
 // 3. 排版：字号「大」+ 楷体
-await page.locator('.zh-btn[title="正文字号 / 字体 / 颜色 / 背景"]').click()
-await page.waitForSelector('.zh-typomenu', { timeout: 4000 })
+await openAppearance(page)
 await page.locator('.zh-typomenu__chip', { hasText: '大' }).first().click()
 await page.locator('.zh-typomenu__item', { hasText: '楷体' }).click()
 await page.waitForTimeout(400)
@@ -93,9 +94,7 @@ record('能安装自定义字体', !!installedName, installedName ?? '没装上'
 // 5. 主题切深色
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)
-await page.locator('.zh-btn[title^="主题"]').click()
-await page.waitForTimeout(200)
-await page.locator('.zh-menu__item', { hasText: '深色' }).click()
+await selectEditorTheme(page, '深色')
 await page.waitForTimeout(400)
 
 // 6. 改一个快捷键（加粗 → Ctrl+Alt+B）

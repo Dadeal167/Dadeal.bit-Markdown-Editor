@@ -18,6 +18,7 @@ interface Props {
   localFileStatus?: string
   fileModeReady?: boolean
   onExport(format: SaveFormat): void
+  onExportPreflight?(): void
 }
 
 import SaveMenu from './publication/SaveMenu'
@@ -291,6 +292,7 @@ const StatusBar = memo(function StatusBar(props: Props) {
           label={import.meta.env.MODE === 'online' && location.protocol !== 'file:' ? '导出' : '保存 .md'}
           localFileName={localFileName}
           onPick={onExport}
+          onPreflight={props.onExportPreflight}
         />
       </div>
     </div>

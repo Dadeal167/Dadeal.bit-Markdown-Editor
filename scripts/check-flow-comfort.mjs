@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { openAppearance } from './editor-test-ui.mjs'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -365,19 +366,20 @@ async function checkAutoFade(page) {
   await faded.waitFor({ state: 'hidden' })
   assert.equal(await chrome.evaluate((element) => getComputedStyle(element).opacity), '1')
   await type('B')
-  await chrome.getByRole('button', { name: '编辑', exact: true }).focus()
+  await chrome.getByRole('button', { name: '格式', exact: true }).focus()
   await faded.waitFor({ state: 'hidden' })
   await type('C')
   await page.keyboard.press('Control+k')
   await page.getByRole('dialog', { name: '全局命令面板' }).waitFor()
   assert.equal(await pageRoot.getAttribute('data-chrome-faded'), null)
   await page.keyboard.press('Escape')
-  await page.getByTitle('更多', { exact: true }).click()
-  const toggle = page.locator('.zh-menu:visible [data-key="auto-fade-chrome"]')
+  const appearance = await openAppearance(page, '界面')
+  const toggle = appearance.getByRole('button', { name: '打字自动渐隐顶底栏', exact: true })
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true')
   await toggle.click()
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), 'off')
   assert.equal(await pageRoot.getAttribute('data-chrome-faded'), null)
+  if (await appearance.isVisible()) await page.keyboard.press('Escape')
 }
 
 async function checkDark(page) {

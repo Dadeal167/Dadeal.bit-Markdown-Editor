@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { openAppearance } from './editor-test-ui.mjs'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -41,10 +42,7 @@ async function composeDraft(page) {
 }
 
 async function typographyMenu(page) {
-  const menu = page.locator('.zh-typomenu')
-  if (!await menu.isVisible()) await page.getByRole('button', { name: '字体', exact: true }).click()
-  await menu.waitFor()
-  return menu
+  return openAppearance(page)
 }
 
 async function checkSurfaces(page) {
@@ -60,7 +58,7 @@ async function checkSurfaces(page) {
   assert.equal(await style(page, prose + ' h2', 'fontWeight'), '650')
   assert.equal(await style(page, prose + ' a', 'textDecorationThickness'), '1px')
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), paperKey), null)
-  for (const label of ['编辑', '字体', '插入']) {
+  for (const label of ['格式', '外观', '插入']) {
     const icon = page.getByRole('button', { name: label, exact: true }).filter({ visible: true }).locator('svg').first()
     assert.equal(await icon.getAttribute('width'), '18')
     assert.equal(await icon.getAttribute('stroke-width'), '1.7')
@@ -69,7 +67,7 @@ async function checkSurfaces(page) {
   await page.locator('.zh-toolbar[data-page-scrolled]').waitFor()
   await page.evaluate(() => window.scrollTo(0, 0))
 
-  const menu = await typographyMenu(page)
+  const menu = await openAppearance(page, '主题与背景')
   const baseToolbar = await style(page, '.zh-toolbar', 'backgroundColor')
   const tabs = '.zh-document-tabs'
   const baseTabs = await style(page, tabs, 'backgroundColor')
@@ -114,7 +112,7 @@ async function checkSurfaces(page) {
 
 async function checkTypography(page, online) {
   const menu = await typographyMenu(page)
-  assert.equal(await menu.locator('.zh-typomenu__section').count(), 5)
+  assert.equal(await menu.locator('.zh-typomenu__section:visible').count(), 4)
   assert.equal(await style(page, card, 'width'), '694px')
   assert.ok(Math.abs(parseFloat(await style(page, prose, 'lineHeight')) - 29.7) < 0.1)
   const widths = menu.getByRole('group', { name: '版心宽度', exact: true })
@@ -180,7 +178,8 @@ async function checkTypography(page, online) {
 
 async function checkOutline(page) {
   await composeDraft(page)
-  await page.getByTitle('大纲', { exact: true }).click()
+  await page.getByTitle('更多', { exact: true }).click()
+  await page.getByRole('group', { name: '演示与视图', exact: true }).getByRole('button', { name: '大纲', exact: true }).click()
   const outline = page.getByRole('complementary', { name: '大纲' })
   await outline.waitFor()
   const active = outline.locator('button[aria-current="location"]')

@@ -145,6 +145,9 @@ try {
   await button(library(page).getByRole('group', { name: '文件夹色标' }), '浅蓝').click()
   await button(library(page), '保存文件夹').click()
   await checkBadge(page, '代数讲义')
+  const tab = page.getByRole('tablist', { name: '打开的文档' }).getByRole('tab', { name: '圆锥曲线' })
+  assert.match(await tab.getAttribute('title'), /^圆锥曲线 · 代数讲义 · .+/)
+  assert.match(await tab.getAttribute('aria-description'), /^代数讲义 · .+/)
   await disk(page, { folderId: secondFolder, docId, name: '代数讲义' })
 
   await page.reload()

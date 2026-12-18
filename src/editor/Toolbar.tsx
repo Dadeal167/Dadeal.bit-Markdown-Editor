@@ -1,25 +1,23 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import type { EditorApi } from './types'
+import { Fragment, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { useToolbarOrb } from './useToolbarOrb'
 import { displayKey, shortcuts, TOOLBAR_ORB_REVEAL_EVENT, TOOLBAR_TOOLS_EVENT } from './shortcuts'
 import ToolbarButton from './toolbar/ToolbarButton'
-import { toolbarGroups, type ToolbarHandlers, type ToolbarMode } from './toolbar/toolbarItems'
+import type { ToolbarGroup, ToolbarMode, ToolbarModeControls } from './toolbar/toolbarItems'
 
 interface Props {
-  api: EditorApi
-  handlers: ToolbarHandlers
+  focusEditor(): void
+  groups: ToolbarGroup[]
   /** 插在最前面的自定义按钮（文档列表） */
   extraLeading?: ReactNode
-  /** 排版（字号/字体/颜色）下拉，放在排版按钮那一组里 */
-  typographyMenu?: ReactNode
-  /** 特效设置面板（纯净版构建里为 null，那个按钮就整块不出现） */
+  typographyMenu?: (toolbarControls?: ToolbarModeControls) => ReactNode
+  toolbarControlsRef?: RefObject<ToolbarModeControls | null>
+  /** 由外观面板打开的特效设置 */
   effectPanel?: ReactNode
   /** 保存与导出入口 */
   saveMenu?: ReactNode
   onDismissPanels?(): void
   panelsOpen?: boolean
-  onOpenEffects?: () => void
   documentTabs?: ReactNode
 }
 
@@ -30,8 +28,8 @@ function loadToolbarMode(): ToolbarMode {
   catch { return 'bar' }
 }
 
-export default function Toolbar({ api, handlers, extraLeading, typographyMenu, effectPanel, saveMenu, onDismissPanels,
-  panelsOpen, onOpenEffects, documentTabs }: Props) {
+export default function Toolbar({ focusEditor, groups, extraLeading, typographyMenu, toolbarControlsRef, effectPanel, saveMenu,
+  onDismissPanels, panelsOpen, documentTabs }: Props) {
   const [mode, setMode] = useState(loadToolbarMode)
   const [expanded, setExpanded] = useState(false)
   const [orbVisible, setOrbVisible] = useState(true)
@@ -104,27 +102,29 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
       if (!dock.current?.contains(event.target as Node)) collapse()
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('.zh-modal-mask, .zh-search')) return
+      if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented ||
+        document.querySelector('dialog[open], .zh-modal-mask, .zh-search')) return
       if (dock.current?.querySelector('.zh-menu, .zh-docmenu, .zh-typomenu, .zh-fx:not([hidden])')) return
       event.preventDefault()
+      event.stopPropagation()
       collapse(true)
     }
     document.addEventListener('pointerdown', outside)
     // 子菜单先处理 Escape，下一次 Escape 收起工具栏。
-    document.addEventListener('keydown', escape)
+    document.addEventListener('keydown', escape, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
-      document.removeEventListener('keydown', escape)
+      document.removeEventListener('keydown', escape, true)
     }
   }, [collapse, expanded, mode])
 
-  const changeMode = (next: ToolbarMode) => {
+  const changeMode = useCallback((next: ToolbarMode) => {
     dismissPanels.current?.()
     setMode(next)
     setExpanded(false)
     setOpenMenu(undefined)
     try { localStorage.setItem(TOOLBAR_MODE_KEY, next) } catch { /* 当前会话仍可切换。 */ }
-  }
+  }, [])
 
   useEffect(() => {
     if (__BUILD_MODE__ !== 'effect') return
@@ -134,7 +134,10 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
     }
     window.addEventListener(TOOLBAR_ORB_REVEAL_EVENT, show)
     return () => window.removeEventListener(TOOLBAR_ORB_REVEAL_EVENT, show)
-  }, [mode, revealOrb])
+  }, [changeMode, mode, revealOrb])
+
+  const toolbarControls = { mode, changeMode, revealOrb, resetPosition }
+  useImperativeHandle(toolbarControlsRef, () => toolbarControls, [mode, changeMode, revealOrb, resetPosition])
 
   useEffect(() => {
     if (mode === 'orb' && panelsOpen) setExpanded(true)
@@ -151,8 +154,11 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
     return () => window.removeEventListener(TOOLBAR_TOOLS_EVENT, openTools)
   }, [mode])
 
-  const groups = toolbarGroups({ api, handlers, mode, changeMode, revealOrb, resetPosition, typographyMenu, saveMenu,
-    effectPanel, onOpenEffects })
+  const panels = {
+    documents: extraLeading,
+    appearance: typographyMenu?.(__BUILD_MODE__ === 'effect' ? toolbarControls : undefined),
+    save: saveMenu,
+  }
 
   return (
     <div ref={dock} className={`zh-toolbar-dock zh-toolbar-dock--${mode}`}>
@@ -179,21 +185,20 @@ export default function Toolbar({ api, handlers, extraLeading, typographyMenu, e
           onClick={() => collapse(true)} aria-label="收起编辑工具栏">收起 ✕</button>
       </div>}
       <div className="zh-toolbar__inner" ref={toolbarRow}>
-        {groups.map((group, gi) => (
-          <div className="zh-toolbar__group" key={gi}>
-            {gi === 0 && extraLeading}
-            {group.map((item) =>
-              item.render ? (
-                <Fragment key={item.key === 'save' ? item.key + ':' + expanded : item.key}>{item.render}</Fragment>
-              ) : (
-                <ToolbarButton key={item.key + ':' + expanded} item={item} open={openMenu === item.key}
-                  onOpenChange={(open) => setOpenMenu((previous) => open ? item.key : previous === item.key ? undefined : previous)}
-                  afterClick={api.focus} />
-              ),
-            )}
+        {groups.map(({ label, items }) => (
+          <div className="zh-toolbar__group" key={label}>
+            {items.map((item) => {
+              if (mode === 'orb' && item.showOn) return null
+              const key = item.key + ':' + expanded
+              if (item.slot) return <Fragment key={item.slot === 'save' ? key : item.key}>{panels[item.slot]}</Fragment>
+              return <ToolbarButton key={key} item={item} open={openMenu === item.key}
+                onOpenChange={(open) => setOpenMenu((previous) => open ? item.key : previous === item.key ? undefined : previous)}
+                afterClick={focusEditor} />
+            })}
           </div>
         ))}
       </div>
+      {effectPanel}
       </div>
       {documentTabs}
     </div>

@@ -1,9 +1,9 @@
-import { chooseSaveFormat } from './editor-test-ui.mjs'
+import { chooseSaveFormat, openAppearance } from './editor-test-ui.mjs'
 /**
  * 纸张背景色 —— 回归防线（新功能，2026-10-01）。
  *
  * 守四件事：
- *   A. 「字体」菜单里真有一排背景色，点一下就换纸（并且**只有纸变**：工具栏/面板不受影响）
+ *   A. 「外观 → 主题与背景」里真有一排背景色，点一下就换纸（并且**只有纸变**：工具栏/面板不受影响）
  *   B. 换完关掉浏览器再打开还在（localStorage 新键 `md-editor-bg-v1`）
  *   C. 深色纸自动用浅色字（否则深底黑字看不见）；「恢复默认」把变量删干净、回到主题的纸色
  *   D. 导出的网页也带上这张纸（颜色 + 字色）—— 而**没设过背景时导出的文件一个字都不多**（老行为不变）
@@ -12,7 +12,7 @@ import { chooseSaveFormat } from './editor-test-ui.mjs'
  * 被测代码：src/editor/pageBackground.ts + TypographyMenu 的背景那一排 + buildStandaloneHtml。
  */
 import { chromium } from 'playwright-core'
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /** **本套件的断言总数** —— 文档里的数量占位符读的就是这个常量（见 check:docs-counts）。 */
@@ -31,7 +31,7 @@ const check = (name, ok, detail = '') => {
 }
 
 const DL = resolve('.probe', 'page-bg-dl')
-rmSync(DL, { recursive: true, force: true })
+mkdirSync(DL, { recursive: true })
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const page = await browser.newPage({ viewport: { width: 1280, height: 950 }, acceptDownloads: true })
@@ -59,7 +59,7 @@ const look = () =>
 const openFontMenu = async () => {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(200)
-  await page.locator('.zh-btn[title="正文字号 / 字体 / 颜色 / 背景"]').click()
+  await openAppearance(page, '主题与背景')
   await page.waitForSelector('.zh-typomenu', { timeout: 8000 })
 }
 const exportHtml = async (fileName) => {
@@ -85,13 +85,13 @@ check('默认：纸是主题自己的卡色', before.cardBg === 'rgb(255, 255, 2
 /* ---------- A. 菜单里点一下换纸 ---------- */
 await openFontMenu()
 const swatches = await page.locator('.zh-typomenu [data-bg-row] .zh-typomenu__swatch').count()
-check('A1 「字体」菜单里有背景那一排（默认 + 7 个预设）', swatches === 8, `${swatches} 个色块`)
+check('A1 「外观 → 主题与背景」里有背景那一排（默认 + 7 个预设）', swatches === 8, `${swatches} 个色块`)
 await page.locator('.zh-typomenu [data-bg-row] .zh-typomenu__swatch[title="背景：淡黄"]').click()
 await page.waitForTimeout(400)
 const afterYellow = await look()
 check('A2 点「淡黄」后纸真的变黄了', afterYellow.cardBg === 'rgb(253, 246, 227)', afterYellow.cardBg)
 check('A3 只有纸变：工具栏不受影响（还是主题色）', await page.evaluate(() => getComputedStyle(document.querySelector('.zh-toolbar')).backgroundColor) !== 'rgb(253, 246, 227)', '工具栏没跟着变')
-check('A4 浅色纸 → 字仍是深色', afterYellow.proseColor === 'rgb(25, 27, 31)', afterYellow.proseColor)
+check('A4 浅色纸 → 字仍是深色', afterYellow.proseColor === 'rgb(11, 12, 14)', afterYellow.proseColor)
 
 /* ---------- B. 关掉重开还在 ---------- */
 await page.waitForTimeout(300)
@@ -104,7 +104,7 @@ check('B2 存的是新键 md-editor-bg-v1，没动已有的键', (afterReload.sa
 await page.evaluate(() => localStorage.setItem('md-editor-bg-v1', JSON.stringify({ color: '#1f2430' })))
 await openApp()
 const dark = await look()
-check('C1 深色纸：字色自动变浅（否则深底黑字看不见）', dark.proseColor === 'rgb(232, 234, 237)', dark.proseColor)
+check('C1 深色纸：字色自动变浅（否则深底黑字看不见）', dark.proseColor === 'rgb(255, 255, 255)', dark.proseColor)
 check('C2 纸确实是那个深色', dark.cardBg === 'rgb(31, 36, 48)', dark.cardBg)
 await openFontMenu()
 await page.locator('.zh-typomenu [data-bg-row] .zh-typomenu__reset').click()
@@ -121,7 +121,7 @@ await page.evaluate(() => localStorage.setItem('md-editor-bg-v1', JSON.stringify
 await openApp()
 const darkHtml = await exportHtml('dark.html')
 check('D2 深色纸：导出的网页带上纸色', darkHtml.includes('background: #1f2430'), '有 background: #1f2430')
-check('D3 深色纸：导出的网页字色也是浅的', darkHtml.includes('color: #e8eaed'), '有 color: #e8eaed')
+check('D3 深色纸：导出的网页字色也是浅的', darkHtml.includes('color: #ffffff'), '有 color: #ffffff')
 
 check('全程无页面错误', errs.length === 0, errs.slice(0, 2).join(' | '))
 

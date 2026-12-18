@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { openAppearance } from './editor-test-ui.mjs'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -316,8 +317,8 @@ async function checkGoal(page) {
 
   await setDraft(page, '目标乙', '另一篇', true)
   await page.waitForFunction(() => document.querySelector('.zh-statusbar__count').textContent.trim() === '字数：3')
-  await page.getByTitle('更多', { exact: true }).click()
-  await page.getByRole('button', { name: '写作字数目标', exact: true }).click()
+  const appearance = await openAppearance(page, '界面')
+  await appearance.getByRole('button', { name: '写作字数目标', exact: true }).click()
   await page.waitForFunction(() => document.activeElement?.matches('.zh-writing-goal input'))
   assert.equal(await target.inputValue(), '')
   await target.fill('1000000')

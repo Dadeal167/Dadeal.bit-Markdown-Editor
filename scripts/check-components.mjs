@@ -43,6 +43,10 @@ const check = (name, ok, detail = '') => {
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 const context = await browser.newContext({ viewport: { width: 1920, height: 900 }, acceptDownloads: true })
 const page = await context.newPage()
+await page.route('http://127.0.0.1:5174/status', route => route.fulfill({
+  json: { ok: false }, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-dadealbit-token' },
+}))
+await page.route(BASE + 'favicon.ico', route => route.fulfill({ status: 204 }))
 
 /** 三类"报错"都收：控制台 error、页面异常、未处理的 promise 拒绝 */
 const errors = []
@@ -63,9 +67,7 @@ page.on('dialog', (d) => {
   void d.accept().catch(() => {})
 })
 
-/** 助手没开时浏览器会记一条 ERR_CONNECTION_REFUSED（预期噪音，不算组件错误） */
-const IGNORE_ERROR = /ERR_CONNECTION_REFUSED|Failed to load resource|127\.0\.0\.1:5174|favicon/i
-const realErrors = () => errors.filter((e) => !IGNORE_ERROR.test(e))
+const realErrors = () => errors
 
 const ready = async () => {
   await page.waitForSelector('.ProseMirror', { timeout: 30000 })
@@ -77,30 +79,34 @@ const rejections = () => page.evaluate(() => window.__REJECTIONS__ ?? [])
 
 /** 按标题前缀找工具栏按钮（标题里常带括号说明，比如「我的文档（共 1 篇）」） */
 const toolbarBtn = (title) => page.locator(`.zh-toolbar .zh-btn[title^="${title}"]`)
-const themeKeys = ['light', 'dark', 'system']
-const themeItem = (key) => page.locator(`.zh-menu:visible [data-key="${key}"]`)
-const setTheme = async (key) => {
-  await toolbarBtn('更多').click()
-  await themeItem(key).click()
+const appearance = page.locator('.zh-typomenu')
+const appearanceTab = (name) => appearance.getByRole('tab', { name, exact: true })
+const themeNames = ['浅色', '深色', '跟随系统']
+const setTheme = async (name) => {
+  await toolbarBtn('外观').click()
+  await appearanceTab('主题与背景').click()
+  await appearance.getByRole('button', { name, exact: true }).click()
+  await page.keyboard.press('Escape')
+  await appearance.waitFor({ state: 'hidden' })
 }
 
 /**
  * 每个界面表面的定义：
- *   open  —— 点哪个按钮；带 menu 的话表示还要再点「更多」里的那一项
+ *   open  —— 点哪个按钮，以及打开面板所需的标签或菜单动作
  *   panel —— 打开后必须出现的元素
  *   items —— 面板里至少要有的"可点项"数量（0 = 不查条数，只查关键元素）
  *   close —— 'esc' 按 Esc；'outside' 点面板外面；'btn' 点它自己的关闭按钮
  */
 const SURFACES = [
-  { name: '文档下拉', open: { btn: '我的文档' }, panel: '.zh-docmenu', items: 1, close: 'outside' },
+  { name: '文档库', open: { btn: '我的文档' }, panel: '.zh-docmenu', items: 1, close: 'esc' },
   { name: '保存/导出菜单', open: { btn: '保存' }, panel: '.zh-menu--save', items: 3, close: 'esc' },
-  { name: '标题菜单', open: { btn: '标题' }, panel: '.zh-menu', items: 4, close: 'esc' },
-  { name: '列表菜单', open: { btn: '列表' }, panel: '.zh-menu', items: 2, close: 'esc' },
-  { name: '字体菜单', open: { btn: '正文字号' }, panel: '.zh-typomenu', items: 1, close: 'esc' },
-  { name: '主题选项', open: { btn: '更多' }, panel: '.zh-menu', items: 3, keys: themeKeys, close: 'esc' },
+  { name: '标题菜单', open: { btn: '标题' }, panel: '.zh-menu', items: 4, close: 'outside' },
+  { name: '格式中的列表项', open: { btn: '格式' }, panel: '.zh-menu', items: 2, buttons: ['无序列表', '有序列表'], close: 'esc' },
+  { name: '外观中的排版', open: { btn: '外观' }, panel: '.zh-typomenu', items: 1, close: 'esc' },
+  { name: '外观中的主题选项', open: { btn: '外观', tab: '主题与背景' }, panel: '.zh-typomenu', items: 3, buttons: themeNames, close: 'esc' },
   { name: '更多菜单', open: { btn: '更多' }, panel: '.zh-menu', items: 6, close: 'esc' },
-  { name: '视频弹窗', open: { btn: '视频' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
-  { name: '链接弹窗', open: { btn: '链接' }, panel: '.zh-link-form', items: 0, close: 'esc' },
+  { name: '视频弹窗', open: { btn: '插入', menu: '视频' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
+  { name: '链接弹窗', open: { btn: '插入', menu: '链接' }, panel: '.zh-link-form', items: 0, close: 'esc' },
   { name: '公式弹窗', open: { btn: '公式' }, panel: '.zh-modal--math', items: 1, close: 'esc' },
   { name: '表格弹窗', open: { btn: '表格' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
   { name: '知乎面板', open: { btn: '保存', group: 'zhihu', menu: '存到知乎草稿箱' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
@@ -108,7 +114,7 @@ const SURFACES = [
   { name: '快捷键帮助', open: { btn: '更多', menu: '快捷键帮助' }, panel: '.zh-modal--help', items: 0, close: 'esc' },
   { name: '自定义快捷键', open: { btn: '更多', menu: '自定义快捷键' }, panel: '.zh-modal-mask', items: 0, close: 'esc' },
   { name: '使用反馈', open: { btn: '更多', menu: '使用反馈' }, panel: '.zh-modal--feedback', items: 1, close: 'esc' },
-  { name: '特效面板', open: { btn: '更多', menu: '动态壁纸与鼠标特效' }, panel: '.zh-fx', items: 1, close: 'esc' },
+  { name: '特效面板', open: { btn: '外观', tab: '主题与背景', menu: '打开动态壁纸与鼠标特效' }, panel: '.zh-fx', items: 1, close: 'esc' },
 ]
 
 /**
@@ -138,7 +144,7 @@ const closeSurface = async (surface) => {
   if (surface.close === 'btn') {
     await page.locator('.zh-outline__close').click({ timeout: 4000 })
   } else if (surface.close === 'outside') {
-    await page.mouse.click(680, 700)
+    await page.locator('.zh-title').click()
   } else {
     await page.keyboard.press('Escape')
   }
@@ -152,18 +158,21 @@ const tour = async (surface) => {
   if ((await btn.count()) === 0) return `工具栏上没有「${surface.open.btn}」按钮`
   await btn.first().click({ timeout: 5000 })
   await page.waitForTimeout(250)
+  if (surface.open.tab) await appearanceTab(surface.open.tab).click()
   if (surface.open.menu) {
     if (surface.open.group) await page.locator(`[data-save-group="${surface.open.group}"]`).click()
-    const item = page.locator('.zh-menu__item', { hasText: surface.open.menu })
-    if ((await item.count()) === 0) return `「更多」里没有「${surface.open.menu}」`
+    const popup = surface.open.tab ? appearance : page.locator('.zh-menu:visible')
+    const item = popup.getByRole('button', { name: new RegExp('^' + surface.open.menu) })
+    if ((await item.count()) === 0) return `「${surface.open.btn}」里没有「${surface.open.menu}」`
     await item.first().click({ timeout: 5000 })
     await page.waitForTimeout(300)
   }
   const panel = page.locator(surface.panel).first()
-  if ((await page.locator(surface.panel).count()) === 0) return `打开后没看到 ${surface.panel}`
+  if (!await panel.isVisible()) return `打开后没看到 ${surface.panel}`
   if (surface.items > 0) {
-    const n = surface.keys
-      ? await panel.locator(surface.keys.map((key) => `[data-key="${key}"]`).join(',')).count()
+    const n = surface.buttons
+      ? (await Promise.all(surface.buttons.map(name => panel.getByRole('button', { name: new RegExp('^' + name) }).isVisible())))
+        .filter(Boolean).length
       : await panel.locator('button, .zh-menu__item, .zh-docmenu__item').count()
     if (n < surface.items) return `${surface.panel} 里只有 ${n} 个可点项（期望 ≥ ${surface.items}）`
   }
@@ -198,10 +207,11 @@ check(
 {
   const before = realErrors().length
   let clicked = 0
-  for (const btnTitle of ['标题', '列表']) {
+  for (const [btnTitle, listOnly] of [['标题', false], ['格式', true]]) {
     const trigger = toolbarBtn(btnTitle).first()
     await trigger.click()
-    const items = page.locator('.zh-menu:visible .zh-menu__item[data-key]')
+    const menuItems = page.locator('.zh-menu:visible .zh-menu__item[data-key]')
+    const items = listOnly ? menuItems.filter({ hasText: /^[无有]序列表/ }) : menuItems
     await items.first().waitFor()
     const keys = await items.evaluateAll((buttons) => buttons.map((button) => button.dataset.key))
     await page.keyboard.press('Escape')
@@ -215,8 +225,8 @@ check(
     }
   }
   await page.keyboard.press('Escape')
-  for (const key of themeKeys) {
-    await setTheme(key)
+  for (const name of themeNames) {
+    await setTheme(name)
     clicked += 1
   }
   await page.waitForTimeout(300)
@@ -251,6 +261,7 @@ check(
   await toolbarBtn('我的文档').first().click()
   await page.waitForSelector('.zh-docmenu', { timeout: 5000 })
   await page.locator('.zh-docmenu__new').click()
+  await page.getByRole('button', { name: '收起导航栏', exact: true }).click()
   await page.waitForTimeout(900)
   const title = await page.locator('.zh-title').inputValue().catch(() => '')
   const bad = []
@@ -301,7 +312,7 @@ check(
 /* ---------- 6. 深色主题下整套再来一遍 ---------- */
 {
   const before = realErrors().length
-  await setTheme('dark')
+  await setTheme('深色')
   await page.waitForTimeout(400)
   const theme = await page.evaluate(() => document.documentElement.dataset.theme)
   const bad = []
@@ -314,7 +325,7 @@ check(
     theme === 'dark' && bad.length === 0 && realErrors().length === before,
     bad.slice(0, 2).join('；') || `theme=${theme}，新报错 ${realErrors().length - before} 条`,
   )
-  await setTheme('light')
+  await setTheme('浅色')
   await page.waitForTimeout(300)
 }
 
