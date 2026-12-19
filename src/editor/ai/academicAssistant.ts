@@ -159,6 +159,29 @@ export function applyProposal(state: EditorState, source: AssistantSelection, pr
   return tr
 }
 
+export function applyProposals(state: EditorState, source: AssistantSelection, proposals: (Proposal & { accepted?: boolean })[], documentId: string) {
+  if (!sameSelection(source, state.doc, documentId)) return null
+  const chosen: Array<{ index: number; plan: NonNullable<Proposal['plan']> }> = []
+  const overlapped = new Set<number>()
+  for (let index = 0; index < proposals.length; index++) {
+    const proposal = proposals[index]
+    if (!proposal.plan || proposal.accepted) continue
+    const checked = planSuggestion(source, proposal)
+    if (!checked.plan || checked.plan.from !== proposal.plan.from || checked.plan.to !== proposal.plan.to) continue
+    const clashes = chosen.some(({ plan }) => checked.plan!.from < plan.to && checked.plan!.to > plan.from)
+    if (clashes) { overlapped.add(index); continue }
+    chosen.push({ index, plan: checked.plan })
+  }
+  if (!chosen.length) return null
+  const edits = chosen.flatMap(({ plan }) => plan.edits).sort((a, b) => b.from - a.from || b.to - a.to)
+  const tr = closeHistory(state.tr)
+  for (const edit of edits) {
+    const slice = edit.text ? new Slice(Fragment.from(state.schema.text(edit.text, edit.marks)), 0, 0) : Slice.empty
+    if (tr.maybeStep(new ReplaceStep(source.from + edit.from, source.from + edit.to, slice)).failed) return null
+  }
+  return { transaction: tr, appliedIndices: new Set(chosen.map(({ index }) => index)), overlapped }
+}
+
 export function updateProposal(proposal: Proposal, applied: NonNullable<Proposal['plan']>, before: AssistantSelection,
   after: AssistantSelection, transaction: Transaction): Proposal {
   if (!proposal.plan) return proposal

@@ -70,21 +70,21 @@ function setupPlot(widget) {
   const xPixel = (x) => (x - minX) / (maxX - minX) * width
   const yPixel = (y) => (maxY - y) / (maxY - minY) * height
   const plot = svgElement(svg, 'svg', { x: left, y: top, width, height, overflow: 'hidden' })
-  const grid = svgElement(plot, 'g', { stroke: '#dbe4f3', 'stroke-width': 1, 'aria-hidden': true })
+  const grid = svgElement(plot, 'g', { class: 'handout-plot__grid', stroke: '#dbe4f3', 'stroke-width': 1, 'aria-hidden': true })
   for (const x of tickValues(minX, maxX, 8)) {
     const pixel = xPixel(x)
     svgElement(grid, 'line', { x1: pixel, y1: 0, x2: pixel, y2: height })
-    svgElement(svg, 'text', { x: left + pixel, y: top + height + 16, 'text-anchor': 'middle', fill: '#3f506a', 'font-size': 13 }).textContent = tickLabel(x)
+    svgElement(svg, 'text', { class: 'handout-plot__tick', x: left + pixel, y: top + height + 16, 'text-anchor': 'middle', fill: '#3f506a', 'font-size': 13 }).textContent = tickLabel(x)
   }
   for (const y of tickValues(minY, maxY, 6)) {
     const pixel = yPixel(y)
     svgElement(grid, 'line', { x1: 0, y1: pixel, x2: width, y2: pixel })
-    svgElement(svg, 'text', { x: left - 6, y: top + pixel, 'text-anchor': 'end', 'dominant-baseline': 'middle', fill: '#3f506a', 'font-size': 13 }).textContent = tickLabel(y)
+    svgElement(svg, 'text', { class: 'handout-plot__tick', x: left - 6, y: top + pixel, 'text-anchor': 'end', 'dominant-baseline': 'middle', fill: '#3f506a', 'font-size': 13 }).textContent = tickLabel(y)
   }
-  svgElement(plot, 'rect', { x: 0, y: 0, width, height, fill: 'none', stroke: '#aebcd1' })
-  if (minX <= 0 && maxX >= 0) svgElement(plot, 'line', { x1: xPixel(0), y1: 0, x2: xPixel(0), y2: height, stroke: '#71859f' })
-  if (minY <= 0 && maxY >= 0) svgElement(plot, 'line', { x1: 0, y1: yPixel(0), x2: width, y2: yPixel(0), stroke: '#71859f' })
-  const curve = svgElement(plot, 'path', { fill: 'none', stroke: '#2457b9', 'stroke-width': 2.5, 'stroke-linejoin': 'round' })
+  svgElement(plot, 'rect', { class: 'handout-plot__frame', x: 0, y: 0, width, height, fill: 'none', stroke: '#aebcd1' })
+  if (minX <= 0 && maxX >= 0) svgElement(plot, 'line', { class: 'handout-plot__axis', x1: xPixel(0), y1: 0, x2: xPixel(0), y2: height, stroke: '#71859f' })
+  if (minY <= 0 && maxY >= 0) svgElement(plot, 'line', { class: 'handout-plot__axis', x1: 0, y1: yPixel(0), x2: width, y2: yPixel(0), stroke: '#71859f' })
+  const curve = svgElement(plot, 'path', { class: 'handout-plot__curve', fill: 'none', stroke: '#2457b9', 'stroke-width': 2.5, 'stroke-linejoin': 'round' })
   const update = () => {
     const parameters = Object.create(null)
     for (const slider of sliders) {

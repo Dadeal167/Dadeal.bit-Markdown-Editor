@@ -1699,6 +1699,19 @@ textarea::placeholder {
   [data-theme='dark'] .hljs-title,
   [data-theme='dark'] .hljs-function,
   [data-theme='dark'] .hljs-section { color: #d2a8ff; }
+  [data-theme='dark'] .handout-widget {
+    border-color: #2e3748;
+    background: #1a1f29;
+    color: #dbe4f5;
+  }
+  [data-theme='dark'] .handout-plot > figcaption { color: #b7c5de; }
+  [data-theme='dark'] .handout-plot > svg { background: #131720; }
+  [data-theme='dark'] .handout-plot__grid { stroke: #242d3d; }
+  [data-theme='dark'] .handout-plot__frame { stroke: #39465c; }
+  [data-theme='dark'] .handout-plot__axis { stroke: #5d708f; }
+  [data-theme='dark'] .handout-plot__tick { fill: #9aa9c2; }
+  [data-theme='dark'] .handout-plot__curve { stroke: #6ea8ff; }
+  [data-theme='dark'] .handout-slider > input[type="range"] { accent-color: #6ea8ff; }
 }
 
 /* ============ 代码块的语言选择器（长在代码块自己头上） ============
@@ -3328,7 +3341,7 @@ textarea::placeholder {
 .zh-workspace__heading { justify-content: space-between; }
 .zh-workspace__heading strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .zh-workspace__option { margin-top: 10px; }
-.zh-workspace__tree { list-style: none; margin: 2px 0; padding: 0; }
+.zh-workspace__tree { display: grid; gap: 6px; list-style: none; margin: 4px 0; padding: 0; }
 .zh-workspace__tree .zh-workspace__tree { padding-left: 12px; }
 .zh-workspace__tree button { text-align: left; width: 100%; overflow-wrap: anywhere; }
 .zh-workspace__search {
@@ -3341,8 +3354,15 @@ textarea::placeholder {
   background: var(--zh-card);
   font: inherit;
 }
-.zh-workspace__match { display: grid; gap: 2px; }
-.zh-workspace__match small { color: var(--zh-secondary); }
+.zh-workspace__tree .zh-workspace__match {
+  display: grid;
+  gap: 3px;
+  height: auto;
+  min-height: 44px;
+  padding: 7px 10px;
+  line-height: 1.4;
+}
+.zh-workspace__match small { color: var(--zh-secondary); font-size: 12px; }
 .zh-assets { display: grid; gap: 8px; }
 .zh-assets__list {
   display: grid;

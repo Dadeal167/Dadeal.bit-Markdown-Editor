@@ -6,7 +6,7 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { diffArrays } from 'diff'
 import { loadFormulaOcrConfig, OCR_PROVIDER_PRESETS, type FormulaOcrConfig } from '../math/formulaOcr'
 import {
-  applyProposal, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
+  applyProposal, applyProposals, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
   MAX_ASSISTANT_INPUT, readAssistantSession, readDiagnostics, readProposals, requestAssistant, sameSelection, saveAssistantSession,
   updateProposal, type AssistantMode, type AssistantSelection, type Diagnostic, type Proposal,
 } from './academicAssistant'
@@ -251,6 +251,38 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     editor.view.focus()
   }
 
+  function acceptAll() {
+    const active = current.current
+    if (active?.status !== 'ready' || active.mode !== 'polish' || !active.proposals?.length ||
+      !editor.isEditable || editor.isDestroyed) return
+    const source = active.source
+    const batch = applyProposals(editor.state, source, active.proposals, getDocumentId())
+    if (!batch) { expire(); return }
+    const { transaction, appliedIndices, overlapped } = batch
+    const before = transaction.mapping.map(source.from, -1)
+    const after = transaction.mapping.map(source.to, 1)
+    applying.current = true
+    try {
+      editor.view.dispatch(transaction)
+      editor.view.dispatch(closeHistory(editor.state.tr))
+    } finally {
+      applying.current = false
+    }
+    const newSource = captureSelection(editor.state.doc, getDocumentId(), before, after)
+    if (!newSource || source.documentId !== getDocumentId() || !editor.state.doc.eq(transaction.doc)) {
+      expire()
+      return
+    }
+    const proposals = active.proposals.map((item, idx) => {
+      if (appliedIndices.has(idx)) return { ...item, accepted: true }
+      if (overlapped.has(idx)) return { original: item.original, revised: item.revised, reason: item.reason, error: '与已接受的建议重叠。' }
+      return item
+    })
+    publish({ ...active, source: newSource, proposals })
+    setNotice(`已批量接受 ${appliedIndices.size} 条建议，可在正文按 Ctrl+Z 或 ⌘Z 一次撤销。`)
+    editor.view.focus()
+  }
+
   async function copyDiagnostics() {
     const diagnostics = current.current?.diagnostics
     if (!diagnostics?.length) return
@@ -338,6 +370,14 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
       {review.status === 'stopped' && <p role="status">已停止生成。</p>}
       {review.notice && <p role="alert">{review.notice}</p>}
       {review.proposals?.length === 0 && <p>服务商没有返回润色建议。</p>}
+      {review.status === 'ready' && review.mode === 'polish' &&
+        (review.proposals?.filter((item) => item.plan && !item.accepted).length ?? 0) >= 2 && (
+        <div className="zh-ai-actions">
+          <button type="button" className="zh-btn-solid" onClick={acceptAll}>
+            全部接受（{review.proposals!.filter((item) => item.plan && !item.accepted).length} 条）
+          </button>
+        </div>
+      )}
       {review.proposals?.map((proposal, index) => <article className="zh-ai-result" key={index}>
         <h4>建议 {index + 1}</h4>
         {(proposal.original || proposal.revised) && <ProposalDiff proposal={proposal} labels={reviewLabels} />}
