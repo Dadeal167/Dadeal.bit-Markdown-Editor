@@ -56,15 +56,22 @@ function readImageTitle(value: string | null) {
 }
 
 export type ImageAlign = 'left' | 'center' | 'right'
+export type ImageWidthPreset = 40 | 65 | 85 | 100
 
-/** 从 title 里拆出"对齐 + 真实标题 + 图片说明" */
+export function normalizeImageWidth(raw: unknown): 40 | 65 | 85 | null {
+  const n = Number(raw)
+  return n === 40 || n === 65 || n === 85 ? n : null
+}
+
+/** 从 title 里拆出"对齐 + 宽度档位 + 真实标题 + 图片说明" */
 export function decodeImageTitle(raw: string | null | undefined): {
   align: ImageAlign
+  width: 40 | 65 | 85 | null
   title: string
   caption: string
 } {
   const t = String(raw ?? '')
-  if (!t.startsWith('=')) return { align: 'left', title: t, caption: '' }
+  if (!t.startsWith('=')) return { align: 'left', width: null, title: t, caption: '' }
   let rest = t.slice(1)
   let align: ImageAlign = 'left'
   if (rest.startsWith('c')) {
@@ -74,15 +81,23 @@ export function decodeImageTitle(raw: string | null | undefined): {
     align = 'right'
     rest = rest.slice(1)
   }
+  let width: 40 | 65 | 85 | null = null
+  const widthMatch = /^w(40|65|85)(?=$|\s|\|)/.exec(rest)
+  if (widthMatch) {
+    width = Number(widthMatch[1]) as 40 | 65 | 85
+    rest = rest.slice(widthMatch[0].length)
+  }
   /* `|` 后面是**说明文字**（显示在图下面） */
-  if (rest.startsWith('|')) return { align, title: '', caption: rest.slice(1) }
-  /* 空标记（`=` / `=c`）或老的"空格 + 标题"写法 */
-  return { align, title: rest.replace(/^\s+/, ''), caption: '' }
+  if (rest.startsWith('|')) return { align, width, title: '', caption: rest.slice(1) }
+  /* 空标记（`=` / `=c` / `=cw65`）或老的"空格 + 标题"写法 */
+  return { align, width, title: rest.replace(/^\s+/, ''), caption: '' }
 }
 
-/** 拼回 title（没有对齐、也没有说明时返回空串 = 不写 title，老文档逐字节不变） */
-export function encodeImageTitle(align: ImageAlign, title: string, caption = ''): string {
-  const marker = align === 'center' ? ALIGN_CENTER : align === 'right' ? ALIGN_RIGHT : '='
+/** 拼回 title（左对齐、满宽且没有说明时返回空串 = 不写 title，老文档逐字节不变） */
+export function encodeImageTitle(align: ImageAlign, title: string, caption = '', width: number | null = null): string {
+  const w = normalizeImageWidth(width)
+  const alignCode = align === 'center' ? ALIGN_CENTER : align === 'right' ? ALIGN_RIGHT : '='
+  const marker = w ? `${alignCode}w${w}` : alignCode
   const body = String(title ?? '')
   const cap = String(caption ?? '').trim()
   if (cap) return `${marker}|${cap}`
@@ -91,10 +106,12 @@ export function encodeImageTitle(align: ImageAlign, title: string, caption = '')
 }
 
 /** 居中的内联样式（编辑器里、导出的 HTML / PDF 里都用它，三处一致） */
-function alignStyle(align: ImageAlign): string | null {
-  if (align === 'center') return 'display:block;margin-left:auto;margin-right:auto'
-  if (align === 'right') return 'display:block;margin-left:auto'
-  return null
+function alignStyle(align: ImageAlign, width: 40 | 65 | 85 | null = null): string | null {
+  const parts: string[] = []
+  if (align === 'center') parts.push('display:block;margin-left:auto;margin-right:auto')
+  else if (align === 'right') parts.push('display:block;margin-left:auto')
+  if (width) parts.push(`width:${width}%`)
+  return parts.length ? parts.join(';') : null
 }
 
 function imageElement(el: HTMLElement): HTMLElement {
@@ -171,11 +188,20 @@ export const SafeImage = Image.extend({
         /* 左对齐（默认）**什么属性都不加** —— 保证老文档、老导出逐字节不变 */
         renderHTML: (attrs: Record<string, unknown>) => {
           const align = (attrs.align ?? 'left') as ImageAlign
-          if (align === 'left') return {}
-          const out: Record<string, string> = { 'data-align': align }
-          const style = alignStyle(align)
-          if (style) out.style = style
-          return out
+          return align === 'left' ? {} : { 'data-align': align }
+        },
+      },
+      displayWidth: {
+        default: null as 40 | 65 | 85 | null,
+        parseHTML: (el: HTMLElement) => {
+          const raw = el.getAttribute('data-width') ?? el.closest('figure')?.getAttribute('data-width')
+          const fromAttr = normalizeImageWidth(raw)
+          if (fromAttr) return fromAttr
+          return decodeImageTitle(readImageTitle(imageElement(el).getAttribute('title')).title).width
+        },
+        renderHTML: (attrs: Record<string, unknown>) => {
+          const width = normalizeImageWidth(attrs.displayWidth)
+          return width ? { 'data-width': String(width) } : {}
         },
       },
       /* 图片下面那行**居中说明**（用户："说明的文字就放在图片下面居中"）。
@@ -207,18 +233,23 @@ export const SafeImage = Image.extend({
    */
   renderHTML({ node, HTMLAttributes }) {
     const caption = String((node.attrs as Record<string, unknown>).caption ?? '').trim()
+    const align = ((node.attrs as Record<string, unknown>).align ?? 'left') as ImageAlign
+    const displayWidth = normalizeImageWidth((node.attrs as Record<string, unknown>).displayWidth)
+    const boxStyle = alignStyle(align, displayWidth)
     const id = objectId(node.attrs.objectId, 'fig')
     const attrs = { ...(HTMLAttributes as Record<string, unknown>) }
     delete attrs.caption
+    if (boxStyle) attrs.style = boxStyle
     if (!caption && !id) return ['img', mergeAttributes(this.options.HTMLAttributes, attrs)]
-    /* 对齐样式挪到 figure 上：说明跟着图一起居中/靠右，而不是各对各的 */
-    const { style, 'data-align': dataAlign, ...imgAttrs } = attrs
+    /* 对齐与宽度样式挪到 figure 上：说明跟着图一起居中/靠右并保持同宽 */
+    const { style, 'data-align': dataAlign, 'data-width': dataWidth, ...imgAttrs } = attrs
     const figAttrs: Record<string, unknown> = { class: 'zh-figure' }
     if (id) {
       figAttrs['data-dadealbit-object'] = id
       figAttrs['data-caption'] = caption
     }
     if (dataAlign) figAttrs['data-align'] = dataAlign
+    if (dataWidth) figAttrs['data-width'] = dataWidth
     if (style) figAttrs.style = style
     return [
       'figure',
@@ -248,15 +279,16 @@ export const SafeImage = Image.extend({
           const alt = node.attrs.alt == null ? '' : String(node.attrs.alt)
           const title = node.attrs.title == null ? '' : String(node.attrs.title)
           const caption = node.attrs.caption == null ? '' : String(node.attrs.caption)
-          /* 对齐 + 说明都写进 title 槽位（左对齐又没有说明 = 不写，见文件顶部说明） */
-          const properties = encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title, caption)
+          const width = normalizeImageWidth(node.attrs.displayWidth)
+          /* 对齐 + 宽度 + 说明都写进 title 槽位（左对齐、满宽且无说明 = 不写，老文档逐字节不变） */
+          const properties = encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title, caption, width)
           const source = String(node.attrs.localAsset ?? '')
           const marker = source ? `[dadealbit-asset:${encodeURIComponent(source)}]` : ''
           const id = objectId(node.attrs.objectId, 'fig')
           const figure = id ? `[dadealbit-figure:${id}:${encodeURIComponent(caption)}]` : ''
           const plotState = String(node.attrs.plotState ?? '')
           const plot = plotState ? `[dadealbit-plot:${encodeURIComponent(plotState)}]` : ''
-          const alignment = id ? encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title) : properties
+          const alignment = id ? encodeImageTitle((node.attrs.align ?? 'left') as ImageAlign, title, '', width) : properties
           const artwork = node.attrs.artworkProject
             ? '[dadealbit-artwork:' + encodeURIComponent(JSON.stringify(node.attrs.artworkProject)) + ']' : ''
           const outTitle = [marker, figure, plot, artwork, alignment].filter(Boolean).join(' ')

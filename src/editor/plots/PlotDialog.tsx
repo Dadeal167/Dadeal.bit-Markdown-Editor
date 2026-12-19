@@ -46,6 +46,8 @@ export default function PlotDialog({ initialState, expression, onApply, onClose 
     }
   }, [initialState, expression, onApply, onClose])
 
+  const themeParam = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+
   return (
     <dialog ref={dialog} className="zh-modal zh-plot-dialog" aria-labelledby="zh-plot-title"
       onCancel={(event) => { event.preventDefault(); onClose() }}>
@@ -54,7 +56,7 @@ export default function PlotDialog({ initialState, expression, onApply, onClose 
         <button type="button" className="zh-modal__close" onClick={onClose}>关闭</button>
       </header>
       {error && <p role="alert" className="zh-plot-dialog__error">{error}</p>}
-      <iframe ref={frame} title="坐标绘图工具" src="/plot/?embed=1" />
+      <iframe ref={frame} title="坐标绘图工具" src={`/plot/?embed=1&theme=${themeParam}`} />
     </dialog>
   )
 }

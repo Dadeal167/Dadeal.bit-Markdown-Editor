@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Editor } from '@tiptap/core'
-import { findMatches, replaceTextMatches, scrollToMatch, searchableDocument, setSearch, snippetOf } from './search'
+import { findMatches, replaceSearchMatches, scrollToMatch, searchableDocument, setSearch, snippetOf } from './search'
 import { docLabel, type Doc } from './documents'
 
 interface Props {
@@ -28,6 +28,8 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
   const [current, setCurrent] = useState(0)
   const [replacing, setReplacing] = useState(false)
   const [replacement, setReplacement] = useState('')
+  const [caseSensitive, setCaseSensitive] = useState(false)
+  const [replaceFormulas, setReplaceFormulas] = useState(false)
   const [message, setMessage] = useState('')
   const [allDocs, setAllDocs] = useState(false)
   const deferredQuery = useDeferredValue(query)
@@ -40,9 +42,13 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
     return () => { editor.off('transaction', refresh) }
   }, [editor])
   const doc = useSyncExternalStore(subscribe, () => editor ? editor.state.doc : null)
-  const matches = useMemo(() => doc && !allDocs ? findMatches(doc, query) : [], [doc, query, allDocs])
-  const hasTextMatch = useMemo(() => replacing && doc !== null && findMatches(doc, query, 1, false).length > 0,
-    [doc, query, replacing])
+  const matches = useMemo(() => doc && !allDocs ? findMatches(doc, query, undefined, true, undefined, caseSensitive) : [],
+    [doc, query, allDocs, caseSensitive])
+  const hasReplaceableMatch = useMemo(() => {
+    if (!replacing || doc === null) return false
+    if (!replaceFormulas) return findMatches(doc, query, 1, false, undefined, caseSensitive).length > 0
+    return matches.some((m) => m.kind === 'text' ? m.text !== replacement : !m.equivalent)
+  }, [doc, query, replacing, replaceFormulas, caseSensitive, matches, replacement])
   const total = matches.length
   const safe = total ? Math.min(current, total - 1) : 0
   const documentResults = useMemo(() => {
@@ -51,13 +57,15 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
     const results = []
     for (const item of docs) {
       const label = docLabel(item)
-      const titleMatch = label.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())
+      const titleMatch = caseSensitive
+        ? label.includes(keyword)
+        : label.toLocaleLowerCase().includes(keyword.toLocaleLowerCase())
       const body = item.id === currentId ? doc : searchableDocument(editor, item)
-      const matches = body ? findMatches(body, keyword, 1) : []
-      if (titleMatch || matches.length) results.push({ id: item.id, label, match: matches[0] })
+      const bodyMatches = body ? findMatches(body, keyword, 1, true, undefined, caseSensitive) : []
+      if (titleMatch || bodyMatches.length) results.push({ id: item.id, label, match: bodyMatches[0] })
     }
     return results
-  }, [allDocs, editor, deferredQuery, docs, currentId, doc])
+  }, [allDocs, editor, deferredQuery, docs, currentId, doc, caseSensitive])
 
   // 打开时清空并聚焦（每次打开都是新的一次搜索）
   useEffect(() => {
@@ -68,9 +76,9 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
   // 关键词或当前项变了：同步给插件（重画高亮）并把当前命中滚进视野
   useEffect(() => {
     if (!editor) return
-    setSearch(editor, { query: allDocs ? '' : query, current: safe })
+    setSearch(editor, { query: allDocs ? '' : query, current: safe, caseSensitive })
     if (!allDocs) scrollToMatch(editor, matches[safe])
-  }, [editor, query, safe, matches, allDocs])
+  }, [editor, query, safe, matches, allDocs, caseSensitive])
 
   /* 当前那条在列表里跟着滚 —— 用回车翻的时候，列表得自己跟上，
      否则翻到第 20 条时列表还停在开头，看不出跳到哪了 */
@@ -83,7 +91,7 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
 
   // 懒加载面板关闭时卸载，同步撤掉正文中的搜索高亮。
   useEffect(() => () => {
-    if (editor && !editor.isDestroyed) setSearch(editor, { query: '', current: 0 })
+    if (editor && !editor.isDestroyed) setSearch(editor, { query: '', current: 0, caseSensitive: false })
   }, [editor])
 
   const go = (delta: number) => {
@@ -93,12 +101,22 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
 
   const replace = (all: boolean) => {
     if (!editor || editor.isDestroyed) return
-    const targets = all ? findMatches(editor.state.doc, query, Infinity, false) : findMatches(editor.state.doc, query).slice(safe, safe + 1)
-    const count = replaceTextMatches(editor, targets, replacement)
-    setMessage(count ? `已替换 ${count} 处，可撤销。` : '无可替换的文字。')
+    const targets = all
+      ? findMatches(editor.state.doc, query, Infinity, replaceFormulas, undefined, caseSensitive)
+      : findMatches(editor.state.doc, query, undefined, true, undefined, caseSensitive).slice(safe, safe + 1)
+    const count = replaceSearchMatches(editor, targets, query, replacement, {
+      includeFormulas: replaceFormulas,
+      caseSensitive,
+    })
+    setMessage(count ? `已替换 ${count} 处，可撤销。` : replaceFormulas ? '无可替换内容（替换后公式不能为空）。' : '无可替换的文字。')
   }
 
-  const canReplace = matches[safe]?.kind === 'text' && matches[safe].text !== replacement
+  const currentMatch = matches[safe]
+  const canReplace = Boolean(currentMatch && (
+    currentMatch.kind === 'text'
+      ? currentMatch.text !== replacement
+      : replaceFormulas && !currentMatch.equivalent && currentMatch.text !== replacement
+  ))
   const openResult = (result: typeof documentResults[number]) => {
     if (!onSwitch(result.id)) return
     if (result.match) {
@@ -177,8 +195,20 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
             setMessage('')
             inputRef.current?.focus()
           }}>全部文档</button>
+          <button type="button" className="zh-search__action" aria-pressed={caseSensitive}
+            title="区分大小写（区分数学符号 X 与 x）"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setCaseSensitive((value) => !value)
+              setCurrent(0)
+              setMessage('')
+            }}>Aa</button>
           {!allDocs && <button type="button" className="zh-search__action" aria-expanded={replacing}
             onClick={() => { setReplacing(!replacing); setMessage('') }}>替换文字</button>}
+          {!allDocs && replacing && <button type="button" className="zh-search__action" aria-pressed={replaceFormulas}
+            title="开启后「替换当前 / 全部替换」会同步替换公式内的 LaTeX 源码"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { setReplaceFormulas((value) => !value); setMessage('') }}>含公式</button>}
         </div>
         {replacing && (
           <>
@@ -192,10 +222,12 @@ export default function SearchBox({ editor, docs, currentId, onSwitch, onClose }
                   }
                 }} />
               <button type="button" className="zh-search__action" disabled={!canReplace} onClick={() => replace(false)}>替换当前</button>
-              <button type="button" className="zh-search__action" disabled={!hasTextMatch} onClick={() => replace(true)}>全部替换文字</button>
+              <button type="button" className="zh-search__action" disabled={!hasReplaceableMatch} onClick={() => replace(true)}>
+                {replaceFormulas ? '全部替换（含公式）' : '全部替换文字'}
+              </button>
             </div>
-            {(message || matches[safe]?.kind === 'formula') && (
-              <div className="zh-search__feedback" role="status">{message || '请在正文中编辑公式。'}</div>
+            {(message || (!replaceFormulas && currentMatch?.kind === 'formula')) && (
+              <div className="zh-search__feedback" role="status">{message || '请在正文中编辑公式，或开启「含公式」批量替换。'}</div>
             )}
           </>
         )}

@@ -1,7 +1,6 @@
 import { initializeHandoutWidgets } from './interactiveHandoutRuntime.js'
-import runtimeSource from './interactiveHandoutRuntime.js?raw'
 import interactiveHandoutCss from './interactiveHandout.css?raw'
-import { interactiveGeometryCss, interactiveGeometryScript } from './interactiveGeometry'
+import interactiveGeometryCss from './interactiveGeometry.css?raw'
 
 export { initializeHandoutWidgets }
 export const interactivePublicationCss = interactiveHandoutCss + '\n' + interactiveGeometryCss
@@ -198,18 +197,23 @@ export function createInteractiveWidget(doc: Document, language: string, source:
   return null
 }
 
-export function projectInteractiveHandout(html: string): InteractiveHandout {
+export async function projectInteractiveHandout(html: string): Promise<InteractiveHandout> {
   const template = document.createElement('template')
   template.innerHTML = html
   for (const block of template.content.querySelectorAll('pre > code.language-' + PLOT_LANGUAGE)) {
     const widget = createInteractiveWidget(document, PLOT_LANGUAGE, block.textContent ?? '')
     if (widget) block.parentElement?.replaceWith(widget)
   }
+  const hasGeometry = Boolean(template.content.querySelector('[data-handout-geometry]'))
+  const [{ default: runtimeSource }, geometry] = await Promise.all([
+    import('./interactiveHandoutRuntime.js?raw'),
+    hasGeometry ? import('./interactiveGeometry') : Promise.resolve(null),
+  ])
   return {
     html: template.innerHTML,
     css: interactivePublicationCss,
     script: runtimeSource.replace(/\bexport (?=function initializeHandoutWidgets\b)/, '') + '\ninitializeHandoutWidgets(document)' +
-      (template.content.querySelector('[data-handout-geometry]') ? interactiveGeometryScript : ''),
+      (geometry ? geometry.interactiveGeometryScript : ''),
   }
 }
 

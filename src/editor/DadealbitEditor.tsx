@@ -347,6 +347,8 @@ export default function DadealbitEditor() {
   const [pageBackground, setPageBackground] = useState<PageBackground>(() => loadPageBackground())
   const [typographyOpen, setTypographyOpen] = useState(false)
   const [hasSelection, setHasSelection] = useState(false)
+  const [selectionWordCount, setSelectionWordCount] = useState(0)
+  const [droppingMd, setDroppingMd] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const saveFailedRef = useRef(false)
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
@@ -1372,10 +1374,14 @@ export default function DadealbitEditor() {
   /* 深色下把"太暗的文字颜色"显示成近白色（文档里的行内 color 一个字不动，见 readableColors.ts） */
   useDimColorFix(theme, pageBackground.color, editor)
 
-  /* ---------- 选中状态：决定「文字颜色」能不能用 ---------- */
+  /* ---------- 选中状态：决定「文字颜色」能不能用，并更新状态栏选中字数 ---------- */
   useEffect(() => {
     if (!editor) return
-    const update = () => setHasSelection(!editor.state.selection.empty)
+    const update = () => {
+      const { from, to, empty } = editor.state.selection
+      setHasSelection(!empty)
+      setSelectionWordCount(empty ? 0 : editor.state.doc.textBetween(from, to, '', ' ').length)
+    }
     update()
     editor.on('selectionUpdate', update)
     editor.on('transaction', update)
@@ -1564,6 +1570,78 @@ export default function DadealbitEditor() {
     }
     return imported
   }, [currentMarkdown, flash, scanIssues, scheduleSave, withCurrentContent, writeStore])
+
+  /* 拖入本地 .md / .markdown 文件到编辑器窗口：在新标签页打开，不覆盖当前草稿，不干扰图片拖拽 */
+  useEffect(() => {
+    let dragDepth = 0
+    const isMarkdownFileDrag = (dt: DataTransfer | null): boolean => {
+      if (!dt || !Array.from(dt.types ?? []).includes('Files')) return false
+      if (dt.files?.length) {
+        return Array.from(dt.files).some((file) => /\.(md|markdown)$/i.test(file.name))
+      }
+      const fileItems = Array.from(dt.items ?? []).filter((item) => item.kind === 'file')
+      if (!fileItems.length) return false
+      if (fileItems.every((item) => /^(image|video|audio)\//i.test(item.type))) return false
+      return fileItems.some((item) => {
+        const mime = (item.type || '').toLowerCase()
+        return mime === '' || mime === 'text/markdown' || mime === 'text/x-markdown' || mime === 'text/plain'
+      })
+    }
+    const onDragEnter = (event: DragEvent) => {
+      if (!isMarkdownFileDrag(event.dataTransfer)) return
+      dragDepth += 1
+      setDroppingMd(true)
+    }
+    const onDragOver = (event: DragEvent) => {
+      if (!isMarkdownFileDrag(event.dataTransfer)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      setDroppingMd(true)
+    }
+    const onDragLeave = (event: DragEvent) => {
+      if (dragDepth <= 0) return
+      dragDepth -= 1
+      if (dragDepth <= 0 || event.relatedTarget === null) {
+        dragDepth = 0
+        setDroppingMd(false)
+      }
+    }
+    const onDrop = (event: DragEvent) => {
+      dragDepth = 0
+      setDroppingMd(false)
+      const mdFiles = Array.from(event.dataTransfer?.files ?? []).filter((file) => /\.(md|markdown)$/i.test(file.name))
+      if (!mdFiles.length) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (isDocStoreLoading()) {
+        flash('文档库仍在加载，请稍后重试。')
+        return
+      }
+      void (async () => {
+        let opened = 0
+        for (const file of mdFiles) {
+          try {
+            const text = await file.text()
+            if (loadMarkdownFile(file.name, text, selectedDraftFolder)) opened += 1
+          } catch {
+            flash(`无法读取文件「${file.name}」。`)
+          }
+        }
+        if (opened > 1) flash(`已在新标签页打开 ${opened} 篇 Markdown 文档。`)
+        else if (opened === 1) flash(`已在新标签页打开「${mdFiles[0].name}」。`)
+      })()
+    }
+    window.addEventListener('dragenter', onDragEnter)
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('dragleave', onDragLeave)
+    window.addEventListener('drop', onDrop, true)
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('dragleave', onDragLeave)
+      window.removeEventListener('drop', onDrop, true)
+    }
+  }, [flash, loadMarkdownFile, selectedDraftFolder])
 
   const importFolderImages = useCallback(async (id: string, directory: FileSystemDirectoryHandle, scope?: AssetScope) => {
     const ed = editorRef.current
@@ -2112,17 +2190,32 @@ export default function DadealbitEditor() {
       }
     }
     if (ed.isDestroyed) return
-    const body = actions.buildExportBody(ed, interactive ? 'interactive' : 'document', contentsTitle, snapshot)
+    const exportDoc = snapshot ?? ed.state.doc
+    let body = actions.buildExportBody(ed, interactive ? 'interactive' : 'document', contentsTitle, exportDoc)
+    if (interactive) {
+      let hasGeometry = false
+      exportDoc.descendants((node) => {
+        if (node.type.name === 'image' && typeof node.attrs.plotState === 'string' && node.attrs.plotState) hasGeometry = true
+      })
+      if (hasGeometry) {
+        const { markHandoutGeometryImages } = await import('./publication/interactiveGeometry')
+        const holder = document.createElement('template')
+        holder.innerHTML = body
+        markHandoutGeometryImages(holder.content, exportDoc)
+        body = holder.innerHTML
+      }
+    }
     /* 自己装的字体：≤4MB 就**嵌进这份网页**（别人电脑上也是这个字体）；
        超过上限就不嵌，并且**明说** —— 字体悄悄掉包是最容易被当成"导出坏了"的问题 */
     const font = await fontEmbedCss(typography.family)
     const projected = LOCAL_FILE_EDITING ? await exportDiagrams(body, 'html') : { html: body, failed: 0 }
+    const interactiveBundle = interactive ? await projectInteractiveHandout(projected.html) : undefined
     actions.downloadText(
       name,
       actions.buildStandaloneHtml(title, projected.html, typography, {
         backgroundCss: pageBackgroundCss(pageBackground),
         fontFaceCss: font.css,
-        interactive: interactive ? projectInteractiveHandout(projected.html) : undefined,
+        interactive: interactiveBundle,
       }),
       'text/html;charset=utf-8',
     )
@@ -2694,6 +2787,14 @@ export default function DadealbitEditor() {
 
   return (
     <div ref={editorPage} className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+      {droppingMd && (
+        <div className="zh-md-drop-overlay" aria-hidden="true">
+          <div className="zh-md-drop-overlay__card">
+            <div className="zh-md-drop-overlay__title">松开以打开 Markdown 文档</div>
+            <div className="zh-md-drop-overlay__hint">将在新标签页打开，当前草稿不会被覆盖</div>
+          </div>
+        </div>
+      )}
       {!reading && editor && <SelectionBubbleBar key={currentId} editor={editor}
         onColor={applyTextColor} onClearColor={clearTextColor} onLink={(text) => { setLinkText(text); setLinkOpen(true) }}
         onAcademic={handlers.openAcademicAssistant} onClearFormat={api.clearFormat} />}
@@ -2978,6 +3079,7 @@ export default function DadealbitEditor() {
         onMoveFolder={(id) => moveDocument(currentId, id)}
         goalRequest={goalRequest}
         wordCount={wordCount}
+        selectionWordCount={selectionWordCount}
         savedAt={savedAt}
         draftPending={pendingDraftIds.has(currentId)}
         cloudState={cloudConfig ? cloudState : undefined}

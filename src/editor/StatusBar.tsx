@@ -6,6 +6,7 @@ interface Props {
   onMoveFolder?(id?: string): void
   goalRequest: number
   wordCount: number
+  selectionWordCount?: number
   savedAt: number | null
   draftPending?: boolean
   cloudState?: CloudSaveState
@@ -161,7 +162,7 @@ function WritingGoalDetails({ goal, wordCount, inputRef, onSave }: {
 }
 
 const StatusBar = memo(function StatusBar(props: Props) {
-  const { wordCount, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
+  const { wordCount, selectionWordCount = 0, savedAt, outlineOpen, saveFailed, localFileName, localFileStatus, fileModeReady,
     draftPending, cloudState, cloudSyncedAt, onCloudStatus, onExport, documentId, goalRequest } = props
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [now, setNow] = useState(() => Date.now())
@@ -243,7 +244,7 @@ const StatusBar = memo(function StatusBar(props: Props) {
             data-goal-complete={goal > 0 && wordCount >= goal || undefined}
             title="查看文档详情" aria-expanded={detailsOpen} aria-controls={detailsOpen ? detailsId : undefined}
             onClick={() => { setNow(Date.now()); setDetailsOpen(!detailsOpen) }}>
-            字数：{wordCount}{goal > 0 && `/${goal}`}
+            {selectionWordCount > 0 ? `已选 ${selectionWordCount} / 共 ${wordCount} 字` : `字数：${wordCount}`}{goal > 0 && `/${goal}`}
           </button>
           {detailsOpen && <div className="zh-menu zh-menu--up zh-statusbar__details-panel" ref={detailsPanel} id={detailsId}>
             <span className="zh-statusbar__elapsed">用时：{formatDuration(Math.max(0, now - sessionStartedAt()))}</span>

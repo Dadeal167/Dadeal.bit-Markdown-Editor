@@ -91,30 +91,82 @@ function sharesClipboardLine(formula: Element): boolean {
 
 /** Convert the clipboard's source and visual layers into one editable formula before HTML parsing. */
 export function normalizePastedMathHtml(html: string, getMacros: () => MathMacros): string {
-  if (!/ztext-math|katex|<(?:math|mjx-container)\b|eeimg|ee_img|equation\?/i.test(html)) return html
+  const hasHtmlMath = /ztext-math|katex|<(?:math|mjx-container)\b|eeimg|ee_img|equation\?/i.test(html)
+  const hasBracketMath = html.includes('\\(') || html.includes('\\[')
+  if (!hasHtmlMath && !hasBracketMath) return html
   const fragment = document.createElement('template')
   fragment.innerHTML = html
   const root = fragment.content
-  const candidates = root.querySelectorAll(
-    '.ztext-math, .katex-display, .katex, math, mjx-container, img.ee_img, img.eeimg, img[eeimg], img[src*="equation?"]',
-  )
   let macros: MathMacros | undefined
-  for (const candidate of candidates) {
-    // If the outer wrapper was converted, its MathML and rendered children are already gone.
-    if (!root.contains(candidate) || candidate.closest('code, pre, [data-math-inline], [data-math-block]')) continue
-    const latex = candidate.tagName === 'IMG'
-      ? zhihuEquationSource(candidate)
-      : candidate.getAttribute('data-tex')?.trim() ||
-        candidate.getAttribute('data-latex')?.trim() ||
-        candidate.querySelector('annotation[encoding="application/x-tex" i]')?.textContent?.trim()
-    if (!latex) continue
-    const wantsBlock = candidate.matches('.katex-display, [display="block" i], [display="true" i], img[eeimg="2"]') ||
-      candidate.matches('.ztext-math[data-block]:not([data-block="false"]):not([data-block="0"])')
-    const paragraph = candidate.closest('p')
-    // A quote can carry its text directly or inside a div, with no surrounding p.
-    const display = wantsBlock && !sharesClipboardLine(candidate)
-    const target = display && paragraph && isOnlyParagraphContent(candidate, paragraph) ? paragraph : candidate
-    target.replaceWith(mathElement(latex, display, macros ??= getMacros()))
+  if (hasHtmlMath) {
+    const candidates = root.querySelectorAll(
+      '.ztext-math, .katex-display, .katex, math, mjx-container, img.ee_img, img.eeimg, img[eeimg], img[src*="equation?"]',
+    )
+    for (const candidate of candidates) {
+      // If the outer wrapper was converted, its MathML and rendered children are already gone.
+      if (!root.contains(candidate) || candidate.closest('code, pre, [data-math-inline], [data-math-block]')) continue
+      const latex = candidate.tagName === 'IMG'
+        ? zhihuEquationSource(candidate)
+        : candidate.getAttribute('data-tex')?.trim() ||
+          candidate.getAttribute('data-latex')?.trim() ||
+          candidate.querySelector('annotation[encoding="application/x-tex" i]')?.textContent?.trim()
+      if (!latex) continue
+      const wantsBlock = candidate.matches('.katex-display, [display="block" i], [display="true" i], img[eeimg="2"]') ||
+        candidate.matches('.ztext-math[data-block]:not([data-block="false"]):not([data-block="0"])')
+      const paragraph = candidate.closest('p')
+      // A quote can carry its text directly or inside a div, with no surrounding p.
+      const display = wantsBlock && !sharesClipboardLine(candidate)
+      const target = display && paragraph && isOnlyParagraphContent(candidate, paragraph) ? paragraph : candidate
+      target.replaceWith(mathElement(latex, display, macros ??= getMacros()))
+    }
+  }
+  if (hasBracketMath) {
+    root.querySelectorAll('p').forEach((p) => {
+      if (p.closest('code, pre') || p.querySelector('code, pre, [data-math-inline], [data-math-block]')) return
+      const text = (p.textContent ?? '').trim()
+      const m = /^\\\[([\s\S]+?)\\\]$/.exec(text)
+      if (m && m[1].trim()) p.replaceWith(mathElement(m[1].trim(), true, macros ??= getMacros()))
+    })
+    const targets: Text[] = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let node = walker.nextNode()
+    while (node) {
+      const el = (node as Text).parentElement
+      const data = (node as Text).data
+      if (el && !el.closest('code, pre, [data-math-inline], [data-math-block]') &&
+          (data.includes('\\(') || data.includes('\\['))) {
+        targets.push(node as Text)
+      }
+      node = walker.nextNode()
+    }
+    const bracketRe = /(?<!\\)\\\[([\s\S]+?)(?<!\\)\\\]|(?<!\\)\\\(([^\n]+?)(?<!\\)\\\)/g
+    for (const t of targets) {
+      const data = t.data
+      bracketRe.lastIndex = 0
+      let last = 0
+      let m: RegExpExecArray | null
+      let changed = false
+      const frag = document.createDocumentFragment()
+      while ((m = bracketRe.exec(data))) {
+        const isBlock = m[1] !== undefined
+        const raw = (m[1] ?? m[2] ?? '').trim()
+        if (!raw || (!isBlock && isPureCjkText(raw))) continue
+        changed = true
+        if (m.index > last) frag.appendChild(document.createTextNode(data.slice(last, m.index)))
+        if (isBlock) {
+          frag.appendChild(mathElement(raw, true, macros ??= getMacros()))
+        } else {
+          const { latex, punctuation } = splitInlineMathPunctuation(raw)
+          frag.appendChild(mathElement(latex, false, macros ??= getMacros()))
+          if (punctuation) frag.appendChild(document.createTextNode(punctuation))
+        }
+        last = m.index + m[0].length
+      }
+      if (changed) {
+        if (last < data.length) frag.appendChild(document.createTextNode(data.slice(last)))
+        t.replaceWith(frag)
+      }
+    }
   }
   return macros ? fragment.innerHTML : html
 }
@@ -375,6 +427,30 @@ export function protectMathSpans(md: string, macros?: MathMacros): { md: string;
   return protectedMath
 }
 
+function precedingBackslashes(text: string, index: number): number {
+  let count = 0
+  for (let k = index - 1; k >= 0 && text[k] === '\\'; k -= 1) count += 1
+  return count
+}
+
+function isPureCjkText(text: string): boolean {
+  return /^[\u4e00-\u9fff\s，。！？；：、（）【】《》“”‘’]+$/.test(text)
+}
+
+/** 文本里是否包含标准 `$...$` 或 ChatGPT / DeepSeek 常见的 `\(...\)` / `\[...\]` 公式语法 */
+export function hasRawMathSyntax(md: string): boolean {
+  return md.includes('$') || md.includes('\\(') || md.includes('\\[')
+}
+
+function findEscapedClose(md: string, start: number, closeChar: ']' | ')', limit: number, inCode: Uint8Array | null): number {
+  let pos = md.indexOf(closeChar, start)
+  while (pos >= 0 && pos < limit) {
+    if ((!inCode || !inCode[pos]) && precedingBackslashes(md, pos) % 2 === 1) return pos
+    pos = md.indexOf(closeChar, pos + 1)
+  }
+  return -1
+}
+
 export function replaceMathSpans(md: string): { md: string; spans: MathSpan[] } {
   const spans: MathSpan[] = []
   /* 没有代码记号就整段不用建遮罩表（照片内嵌的正文有 2MB+，省下这一趟很实在） */
@@ -393,6 +469,44 @@ export function replaceMathSpans(md: string): { md: string; spans: MathSpan[] } 
       out += ESCAPED_DOLLAR
       i += 2
       continue
+    }
+    // AI 对话 / LaTeX 块级公式：\[ … \]（兼容单行与多行，跳过 \\\[ 之前的偶数反斜杠转义）
+    if (ch === '\\' && md[i + 1] === '[' && precedingBackslashes(md, i) % 2 === 0) {
+      const closeCharPos = findEscapedClose(md, i + 2, ']', md.length, inCode)
+      if (closeCharPos > i + 2) {
+        const latex = md.slice(i + 2, closeCharPos - 1).trim()
+        if (latex) {
+          const idx = spans.push({ latex, display: true }) - 1
+          const atLineStart = i === 0 || md[i - 1] === '\n'
+          const afterPos = closeCharPos + 1
+          const atLineEnd = afterPos >= md.length || md[afterPos] === '\n' || (md[afterPos] === '\r' && md[afterPos + 1] === '\n')
+          const token = `${BLOCK_OPEN}${idx}${BLOCK_OPEN}`
+          if (atLineStart && atLineEnd) {
+            const prefix = out.length > 0 && !out.endsWith('\n\n') ? (out.endsWith('\n') ? '\n' : '\n\n') : ''
+            const suffix = afterPos < md.length && !md.startsWith('\n\n', afterPos) && !md.startsWith('\r\n\r\n', afterPos) ? '\n' : ''
+            out += `${prefix}${token}${suffix}`
+          } else {
+            out += token
+          }
+          i = afterPos
+          continue
+        }
+      }
+    }
+    // AI 对话 / LaTeX 行内公式：\( … \)（同行内闭合）
+    if (ch === '\\' && md[i + 1] === '(' && precedingBackslashes(md, i) % 2 === 0) {
+      const lineEnd = md.indexOf('\n', i + 2)
+      const closeCharPos = findEscapedClose(md, i + 2, ')', lineEnd < 0 ? md.length : lineEnd, inCode)
+      if (closeCharPos > i + 2) {
+        const raw = md.slice(i + 2, closeCharPos - 1)
+        const { latex, punctuation } = splitInlineMathPunctuation(raw)
+        if (latex.trim() && !isPureCjkText(latex.trim())) {
+          const idx = spans.push({ latex, display: false }) - 1
+          out += `${INLINE_OPEN}${idx}${INLINE_OPEN}${punctuation}`
+          i = closeCharPos + 1
+          continue
+        }
+      }
     }
     if (ch !== '$') {
       out += ch

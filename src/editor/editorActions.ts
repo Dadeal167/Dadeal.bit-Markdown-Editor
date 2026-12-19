@@ -25,7 +25,6 @@ import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
 import { DEFAULT_TYPOGRAPHY, typographyCss, type Typography } from './typography'
 import { sniffImage } from '../shared/imageFormat'
 import { projectStaticHandoutGraphs } from './publication/interactiveHandout'
-import { markHandoutGeometryImages } from './publication/interactiveGeometry'
 import { markdownFrontMatter, prependMarkdownFrontMatter } from './markdownFrontMatter'
 import { projectPortableBlocks } from './tiptap/portableMarkdown'
 import type { InteractiveHandout } from './publication/interactiveHandout'
@@ -351,6 +350,26 @@ export function setImageAlign(editor: Editor, at: number, align: ImageAlignValue
   if (!node) return false
   if (String(node.attrs.align ?? 'left') === align) return true
   editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, align }))
+  return true
+}
+
+export type ImageWidthValue = 40 | 65 | 85 | 100
+
+/** 读某个位置上的图片显示宽度档位（默认 100%，不是图片返回 null） */
+export function imageWidthAt(editor: Editor, at: number): ImageWidthValue | null {
+  const node = imageNodeAt(editor, at)
+  if (!node) return null
+  const raw = Number(node.attrs.displayWidth)
+  return raw === 40 || raw === 65 || raw === 85 ? raw : 100
+}
+
+/** 设置图片显示宽度档位（40% / 65% / 85% / 100%，100% 清空哨兵回到默认） */
+export function setImageWidth(editor: Editor, at: number, width: ImageWidthValue): boolean {
+  const node = imageNodeAt(editor, at)
+  if (!node) return false
+  const next = width === 100 ? null : width
+  if ((node.attrs.displayWidth ?? null) === next) return true
+  editor.view.dispatch(editor.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, displayWidth: next }))
   return true
 }
 
@@ -811,7 +830,6 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | '
   const doc = new DOMParser().parseFromString(`<div id="__export_root">${raw}</div>`, 'text/html')
   const root = doc.getElementById('__export_root')
   if (!root) return raw
-  if (format === 'interactive') markHandoutGeometryImages(root, content)
   const { macros } = documentMacros(content)
   projectPortableBlocks(root, format === 'zhihu')
   if (__BUILD_MODE__ === 'effect') {
@@ -955,6 +973,7 @@ img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #ebeced
 figure{margin:0 0 1em;max-width:100%}
 figure[data-align="center"]{margin-left:auto;margin-right:auto;width:fit-content}
 figure[data-align="right"]{margin-left:auto;width:fit-content}
+figure[data-width]>img{width:100%;height:auto}
 figcaption,table>caption{text-align:center;color:#8491a5;font-size:.9em;line-height:1.5}
 figcaption{margin-top:6px}table>caption{padding-bottom:6px}
 .document-contents{border-bottom:1px solid currentColor;padding:0 0 1em;margin:0 0 1.5em}

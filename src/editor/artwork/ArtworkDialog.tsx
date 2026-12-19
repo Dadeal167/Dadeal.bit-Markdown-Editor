@@ -50,6 +50,8 @@ export function ArtworkDialog({ project, onApply, onClose }: ArtworkDialogProps 
     }
   }, [project, onApply, onClose])
 
+  const themeParam = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+
   return <dialog ref={dialog} className="zh-modal zh-plot-dialog" aria-labelledby={titleId}
     onCancel={(event) => { event.preventDefault(); onClose() }}>
     <header className="zh-modal__head">
@@ -57,7 +59,7 @@ export function ArtworkDialog({ project, onApply, onClose }: ArtworkDialogProps 
       <button type="button" className="zh-modal__close" onClick={onClose}>关闭</button>
     </header>
     {error && <p role="alert" className="zh-plot-dialog__error">{error}</p>}
-    <iframe ref={frame} title="图片转公式工作台" src={project ? "/image-to-formula/?embed=editor&edit=1" : "/image-to-formula/?embed=editor"} />
+    <iframe ref={frame} title="图片转公式工作台" src={project ? `/image-to-formula/?embed=editor&edit=1&theme=${themeParam}` : `/image-to-formula/?embed=editor&theme=${themeParam}`} />
   </dialog>
 }
 

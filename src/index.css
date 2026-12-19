@@ -1751,8 +1751,40 @@ textarea::placeholder {
   position: relative; /* 语言菜单挂在按钮下面，而不是整块的最底下 */
   display: flex;
   justify-content: flex-end;
-  margin-bottom: -26px; /* 让语言按钮浮在代码块右上角，不额外占高度 */
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -26px; /* 让语言与复制按钮浮在代码块右上角，不额外占高度 */
   padding: 6px 8px 0 0;
+}
+
+.zh-codeblock__copy {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--zh-line);
+  background: var(--zh-hover);
+  color: var(--zh-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 1px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.zh-codeblock:hover .zh-codeblock__copy,
+.zh-codeblock__copy:focus-visible {
+  opacity: 1;
+}
+
+.zh-codeblock__copy:hover:not(:disabled) {
+  border-color: var(--zh-blue);
+  color: var(--zh-blue);
+}
+
+.zh-codeblock__copy:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .zh-codeblock__lang {
@@ -2390,6 +2422,11 @@ textarea::placeholder {
   margin: 0 0 0.9em;
 }
 
+.zh-prose figure.zh-figure[data-width] > img {
+  width: 100%;
+  height: auto;
+}
+
 /* 图片说明：图下面、居中 */
 .zh-caption,
 .zh-prose figcaption.zh-caption {
@@ -2413,8 +2450,10 @@ textarea::placeholder {
   position: fixed;
   z-index: 40;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  max-width: calc(100vw - 24px);
   padding: 4px 6px;
   background: #fff;
   border: 1px solid var(--zh-line);
@@ -2473,6 +2512,84 @@ textarea::placeholder {
 .zh-imgmenu__input:focus {
   outline: none;
   border-color: var(--zh-blue);
+}
+
+.zh-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(14, 18, 26, 0.84);
+  backdrop-filter: blur(4px);
+}
+
+.zh-lightbox__card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 92vw;
+  max-height: 90vh;
+}
+
+.zh-lightbox__img {
+  display: block;
+  max-width: 92vw;
+  max-height: 82vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--zh-card);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.zh-lightbox__close {
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--zh-line);
+  border-radius: 999px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.zh-lightbox__close:hover {
+  border-color: var(--zh-blue);
+  color: var(--zh-blue);
+}
+
+.zh-lightbox__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 80vw;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(20, 24, 34, 0.78);
+  color: #edf2fc;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.zh-lightbox__size {
+  color: #a8b7d4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media print {
+  .zh-lightbox {
+    display: none !important;
+  }
 }
 
 .zh-tablemenu {
@@ -4026,6 +4143,7 @@ textarea::placeholder {
   .zh-codeblock[data-language='latex-macros'],
   .zh-codeblock[data-language='bibtex'],
   .zh-codeblock[data-language='mermaid'] .zh-codeblock__bar,
+  .zh-codeblock__copy,
   .zh-codeblock[data-diagram-ready] > pre,
   .zh-scholar-edit,
   .zh-scholar-heading form,
@@ -4546,6 +4664,55 @@ a.zh-btn-solid {
   margin-top: 8px;
   font-size: 12px;
   color: var(--zh-secondary);
+}
+
+.zh-card-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.zh-md-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--zh-bg) 78%, transparent);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.zh-md-drop-overlay__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 40px;
+  border: 2px dashed var(--zh-blue);
+  border-radius: 16px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+}
+
+.zh-md-drop-overlay__title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--zh-blue);
+}
+
+.zh-md-drop-overlay__hint {
+  font-size: 13px;
+  color: var(--zh-secondary);
+}
+
+@media print {
+  .zh-md-drop-overlay {
+    display: none !important;
+  }
 }
 
 /* ============ 截图识别公式（OCR → LaTeX）弹窗 ============ */

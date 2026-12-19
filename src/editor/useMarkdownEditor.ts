@@ -2,7 +2,7 @@ import { useCallback, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { useEditor } from '@tiptap/react'
 import type { Editor } from '@tiptap/core'
-import { DOMParser as PMDOMParser } from '@tiptap/pm/model'
+import { DOMParser as PMDOMParser, Fragment, Slice, type Schema } from '@tiptap/pm/model'
 import { CharacterCount, Placeholder } from '@tiptap/extensions'
 import { TableKit } from '@tiptap/extension-table'
 import { SafeImage } from './tiptap/SafeImage'
@@ -23,10 +23,10 @@ import { ChapterManagement } from './tiptap/chapters'
 import { FootnoteDefinition, MathStatement, ScholarReference } from './tiptap/ScholarNodes'
 import { EquationNumbering } from './math/equationIndex'
 import { ObjectNumbering, ObjectReference, objectReferenceText } from './tiptap/objectReferences'
-import type { Node as PMNode, Slice } from '@tiptap/pm/model'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import { convertRawMath, escapeNonMathDollars } from './math/rawMathText'
-import { normalizePastedMathHtml, protectMathSpans, recoverEscapedMath, stripLeakedMarks } from './tiptap/mathMarkdown'
+import { hasRawMathSyntax, normalizePastedMathHtml, protectMathSpans, recoverEscapedMath, stripLeakedMarks } from './tiptap/mathMarkdown'
 import { repairLatex } from './math/latexRepair'
 import { documentMacros, markdownMacros, MACRO_LANGUAGE } from './math/documentMacros'
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
@@ -155,6 +155,44 @@ function bumpSerializeCount(): void {
   } catch {
     /* 没有 window 就算了 */
   }
+}
+
+/** 将纯文本多行制表符数据（如终端/MATLAB/Python/TSV 表格）转为原生表格节点；非规整数据或缩进代码返回 null。 */
+function parseTsvTable(text: string, schema: Schema) {
+  if (!text.includes('\t')) return null
+  const tableType = schema.nodes.table
+  const rowType = schema.nodes.tableRow
+  const headerType = schema.nodes.tableHeader
+  const cellType = schema.nodes.tableCell
+  const paragraphType = schema.nodes.paragraph
+  if (!tableType || !rowType || !headerType || !cellType || !paragraphType) return null
+
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  if (lines.length < 2 || lines.length > 200) return null
+  if (/^\s*(?:```|~~~)/.test(lines[0])) return null
+
+  const rows: string[][] = []
+  let colCount = 0
+  for (const line of lines) {
+    if (!line.includes('\t')) return null
+    const cells = line.split('\t')
+    if (cells.length < 2 || cells.length > 20) return null
+    if (!colCount) colCount = cells.length
+    else if (cells.length !== colCount) return null
+    rows.push(cells)
+  }
+  if (rows.every((row) => !row[0].trim())) return null
+  if (!rows[0].some((cell) => cell.trim()) || !rows.slice(1).some((row) => row.some((cell) => cell.trim()))) return null
+
+  const makeRow = (cells: string[], isHeader: boolean) => {
+    const type = isHeader ? headerType : cellType
+    return rowType.create(null, cells.map((raw) => {
+      const value = raw.trim()
+      return type.create(null, paragraphType.create(null, value ? schema.text(value) : undefined))
+    }))
+  }
+  return tableType.create(null, rows.map((cells, index) => makeRow(cells, index === 0)))
 }
 
 function singleClipboardLink(html: string) {
@@ -381,10 +419,26 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
           }
         }
 
-        /* ---- 1) 纯文本粘贴（从记事本 / 别的编辑器复制 Markdown 源码）----
-           默认那条路会把 `$a_1$` 解析成 `$a<em>1</em>$`，公式碎成一堆原文。
+        /* ---- 0) 纯文本多行制表符表格（TSV / 实验数据 / 终端输出）直接转原生表格 ---- */
+        if (!files.length && !html && markdownInput && !instance.state.selection.$from.parent.type.spec.code) {
+          const tableNode = parseTsvTable(text, instance.schema)
+          if (tableNode) {
+            event.preventDefault()
+            instance.view.dispatch(instance.state.tr.replaceSelection(new Slice(Fragment.from(tableNode), 0, 0)))
+            if (hasRawMathSyntax(text)) {
+              window.setTimeout(() => {
+                const ed = editorRef.current
+                if (ed && !ed.isDestroyed) convertRawMath(ed)
+              }, 0)
+            }
+            return true
+          }
+        }
+
+        /* ---- 1) 纯文本粘贴（从记事本 / AI 对话 / 别的编辑器复制 Markdown 源码）----
+           默认那条路会把 `$a_1$` 解析成 `$a<em>1</em>$`，也会漏掉 ChatGPT/DeepSeek 的 `\(...\)` / `\[...\]`。
            这里自己接管：先把公式换成占位符再交给 Markdown 解析器（和「打开」一致）。 */
-        if (!html && text.includes('$') && markdownInput) {
+        if (!html && hasRawMathSyntax(text) && markdownInput) {
           const storage = instance.storage as unknown as { markdown?: MarkdownStorage }
           const parser = storage.markdown?.parser
           if (parser) {

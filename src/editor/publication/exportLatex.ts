@@ -7,7 +7,7 @@ import { documentMacros, MACRO_LANGUAGE, type MathMacros } from '../math/documen
 import { editorEquations } from '../math/equationIndex'
 import { equationLabels, equationMarkup } from '../math/equationSyntax'
 import { diagramPng, MERMAID_LANGUAGE } from '../mermaidDiagrams'
-import { BIB_LANGUAGE, parseBibTeX, scholarIndex, STATEMENT_NAMES, statementKind } from '../scholarIndex'
+import { BIB_LANGUAGE, loadBibTeXParser, parseBibTeX, scholarIndex, STATEMENT_NAMES, statementKind } from '../scholarIndex'
 import { indexObjects } from '../tiptap/objectReferences'
 import { videoPageUrl } from '../tiptap/VideoNode'
 
@@ -161,6 +161,11 @@ async function decodeImage(source: string): Promise<ImageAttachment | null> {
 
 /** Export from a single AST snapshot. The caller owns download and progress UI. */
 export async function exportLatex(editor: Editor, title: string, doc = editor.state.doc) {
+  let hasBib = false
+  doc.descendants((node) => {
+    if (node.type.name === 'codeBlock' && node.attrs.language === BIB_LANGUAGE) hasBib = true
+  })
+  if (hasBib) await loadBibTeXParser()
   const equations = editorEquations(editor, doc)
   const macros = macrosForExport(doc)
   const scholar = scholarIndex(doc)

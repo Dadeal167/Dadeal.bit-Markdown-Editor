@@ -26,8 +26,29 @@ export default function ExportCardModal({ open, editor, title, onClose }: Props)
   const [watermark, setWatermark] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [copyNotice, setCopyNotice] = useState('')
+  const [copiedPage, setCopiedPage] = useState<number | null>(null)
   const [pages, setPages] = useState<RenderedCardPage[]>([])
   const seqRef = useRef(0)
+  const copyTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
+  async function copyCardImage(page: RenderedCardPage) {
+    setCopyNotice('')
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+      setCopyNotice('当前浏览器环境不支持直接复制图片，请点击「下载 PNG」。')
+      return
+    }
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': page.blob })])
+      setCopiedPage(page.index)
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopiedPage(null), 1800)
+    } catch {
+      setCopyNotice('复制图片被浏览器拦截（离线 file:// 环境受限），请改用「下载 PNG」。')
+    }
+  }
 
   useEscapeClose(open && !busy, onClose)
 
@@ -147,6 +168,7 @@ export default function ExportCardModal({ open, editor, title, onClose }: Props)
 
           {busy && <div className="zh-zhihu__phase">正在渲染矢量公式与高清卡片…</div>}
           {error && <div className="zh-zhihu__result zh-zhihu__result--bad">{error}</div>}
+          {copyNotice && <div className="zh-zhihu__result zh-zhihu__result--bad" role="status">{copyNotice}</div>}
 
           {!busy && pages.length > 0 && (
             <div className="zh-card-preview-list">
@@ -155,13 +177,22 @@ export default function ExportCardModal({ open, editor, title, onClose }: Props)
                   <img src={page.dataUrl} alt={`导出预览第 ${page.index} 页`} />
                   <figcaption>
                     <span>第 {page.index}/{pages.length} 张 · {page.width}×{page.height}px</span>
-                    <button
-                      type="button"
-                      className="zh-zhihu__ext-btn"
-                      onClick={() => downloadBlobFile(page.blob, `${(title.trim() || '笔记').replace(/[\\/:*?"<>|]+/g, '_')}-${page.index}.png`)}
-                    >
-                      单张下载 PNG
-                    </button>
+                    <div className="zh-card-preview-actions">
+                      <button
+                        type="button"
+                        className="zh-zhihu__ext-btn"
+                        onClick={() => void copyCardImage(page)}
+                      >
+                        {copiedPage === page.index ? '已复制 ✓' : '复制图片'}
+                      </button>
+                      <button
+                        type="button"
+                        className="zh-zhihu__ext-btn"
+                        onClick={() => downloadBlobFile(page.blob, `${(title.trim() || '笔记').replace(/[\\/:*?"<>|]+/g, '_')}-${page.index}.png`)}
+                      >
+                        单张下载 PNG
+                      </button>
+                    </div>
                   </figcaption>
                 </figure>
               ))}
@@ -173,6 +204,16 @@ export default function ExportCardModal({ open, editor, title, onClose }: Props)
           <button type="button" className="zh-btn-plain" onClick={onClose} disabled={busy}>
             关闭
           </button>
+          {pages.length === 1 && (
+            <button
+              type="button"
+              className="zh-btn-plain"
+              disabled={busy}
+              onClick={() => void copyCardImage(pages[0])}
+            >
+              {copiedPage === pages[0].index ? '已复制图片 ✓' : '复制图片'}
+            </button>
+          )}
           <button
             type="button"
             className="zh-btn-solid"

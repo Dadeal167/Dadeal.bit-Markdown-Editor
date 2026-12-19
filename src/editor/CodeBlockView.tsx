@@ -19,8 +19,10 @@ import { QUANTITY_LANGUAGE } from './math/quantity'
  */
 export default function CodeBlockView({ node, getPos, updateAttributes, editor }: NodeViewProps) {
   const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [showConfiguration, setShowConfiguration] = useState(false)
   const [invalidWidget, setInvalidWidget] = useState(false)
+  const copyTimer = useRef<number | undefined>(undefined)
   const wrapRef = useRef<HTMLDivElement>(null)
   const widgetRef = useRef<HTMLDivElement>(null)
   const language = (node.attrs.language as string | null) ?? null
@@ -85,11 +87,51 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
     editor.commands.focus()
   }
 
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
+  const copyCode = async () => {
+    const text = node.textContent
+    if (!text) return
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    } catch {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.cssText = 'position:fixed;left:-9999px;top:0'
+      document.body.append(area)
+      try {
+        area.select()
+        ok = document.execCommand('copy')
+      } catch { ok = false } finally { area.remove() }
+    }
+    if (ok) {
+      setCopied(true)
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
+    }
+  }
+
   const current = resolveLanguage(language)
+  const showCopy = !(isWidget && !showConfiguration && !invalidWidget)
 
   return (
     <NodeViewWrapper className="zh-codeblock" data-language={language ?? ''} data-diagram-ready={activePreview?.image ? 'true' : undefined} ref={wrapRef}>
       <div className="zh-codeblock__bar" contentEditable={false}>
+        {showCopy && (
+          <button
+            type="button"
+            className="zh-codeblock__copy"
+            title="复制代码"
+            aria-label={copied ? '已复制代码' : '复制代码'}
+            disabled={!node.textContent}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void copyCode()}
+          >
+            {copied ? '已复制 ✓' : '复制'}
+          </button>
+        )}
         {isQuantity ? <span className="zh-codeblock__lang zh-codeblock__lang--label">带单位的计算</span> : isWidget ? <button type="button" className="zh-codeblock__lang" aria-expanded={showConfiguration || invalidWidget}
           onClick={() => setShowConfiguration((value) => !value)}>
           {isWidget ? '函数图设置' : ''}

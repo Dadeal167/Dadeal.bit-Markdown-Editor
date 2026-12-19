@@ -157,13 +157,15 @@ export async function buildWordDocument(
     }
     const key = 'embedded-image-' + imageIndex++
     images[key] = image.data
+    const figure = element.closest('figure')
+    const widthPct = Number((figure ?? element).getAttribute('data-width'))
+    const targetWidth = widthPct === 40 || widthPct === 65 || widthPct === 85 ? maxImageWidth * (widthPct / 100) : maxImageWidth
     const table = element.closest('table')
     const columns = table?.rows[0]?.cells.length || 1
-    const scale = Math.min(1, maxImageWidth / columns / image.width)
+    const scale = Math.min(1, targetWidth / columns / image.width)
     element.src = key
     element.setAttribute('width', String(Math.max(1, Math.round(image.width * scale))))
     element.setAttribute('height', String(Math.max(1, Math.round(image.height * scale))))
-    const figure = element.closest('figure')
     const align = (figure ?? element).getAttribute('data-align')
     if (align === 'center' || align === 'right') {
       const block = figure ?? document.createElement('p')

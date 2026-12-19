@@ -58,9 +58,11 @@ export interface SearchState {
   query: string
   /** 当前是第几条（0 基） */
   current: number
+  /** 是否区分大小写（默认 false） */
+  caseSensitive?: boolean
 }
 
-export const EMPTY_SEARCH: SearchState = { query: '', current: 0 }
+export const EMPTY_SEARCH: SearchState = { query: '', current: 0, caseSensitive: false }
 
 export const searchPluginKey = new PluginKey<SearchState>('textSearch')
 
@@ -87,10 +89,11 @@ export function findMatches(
   limit = MAX_MATCHES,
   includeFormulas = true,
   equivalentFormula?: (node: PMNode) => boolean,
+  caseSensitive = false,
 ): SearchMatch[] {
   const q = query.trim()
   if (!q) return []
-  const pattern = new RegExp(q.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), 'giu')
+  const pattern = new RegExp(q.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), caseSensitive ? 'gu' : 'giu')
   const out: SearchMatch[] = []
   let run = ''
   let runStart = 0
@@ -149,6 +152,48 @@ export function replaceTextMatches(editor: Editor, matches: readonly SearchMatch
   }
   editor.view.dispatch(transaction)
   return textMatches.length
+}
+
+/** 支持同时替换正文与公式内 LaTeX 源码（跳过等价公式非字面命中，且不产生空公式）；单次事务可一键撤销。 */
+export function replaceSearchMatches(
+  editor: Editor,
+  matches: readonly SearchMatch[],
+  query: string,
+  replacement: string,
+  options: { includeFormulas?: boolean; caseSensitive?: boolean } = {},
+): number {
+  const { includeFormulas = false, caseSensitive = false } = options
+  if (!includeFormulas) return replaceTextMatches(editor, matches, replacement)
+  const q = query.trim()
+  if (!q) return 0
+  const pattern = new RegExp(q.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'), caseSensitive ? 'gu' : 'giu')
+  const sorted = [...matches]
+    .filter((match) => match.kind === 'text' ? match.text !== replacement : !match.equivalent)
+    .sort((a, b) => b.from - a.from)
+  if (!sorted.length) return 0
+  const transaction = closeHistory(editor.state.tr)
+  const seenFormulaPos = new Set<number>()
+  let count = 0
+  for (const match of sorted) {
+    if (match.kind === 'text') {
+      transaction.insertText(replacement, match.from, match.to)
+      count += 1
+      continue
+    }
+    if (seenFormulaPos.has(match.from)) continue
+    seenFormulaPos.add(match.from)
+    const node = transaction.doc.nodeAt(match.from)
+    if (!node || (node.type.name !== 'mathInline' && node.type.name !== 'mathBlock')) continue
+    const latex = String(node.attrs.latex ?? '')
+    pattern.lastIndex = 0
+    const nextLatex = latex.replace(pattern, () => replacement)
+    if (nextLatex === latex || !nextLatex.trim()) continue
+    transaction.setNodeMarkup(match.from, undefined, { ...node.attrs, latex: nextLatex })
+    count += 1
+  }
+  if (!count) return 0
+  editor.view.dispatch(transaction)
+  return count
 }
 
 /**
@@ -215,9 +260,9 @@ export const SearchHighlight = Extension.create({
         },
         props: {
           decorations(state) {
-            const { query, current } = getSearch(state)
+            const { query, current, caseSensitive } = getSearch(state)
             if (!query.trim()) return DecorationSet.empty
-            const matches = findMatches(state.doc, query)
+            const matches = findMatches(state.doc, query, MAX_MATCHES, true, undefined, Boolean(caseSensitive))
             if (!matches.length) return DecorationSet.empty
             const decos = matches.map((match, index) => {
               const attrs = { class: index === current ? 'zh-search-hit zh-search-hit--current' : 'zh-search-hit' }

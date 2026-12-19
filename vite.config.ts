@@ -122,6 +122,7 @@ export default defineConfig(({ mode }) => {
   const onlineSpine = online && process.env.DADEALBIT_ONLINE_SPINE === '1'
   const spine = mode === 'spine' || onlineSpine
   const singleFile = mode !== 'web' && !online
+  const editorKatexRoot = dirname(createRequire(import.meta.url).resolve('katex/package.json')).replace(/\\/g, '/') + '/'
   return {
     plugins: [
       katexWoff2Only(),
@@ -190,9 +191,11 @@ export default defineConfig(({ mode }) => {
           manifest: true,
           rollupOptions: {
             output: {
-              // Keep the stable editor framework cacheable across application updates.
+              // Keep stable framework & editor KaTeX runtimes cacheable across updates (leave Mermaid's nested KaTeX lazy).
               manualChunks(id) {
-                if (/\/node_modules\/(?:react|react-dom|scheduler|@tiptap|prosemirror-[^/]+)\//.test(id)) return 'editor-core'
+                const normalized = id.replace(/\\/g, '/')
+                if (/\/node_modules\/(?:react|react-dom|scheduler|@tiptap|prosemirror-[^/]+)\//.test(normalized)) return 'editor-core'
+                if (normalized.startsWith(editorKatexRoot)) return 'katex-vendor'
               },
             },
           },

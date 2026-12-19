@@ -19,6 +19,8 @@ interface Props {
 export default function MathInlinePopover({ anchor, initialLatex, initialDisplay, macros, onCommit, onClose, onFull }: Props) {
   const [latex, setLatex] = useState(initialLatex)
   const [display, setDisplay] = useState(initialDisplay)
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<number | undefined>(undefined)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -64,8 +66,38 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
     position()
     input.current?.focus({ preventScroll: true })
     input.current?.setSelectionRange(initialLatex.length, initialLatex.length)
-    return () => { listeners.abort(); observer.disconnect(); cancelAnimationFrame(frame) }
+    return () => {
+      window.clearTimeout(copyTimer.current)
+      listeners.abort()
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [anchor, initialLatex])
+
+  const copyLatex = async () => {
+    const text = (repaired.trim() || latex.trim())
+    if (!text) return
+    let ok = false
+    try {
+      await navigator.clipboard.writeText(text)
+      ok = true
+    } catch {
+      const area = document.createElement('textarea')
+      area.value = text
+      area.style.cssText = 'position:fixed;left:-9999px;top:0'
+      document.body.append(area)
+      try {
+        area.select()
+        ok = document.execCommand('copy')
+      } catch { ok = false } finally { area.remove() }
+    }
+    if (ok) {
+      setCopied(true)
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1500)
+    }
+    input.current?.focus({ preventScroll: true })
+  }
 
   const commit = () => {
     if (!repaired.trim() || composing.current) return
@@ -80,6 +112,8 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
         <button type="button" className={`zh-mathmode__btn${!display ? ' zh-mathmode__btn--active' : ''}`} aria-pressed={!display} onClick={() => { setDisplay(false); input.current?.focus() }}>行内</button>
         <button type="button" className={`zh-mathmode__btn${display ? ' zh-mathmode__btn--active' : ''}`} aria-pressed={display} onClick={() => { setDisplay(true); input.current?.focus() }}>行间</button>
       </div>
+      <button type="button" className="zh-btn-plain" disabled={!latex.trim()} title="复制当前公式的 LaTeX 源码"
+        onClick={() => void copyLatex()}>{copied ? '已复制' : '复制'}</button>
       <button type="button" className="zh-btn-plain" onClick={() => onFull(latex, display, input.current?.selectionStart ?? latex.length)}>完整面板</button>
       <button type="button" className="zh-btn-plain" aria-label="关闭公式快编" onClick={() => onClose(true)}>×</button>
     </div>

@@ -3,15 +3,17 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
-import { refKind, refLabel, scholarIndex, SCHOLAR_KEY, STATEMENT_NAMES, statementKind } from '../scholarIndex'
+import { bibParserRevision, refKind, refLabel, scholarIndex, SCHOLAR_KEY, STATEMENT_NAMES, statementKind, subscribeBibParser } from '../scholarIndex'
 import { parseStatements, registerScholarSyntax, serializeStatement, type ScholarSerializer } from './scholarMarkdown'
 import { statementDependencies } from '../statementDependencies'
 
 export function useScholarIndex(editor: Editor) {
   const subscribe = useCallback((refresh: () => void) => {
     editor.on('transaction', refresh)
-    return () => { editor.off('transaction', refresh) }
+    const unsubBib = subscribeBibParser(refresh)
+    return () => { editor.off('transaction', refresh); unsubBib() }
   }, [editor])
+  useSyncExternalStore(subscribe, bibParserRevision)
   const doc = useSyncExternalStore(subscribe, () => editor.state.doc)
   return scholarIndex(doc)
 }

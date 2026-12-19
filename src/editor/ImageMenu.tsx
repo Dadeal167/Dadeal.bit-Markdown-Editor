@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import * as actions from './editorActions'
@@ -20,9 +21,18 @@ interface MenuTarget {
    */
   at: number
   align: 'left' | 'center' | 'right'
+  width: actions.ImageWidthValue
   caption: string
   left: number
   top: number
+}
+
+interface LightboxImage {
+  src: string
+  alt: string
+  caption: string
+  naturalWidth: number
+  naturalHeight: number
 }
 
 /** 菜单打开时给图片加的高亮类名（样式在 index.css） */
@@ -45,11 +55,24 @@ const TARGET_CLASS = 'zh-img--target'
  */
 export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) {
   const [target, setTarget] = useState<MenuTarget | null>(null)
+  const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
   /* 说明输入框里的草稿：跟着图片位置走（换一张图就换成那张图的说明） */
   const [draft, setDraft] = useState('')
   const draftFor = useRef<number | null>(null)
   const last = useRef<MenuTarget | null>(null)
   const marked = useRef<HTMLImageElement | null>(null)
+
+  useEffect(() => {
+    if (!lightbox) return
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setLightbox(null)
+    }
+    window.addEventListener('keydown', onEscape, true)
+    return () => window.removeEventListener('keydown', onEscape, true)
+  }, [lightbox])
 
   useEffect(() => {
     if (!editor) return
@@ -107,6 +130,7 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
       }
       const rect = el.getBoundingClientRect()
       const caption = actions.imageCaptionAt(editor, at) ?? ''
+      const width = actions.imageWidthAt(editor, at) ?? 100
       if (draftFor.current !== at) {
         draftFor.current = at
         setDraft(caption)
@@ -114,10 +138,25 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
       setTarget({
         at,
         align,
+        width,
         caption,
-        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 420)),
-        top: rect.top > 64 ? rect.top - 42 : rect.bottom + 8,
+        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 560)),
+        top: rect.top > 72 ? rect.top - 46 : rect.bottom + 8,
       })
+    }
+
+    const openLightboxFor = (img: HTMLImageElement, at: number) => {
+      const node = editor.state.doc.nodeAt(at)
+      const src = img.currentSrc || img.getAttribute('src') || String(node?.attrs.src ?? '')
+      if (!src) return
+      setLightbox({
+        src,
+        alt: String(node?.attrs.alt ?? img.alt ?? ''),
+        caption: actions.imageCaptionAt(editor, at) ?? '',
+        naturalWidth: img.naturalWidth || 0,
+        naturalHeight: img.naturalHeight || 0,
+      })
+      setTarget(null)
     }
 
     const editGraphic = (at: number) => {
@@ -133,7 +172,13 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
     const onDoubleClick = (event: MouseEvent) => {
       const image = (event.target as HTMLElement | null)?.closest?.('img')
       const at = image && dom.contains(image) ? posOf(image) : null
-      if (at !== null && editGraphic(at)) event.preventDefault()
+      if (at === null) return
+      if (editGraphic(at)) {
+        event.preventDefault()
+      } else if (image instanceof HTMLImageElement) {
+        event.preventDefault()
+        openLightboxFor(image, at)
+      }
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -159,15 +204,17 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
       const next: MenuTarget = {
         ...cur,
         align,
+        width: actions.imageWidthAt(editor, cur.at) ?? 100,
         caption: actions.imageCaptionAt(editor, cur.at) ?? '',
-        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 420)),
-        top: rect.top > 64 ? rect.top - 42 : rect.bottom + 8,
+        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 560)),
+        top: rect.top > 72 ? rect.top - 46 : rect.bottom + 8,
       }
       if (
         !last.current ||
         last.current.left !== next.left ||
         last.current.top !== next.top ||
         last.current.align !== next.align ||
+        last.current.width !== next.width ||
         last.current.caption !== next.caption
       ) {
         setTarget(next)
@@ -214,7 +261,31 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
     }
   }, [target, editor])
 
-  if (!editor || !target) return null
+  const lightboxPortal = lightbox ? createPortal(
+    <div
+      className="zh-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="查看原图"
+      onClick={(event) => { if (event.target === event.currentTarget) setLightbox(null) }}
+    >
+      <div className="zh-lightbox__card">
+        <button type="button" className="zh-lightbox__close" aria-label="关闭原图预览" onClick={() => setLightbox(null)}>✕</button>
+        <img className="zh-lightbox__img" src={lightbox.src} alt={lightbox.alt} />
+        {(lightbox.caption || lightbox.alt || (lightbox.naturalWidth > 0 && lightbox.naturalHeight > 0)) && (
+          <div className="zh-lightbox__meta">
+            <span>{lightbox.caption || lightbox.alt}</span>
+            {lightbox.naturalWidth > 0 && lightbox.naturalHeight > 0 && (
+              <span className="zh-lightbox__size">{lightbox.naturalWidth} × {lightbox.naturalHeight}</span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
+  ) : null
+
+  if (!editor || !target) return lightboxPortal
   const image = target.at < editor.state.doc.content.size ? editor.state.doc.nodeAt(target.at) : null
   const editGraphic = image?.attrs.artworkProject ? onEditArtwork : image?.attrs.plotState ? onEditPlot : undefined
 
@@ -223,8 +294,28 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
     { key: 'center', label: '居中', title: '居中显示（单独占一行）' },
     { key: 'right', label: '居右', title: '靠右显示（单独占一行）' },
   ]
+  const widths: { value: actions.ImageWidthValue; label: string; title: string }[] = [
+    { value: 40, label: '40%', title: '小图（占正文宽 40%）' },
+    { value: 65, label: '65%', title: '中图（占正文宽 65%）' },
+    { value: 85, label: '85%', title: '大图（占正文宽 85%）' },
+    { value: 100, label: '100%', title: '满宽（默认自适应）' },
+  ]
 
-  return (
+  const openCurrentLightbox = () => {
+    const img = marked.current
+    const src = img?.currentSrc || img?.getAttribute('src') || String(image?.attrs.src ?? '')
+    if (!src) return
+    setLightbox({
+      src,
+      alt: String(image?.attrs.alt ?? img?.alt ?? ''),
+      caption: target.caption,
+      naturalWidth: img?.naturalWidth || 0,
+      naturalHeight: img?.naturalHeight || 0,
+    })
+    setTarget(null)
+  }
+
+  return <>
     <div
       className={editGraphic ? 'zh-imgmenu zh-imgmenu--plot' : 'zh-imgmenu'}
       style={{ left: target.left, top: target.top }}
@@ -239,7 +330,9 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
     >
       {editGraphic && <button type="button" className="zh-imgmenu__btn zh-imgmenu__plot"
         onClick={() => { editGraphic(target.at); setTarget(null) }}>编辑图形</button>}
-      <span className="zh-imgmenu__label">图片位置</span>
+      <button type="button" className="zh-imgmenu__btn" title="放大查看原图（普通图片也可双击）"
+        onClick={openCurrentLightbox}>放大</button>
+      <span className="zh-imgmenu__label">位置</span>
       {buttons.map((b) => (
         <button
           key={b.key}
@@ -252,6 +345,21 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
           }}
         >
           {b.label}
+        </button>
+      ))}
+      <span className="zh-imgmenu__label">宽度</span>
+      {widths.map((w) => (
+        <button
+          key={w.value}
+          type="button"
+          className={`zh-imgmenu__btn${target.width === w.value ? ' zh-imgmenu__btn--active' : ''}`}
+          title={w.title}
+          onClick={() => {
+            actions.setImageWidth(editor, target.at, w.value)
+            setTarget({ ...target, width: w.value })
+          }}
+        >
+          {w.label}
         </button>
       ))}
       <span className="zh-imgmenu__label zh-imgmenu__label--caption">说明</span>
@@ -285,5 +393,6 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
         </button>
       ) : null}
     </div>
-  )
+    {lightboxPortal}
+  </>
 }

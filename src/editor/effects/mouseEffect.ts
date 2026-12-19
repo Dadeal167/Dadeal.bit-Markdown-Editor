@@ -1,10 +1,23 @@
-import {
-  applyMouseEffect,
-  applyMouseEffectSettings,
-  setMouseEffectColor as applySparkColor,
-  type MouseEffect,
-} from './mouseSpark'
+import type { MouseEffect } from './mouseSpark'
 import { applyCustomCursor, DEFAULT_CURSOR_HOTSPOT, normalizeHotspot, type CursorHotspot } from './customCursor'
+
+type MouseSparkModule = typeof import('./mouseSpark')
+let sparkModule: MouseSparkModule | null = null
+let sparkLoading: Promise<MouseSparkModule> | null = null
+let pendingSparkSettings: MouseEffectSettings | null = null
+
+function applySparkNow(mod: MouseSparkModule, s: MouseEffectSettings): void {
+  mod.applyMouseEffect(s.mode)
+  mod.setMouseEffectColor(s.color, s.color2, s.rainbow)
+  mod.applyMouseEffectSettings({
+    scale: s.scale,
+    opacity: s.opacity,
+    // 共用速度时两个都用 speed；分开调时各用各的
+    trailSpeed: s.sameSpeed ? s.speed : s.trailSpeed,
+    clickSpeed: s.sameSpeed ? s.speed : s.clickSpeed,
+    trailHz: s.trailHz,
+  })
+}
 
 /**
  * 鼠标特效的全部设置：档位、颜色、视觉表现参数。
@@ -157,18 +170,22 @@ export function loadMouseEffectSettings(): MouseEffectSettings {
   return { ...DEFAULT_MOUSE_EFFECT_SETTINGS }
 }
 
-/** 生效：档位 + 颜色 + 视觉参数一次性写进特效 */
+/** 生效：档位 + 颜色 + 视觉参数一次性写进特效（mouseSpark 按需加载，关闭档零开销） */
 export function applySettings(s: MouseEffectSettings): void {
-  applyMouseEffect(s.mode)
-  applySparkColor(s.color, s.color2, s.rainbow)
   applyCustomCursor(s.cursor, s.cursorHotspot, { x: s.clickOffsetX, y: s.clickOffsetY })
-  applyMouseEffectSettings({
-    scale: s.scale,
-    opacity: s.opacity,
-    // 共用速度时两个都用 speed；分开调时各用各的
-    trailSpeed: s.sameSpeed ? s.speed : s.trailSpeed,
-    clickSpeed: s.sameSpeed ? s.speed : s.clickSpeed,
-    trailHz: s.trailHz,
+  pendingSparkSettings = s
+  if (sparkModule) {
+    applySparkNow(sparkModule, s)
+    return
+  }
+  if (s.mode === 'off') return
+  sparkLoading ??= import('./mouseSpark').then((mod) => {
+    sparkModule = mod
+    if (pendingSparkSettings) applySparkNow(mod, pendingSparkSettings)
+    return mod
+  }).catch((error) => {
+    sparkLoading = null
+    throw error
   })
 }
 
