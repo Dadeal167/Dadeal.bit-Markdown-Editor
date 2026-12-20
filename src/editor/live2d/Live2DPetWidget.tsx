@@ -17,8 +17,21 @@ import {
   type RememberedLive2DDirectory,
 } from './loadLive2DRuntime'
 import { companionRequest } from './companion'
+import {
+  CLOUD_TTS_PRESETS,
+  cloudTtsPresetFor,
+  isCloudTtsReady,
+  loadCloudTtsConfig,
+  saveCloudTtsConfig,
+  splitCloudTtsSentences,
+  synthesizeCloudSpeech,
+  type CloudTtsConfig,
+  type CloudTtsProviderId,
+} from './cloudTts'
 import { isAssistantConfigured, translateTextToSpokenJapanese } from '../ai/academicAssistant'
 import './live2dPet.css'
+
+export type PetVoiceSource = 'local' | 'cloud' | 'browser'
 
 export interface Live2DPetHandle {
   speakText(text: string, preset?: string): void
@@ -206,6 +219,8 @@ function loadPrefs() {
     if (!raw) return {}
     return (JSON.parse(raw) ?? {}) as {
       companionUrl?: string
+      companionAutoConnect?: boolean
+      voiceSource?: PetVoiceSource
       maxTex?: number
       saveCelebrate?: boolean
       typingReact?: boolean
@@ -294,11 +309,31 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   const autoTranslateJaRef = useRef(autoTranslateJa)
   useEffect(() => { autoTranslateJaRef.current = autoTranslateJa }, [autoTranslateJa])
 
+  const [voiceSource, setVoiceSource] = useState<PetVoiceSource>(() => {
+    const saved = initialPrefs.voiceSource
+    return saved === 'cloud' || saved === 'browser' || saved === 'local' ? saved : 'local'
+  })
+  const voiceSourceRef = useRef<PetVoiceSource>(voiceSource)
+  useEffect(() => { voiceSourceRef.current = voiceSource }, [voiceSource])
+
+  const [cloudConfig, setCloudConfig] = useState<CloudTtsConfig>(() => loadCloudTtsConfig())
+  const cloudConfigRef = useRef(cloudConfig)
+  useEffect(() => {
+    cloudConfigRef.current = cloudConfig
+    saveCloudTtsConfig(cloudConfig)
+  }, [cloudConfig])
+
   // Companion server state
   const [companionUrl, setCompanionUrl] = useState(
     initialPrefs.companionUrl || DEFAULT_COMPANION_URL,
   )
+  const [companionAutoConnect, setCompanionAutoConnect] = useState(
+    initialPrefs.companionAutoConnect ?? false,
+  )
   const [companionOnline, setCompanionOnline] = useState<boolean | null>(false)
+  const companionOnlineRef = useRef(companionOnline)
+  useEffect(() => { companionOnlineRef.current = companionOnline }, [companionOnline])
+  const autoConnectAttemptedRef = useRef(false)
   const [companionGpu, setCompanionGpu] = useState('')
   const [cacheStats, setCacheStats] = useState<{ files: number; mb: number } | null>(null)
 
@@ -331,12 +366,21 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     try {
       localStorage.setItem(
         PREFS_STORAGE_KEY,
-        JSON.stringify({ companionUrl, maxTex, saveCelebrate, typingReact, voiceEnabled, autoTranslateJa }),
+        JSON.stringify({
+          companionUrl,
+          companionAutoConnect,
+          voiceSource,
+          maxTex,
+          saveCelebrate,
+          typingReact,
+          voiceEnabled,
+          autoTranslateJa,
+        }),
       )
     } catch {
       // Ignore storage quota errors
     }
-  }, [companionUrl, maxTex, saveCelebrate, typingReact, voiceEnabled, autoTranslateJa])
+  }, [companionUrl, companionAutoConnect, voiceSource, maxTex, saveCelebrate, typingReact, voiceEnabled, autoTranslateJa])
 
   useEffect(() => {
     try {
@@ -565,7 +609,81 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         translatedTag = '日语朗读 · '
       }
 
-      if (!companionOnline) {
+      const activeSource = voiceSourceRef.current
+      const useCloud = activeSource === 'cloud'
+      const useLocalCompanion = activeSource === 'local' && companionOnline === true
+
+      if (useCloud) {
+        const cfg = cloudConfigRef.current
+        const presetInfo = cloudTtsPresetFor(cfg.provider)
+        if (!isCloudTtsReady(cfg)) {
+          setSynthesizing(false)
+          setSynthStatus('请先填入云端语音 API Key（或在上方切换为「浏览器语音」）。')
+          petRef.current?.setEmotion(fallbackEmotion)
+          showBubble(bubbleFull, '云端语音未填 Key', 4200)
+          if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
+          return
+        }
+
+        setSynthesizing(true)
+        setSynthStatus(`${translatedTag}正在调用 ${presetInfo.shortLabel} 合成语音…`)
+        petRef.current?.setEmotion(fallbackEmotion)
+        showBubble(bubbleFull, `${translatedTag}${presetInfo.shortLabel} 云端语音`, 0)
+
+        try {
+          const sentences = splitCloudTtsSentences(spokenText, 90)
+          if (!sentences.length || queueTokenRef.current !== token) return
+          const zhChunks = splitChineseSentences(bubbleFull)
+
+          let nextPromise: ReturnType<typeof synthesizeCloudSpeech> | null = synthesizeCloudSpeech(
+            cfg,
+            sentences[0],
+            { instructions: instruct, signal },
+          )
+
+          for (let i = 0; i < sentences.length; i++) {
+            if (queueTokenRef.current !== token || !nextPromise) break
+            const current = await nextPromise
+            if (queueTokenRef.current !== token) break
+
+            nextPromise =
+              i + 1 < sentences.length
+                ? synthesizeCloudSpeech(cfg, sentences[i + 1], { instructions: instruct, signal })
+                : null
+            void nextPromise?.catch(() => undefined)
+
+            const queueTag = sentences.length > 1 ? `[${i + 1}/${sentences.length}] ` : ''
+            const metaStr = `${translatedTag}${queueTag}${presetInfo.shortLabel} · ${(current.timingMs / 1000).toFixed(1)}s`
+            const displayLine =
+              sentences.length <= 1 || zhChunks.length <= 1
+                ? bubbleFull
+                : zhChunks[Math.min(Math.floor((i * zhChunks.length) / sentences.length), zhChunks.length - 1)]
+            setSynthStatus(`朗读中：${metaStr}`)
+            showBubble(displayLine, metaStr, 12000)
+
+            await playVoice(current.blob, fallbackEmotion, signal)
+          }
+
+          if (queueTokenRef.current === token) {
+            setSynthStatus(`完成（${translatedTag}${presetInfo.shortLabel} · 共 ${sentences.length} 句）`)
+            if (override?.keepPreTapMood) schedulePreTapMoodRestore(700)
+          }
+        } catch (err) {
+          if (queueTokenRef.current === token) {
+            const msg = err instanceof Error ? err.message : String(err)
+            setSynthStatus(`云端语音失败：${msg}`)
+            showBubble(`云端语音失败：${msg}`, '错误', 5500)
+            if (override?.keepPreTapMood) schedulePreTapMoodRestore(1200)
+          }
+        } finally {
+          if (queueTokenRef.current === token) {
+            setSynthesizing(false)
+          }
+        }
+        return
+      }
+
+      if (!useLocalCompanion) {
         setSynthesizing(false)
         const lang = /[\u3040-\u30ff]/.test(spokenText) ? 'ja' : 'zh'
         const speech = window.speechSynthesis
@@ -584,9 +702,9 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         }
         const voice = speech?.getVoices().find(v => v.localService && v.lang.startsWith(lang))
         if (!voice) {
-          setSynthStatus('未找到匹配的本机语音，请连接本地伴侣。')
+          setSynthStatus('未找到匹配的本机语音，可切换到「云端语音 API」或连接本地伴侣。')
           petRef.current?.setEmotion(fallbackEmotion)
-          showBubble(bubbleFull, '点击互动 · 未找到本机日语语音', 3600)
+          showBubble(bubbleFull, '点击互动 · 未找到本机语音', 3600)
           if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
           return
         }
@@ -702,15 +820,23 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   )
 
   const playSampleById = useCallback(
-    (id: string, fallbackText: string, fallbackPreset: string, fallbackEmotion = 'happy') => {
+    (id: string, fallbackText: string, fallbackPreset: string, fallbackEmotion = 'happy', fallbackJa?: string) => {
       if (!voiceEnabledRef.current) {
         petRef.current?.setEmotion(fallbackEmotion)
         showBubble(fallbackText, '静音模式', 4000)
         return
       }
       const hit = samplesRef.current.find((s) => s.id === id)
-      if (hit && companionOnline) {
+      if (hit && voiceSourceRef.current === 'local' && companionOnline) {
         void playSample(hit, fallbackText)
+      } else if (fallbackJa && autoTranslateJaRef.current) {
+        void synthAndSpeak({
+          text: fallbackJa,
+          displayText: fallbackText,
+          preset: toJapanesePreset(fallbackPreset),
+          emotion: fallbackEmotion,
+          skipAutoTranslate: true,
+        })
       } else {
         void synthAndSpeak({ text: fallbackText, displayText: fallbackText, preset: fallbackPreset, emotion: fallbackEmotion })
       }
@@ -736,7 +862,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       },
       celebrateSave() {
         if (!saveCelebrate) return
-        playSampleById('ja_save', '文档已保存，休息一下吧～', 'genki', 'happy')
+        playSampleById(
+          'ja_save',
+          '文档已保存，休息一下吧～',
+          'genki',
+          'happy',
+          'ドキュメントちゃんと保存できたよ！ちょっとだけ一息つこうね〜',
+        )
       },
       onEditorKeyDown(key: string) {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !typingReact || !petRef.current) return
@@ -823,18 +955,21 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     [request, scanDir],
   )
 
-  const disconnect = useCallback(() => {
-    connection.current?.abort()
-    stopSpeechAndQueue()
-    setCompanionOnline(false)
-    setPresets([])
-    setSamples([])
-    samplesRef.current = []
-    setRvcModels([])
-    setSelectedModelPath('')
-    setScanStatus('')
-    setCacheStats(null)
-  }, [stopSpeechAndQueue])
+  const disconnect = useCallback(
+    (keepSpeech = false) => {
+      connection.current?.abort()
+      if (!keepSpeech) stopSpeechAndQueue()
+      setCompanionOnline(false)
+      setPresets([])
+      setSamples([])
+      samplesRef.current = []
+      setRvcModels([])
+      setSelectedModelPath('')
+      setScanStatus('')
+      setCacheStats(null)
+    },
+    [stopSpeechAndQueue],
+  )
 
   const handleVoiceToggle = useCallback(
     (enabled: boolean) => {
@@ -847,63 +982,86 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     [stopSpeechAndQueue],
   )
 
-  const refreshCompanion = useCallback(async (overrideScanDir?: string) => {
-    const cleanedOverride = overrideScanDir ? cleanLocalPath(overrideScanDir) : ''
-    disconnect()
-    const controller = new AbortController()
-    connection.current = controller
-    setCompanionOnline(null)
-    try {
-      const health = await (await request('/api/health')).json()
-      if (controller.signal.aborted) return
-      if (!health.ok) throw new Error('伴侣未就绪')
-      setCompanionGpu(health.gpu ? String(health.gpu).replace('NVIDIA GeForce ', '') : 'CPU')
-      if (typeof health.cache_files === 'number') {
-        setCacheStats({ files: health.cache_files, mb: Number(health.cache_mb || 0) })
-      }
-
-      let directory = cleanedOverride
-      if (cleanedOverride) {
-        try {
-          await request('/api/config', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scan_dir: cleanedOverride }),
-          })
-        } catch {
-          // ignore config save errors on older companion
+  const refreshCompanion = useCallback(
+    async (overrideScanDir?: string, options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent)
+      const cleanedOverride = overrideScanDir ? cleanLocalPath(overrideScanDir) : ''
+      disconnect(silent)
+      const controller = new AbortController()
+      connection.current = controller
+      setCompanionOnline(null)
+      try {
+        const health = await (await request('/api/health')).json()
+        if (controller.signal.aborted) return
+        if (!health.ok) throw new Error('伴侣未就绪')
+        setCompanionGpu(health.gpu ? String(health.gpu).replace('NVIDIA GeForce ', '') : 'CPU')
+        if (typeof health.cache_files === 'number') {
+          setCacheStats({ files: health.cache_files, mb: Number(health.cache_mb || 0) })
         }
-      } else {
-        try {
-          const cfg = await (await request('/api/config')).json()
-          if (cfg.scan_dir) directory = cfg.scan_dir
-        } catch {
-          // Older companion without /api/config
+
+        let directory = cleanedOverride
+        if (cleanedOverride) {
+          try {
+            await request('/api/config', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ scan_dir: cleanedOverride }),
+            })
+          } catch {
+            // ignore config save errors on older companion
+          }
+        } else {
+          try {
+            const cfg = await (await request('/api/config')).json()
+            if (cfg.scan_dir) directory = cfg.scan_dir
+          } catch {
+            // Older companion without /api/config
+          }
+        }
+
+        if (controller.signal.aborted) return
+        const pRes = await (await request('/api/presets')).json()
+        if (controller.signal.aborted) return
+        setPresets(Array.isArray(pRes.presets) ? pRes.presets : [])
+
+        const sRes = await (await request('/api/samples')).json()
+        if (controller.signal.aborted) return
+        const sList: SampleItem[] = Array.isArray(sRes.samples) ? sRes.samples : []
+        setSamples(sList)
+        samplesRef.current = sList
+
+        if (directory) setScanDir(directory)
+        await scanModels(directory, Boolean(cleanedOverride))
+        if (!controller.signal.aborted) {
+          setCompanionOnline(true)
+          // Remember successful companion connection so future visits silently auto-connect
+          setCompanionAutoConnect(true)
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          disconnect(silent)
+          if (!silent) {
+            if (cleanedOverride) setScanStatus('无法连接本地伴侣，请确认服务已启动（127.0.0.1:8765）。')
+            showBubble('无法连接本地伴侣，请检查服务及本机地址。')
+          }
         }
       }
+    },
+    [disconnect, request, scanModels, showBubble],
+  )
 
-      if (controller.signal.aborted) return
-      const pRes = await (await request('/api/presets')).json()
-      if (controller.signal.aborted) return
-      setPresets(Array.isArray(pRes.presets) ? pRes.presets : [])
+  // Reset auto-connect guard when widget closes so reopening probes once again
+  useEffect(() => {
+    if (!open) autoConnectAttemptedRef.current = false
+  }, [open])
 
-      const sRes = await (await request('/api/samples')).json()
-      if (controller.signal.aborted) return
-      const sList: SampleItem[] = Array.isArray(sRes.samples) ? sRes.samples : []
-      setSamples(sList)
-      samplesRef.current = sList
-
-      if (directory) setScanDir(directory)
-      await scanModels(directory, Boolean(cleanedOverride))
-      if (!controller.signal.aborted) setCompanionOnline(true)
-    } catch {
-      if (!controller.signal.aborted) {
-        disconnect()
-        if (cleanedOverride) setScanStatus('无法连接本地伴侣，请确认服务已启动（127.0.0.1:8765）。')
-        showBubble('无法连接本地伴侣，请检查服务及本机地址。')
-      }
-    }
-  }, [disconnect, request, scanModels, showBubble])
+  // Silently auto-connect local companion for returning users (never probes unprompted on first visit)
+  useEffect(() => {
+    if (!open || !voiceEnabled || voiceSource !== 'local' || !companionAutoConnect) return
+    if (companionOnline !== false || autoConnectAttemptedRef.current) return
+    autoConnectAttemptedRef.current = true
+    void refreshCompanion(undefined, { silent: true })
+  }, [open, voiceEnabled, voiceSource, companionAutoConnect, companionOnline, refreshCompanion])
 
   const handleScanDirectory = useCallback(async () => {
     const cleaned = cleanLocalPath(scanDir)
@@ -992,7 +1150,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               state.cursor = (state.cursor + 1) % TAP_REACTIONS.length
               const reaction = TAP_REACTIONS[state.cursor]
               const list = samplesRef.current
-              if (voiceEnabledRef.current && list.length) {
+              if (voiceEnabledRef.current && voiceSourceRef.current === 'local' && companionOnlineRef.current === true && list.length) {
                 const candidates = list.length > 1 ? list.filter((s) => s.id !== state.lastSampleId) : list
                 const pick = candidates.find((s) => s.emotion === reaction.emotion)
                   ?? candidates[state.cursor % candidates.length]
@@ -1288,6 +1446,43 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
   const effectiveRight = drawerOpen ? Math.max(dock.right, 464) : dock.right
 
+  const activeCloudPreset = cloudTtsPresetFor(cloudConfig.provider)
+  const cloudReady = isCloudTtsReady(cloudConfig)
+
+  const handleVoiceSourceChange = useCallback(
+    (next: PetVoiceSource) => {
+      setVoiceSource(next)
+      if (next === 'cloud') {
+        const presetInfo = cloudTtsPresetFor(cloudConfigRef.current.provider)
+        setSynthStatus(
+          isCloudTtsReady(cloudConfigRef.current)
+            ? `云端语音已就绪（${presetInfo.shortLabel}），长文会自动分句并预取下一句。`
+            : '请先在下方填入 API Key（仅本次会话有效），即可直接朗读或戳我试听。',
+        )
+      } else if (next === 'browser') {
+        setSynthStatus('当前使用浏览器本机语音，无需安装伴侣或填写 Key。')
+      } else {
+        setSynthStatus(
+          companionOnlineRef.current
+            ? '本地伴侣已连接，长文会自动分句并预取下一句。'
+            : '连接本地伴侣后，长文会自动分句并预取下一句。',
+        )
+      }
+    },
+    [],
+  )
+
+  const handleCloudProviderChange = useCallback((nextProvider: CloudTtsProviderId) => {
+    const presetInfo = cloudTtsPresetFor(nextProvider)
+    setCloudConfig((prev) => ({
+      ...prev,
+      provider: presetInfo.id,
+      endpoint: presetInfo.endpoint,
+      model: presetInfo.defaultModel,
+      voice: presetInfo.defaultVoice,
+    }))
+  }, [])
+
   const settingsContent = (
     <div className="db-pet-panel" data-pet-settings-panel>
       {/* 1. Live2D Model & Editor Companion Options */}
@@ -1496,7 +1691,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         </div>
       </div>
 
-      {/* 3. Voice Master Toggle */}
+      {/* 3. Voice Master Toggle & Voice Source Switcher */}
       <div className="db-pet-card">
         <label className="db-pet-voice-switch">
           <span className="db-pet-voice-switch__left">
@@ -1506,7 +1701,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               checked={voiceEnabled}
               onChange={(e) => handleVoiceToggle(e.target.checked)}
             />
-            <span>启用语音朗读与本地语音伴侣</span>
+            <span>启用语音朗读与桌宠配音</span>
           </span>
           <span className={`db-pet-voice-badge${voiceEnabled ? ' is-on' : ''}`}>
             {voiceEnabled ? '已开启' : '已静音'}
@@ -1514,68 +1709,238 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         </label>
         <div className="db-pet-hint" data-pet-voice-hint>
           {voiceEnabled
-            ? '可使用浏览器本机语音，或连接本地 Qwen3-TTS + RVC 伴侣服务朗读正文。'
+            ? voiceSource === 'cloud'
+              ? '直连你的云端语音 API（零安装，Key 仅存当前会话），支持实时口型同步。'
+              : voiceSource === 'browser'
+                ? '使用浏览器本机语音，零配置立即可用。'
+                : '可使用本地 Qwen3-TTS + RVC 伴侣（未连接时自动回退浏览器本机语音）。'
             : '语音功能已关闭。桌宠保持静音，仅保留模型互动、AI 表情联动与文字气泡反馈。'}
         </div>
         {voiceEnabled && (
-          <div className="db-pet-toggle-row">
-            <label>
-              <input
-                type="checkbox"
-                data-pet-auto-ja-toggle
-                checked={autoTranslateJa}
-                onChange={(e) => setAutoTranslateJa(e.target.checked)}
-              />
-              朗读前自动转为自然日语（气泡仍显示中文）
-            </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
-              <div className="db-pet-lip" title="实时语音口型电平">
-                <span style={{ width: `${Math.min(100, Math.round(lipLevel * 100))}%` }} />
-              </div>
+          <>
+            <div className="db-pet-seg" role="radiogroup" aria-label="语音来源" data-pet-voice-source>
               <button
                 type="button"
-                className="db-pet-btn"
-                title="停止播放并清空队列"
-                onClick={stopSpeechAndQueue}
+                role="radio"
+                aria-checked={voiceSource === 'cloud'}
+                data-pet-source-btn="cloud"
+                className={`db-pet-seg__btn${voiceSource === 'cloud' ? ' is-active' : ''}`}
+                onClick={() => handleVoiceSourceChange('cloud')}
               >
-                停止朗读
+                云端 API
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={voiceSource === 'local'}
+                data-pet-source-btn="local"
+                className={`db-pet-seg__btn${voiceSource === 'local' ? ' is-active' : ''}`}
+                onClick={() => handleVoiceSourceChange('local')}
+              >
+                本地伴侣
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={voiceSource === 'browser'}
+                data-pet-source-btn="browser"
+                className={`db-pet-seg__btn${voiceSource === 'browser' ? ' is-active' : ''}`}
+                onClick={() => handleVoiceSourceChange('browser')}
+              >
+                浏览器语音
               </button>
             </div>
-          </div>
+            <div className="db-pet-toggle-row">
+              <label>
+                <input
+                  type="checkbox"
+                  data-pet-auto-ja-toggle
+                  checked={autoTranslateJa}
+                  onChange={(e) => setAutoTranslateJa(e.target.checked)}
+                />
+                朗读前自动转为自然日语（气泡仍显示中文）
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+                <div className="db-pet-lip" title="实时语音口型电平">
+                  <span style={{ width: `${Math.min(100, Math.round(lipLevel * 100))}%` }} />
+                </div>
+                <button
+                  type="button"
+                  className="db-pet-btn"
+                  title="停止播放并清空队列"
+                  onClick={stopSpeechAndQueue}
+                >
+                  停止朗读
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
 
       {voiceEnabled && (
         <>
-          {/* 4. Local Voice Samples */}
-          <div className="db-pet-card">
-            <div className="db-pet-card__title">
-              <span>3. 本地语音样本</span>
+          {/* Cloud TTS Configuration Card */}
+          {voiceSource === 'cloud' && (
+            <div className="db-pet-card" data-pet-cloud-card>
+              <div className="db-pet-card__title">
+                <span>3. 云端语音 API（零安装，自带 Key）</span>
+                <button
+                  type="button"
+                  className="db-pet-btn"
+                  data-pet-cloud-test-btn
+                  disabled={synthesizing || !cloudReady}
+                  onClick={() =>
+                    void synthAndSpeak({
+                      text: autoTranslateJa
+                        ? 'こんにちは！クラウド音声の準備ができたよ、一緒に楽しく書こうね〜'
+                        : '你好呀，云端语音已经准备就绪，一起开心写作吧～',
+                      displayText: '你好呀，云端语音已经准备就绪，一起开心写作吧～',
+                      emotion: 'happy',
+                      skipAutoTranslate: true,
+                    })
+                  }
+                >
+                  试听音色
+                </button>
+              </div>
+              <div
+                className={`db-pet-status${cloudReady ? ' is-online' : ' is-offline'}`}
+                role="status"
+                data-pet-cloud-status
+              >
+                <span className="db-pet-status__dot" />
+                <span>
+                  {cloudReady
+                    ? `已就绪 · ${activeCloudPreset.shortLabel}（Key 仅当前会话有效）`
+                    : '填入你的 API Key 即可直接发声，无需安装本地伴侣。'}
+                </span>
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-cloud-provider">语音服务商</label>
+                <select
+                  id="pet-cloud-provider"
+                  data-pet-cloud-provider
+                  value={cloudConfig.provider}
+                  onChange={(e) => handleCloudProviderChange(e.target.value as CloudTtsProviderId)}
+                >
+                  {CLOUD_TTS_PRESETS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="db-pet-hint">{activeCloudPreset.note}</span>
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-cloud-key">API Key（仅本次会话有效，关闭页面自动清除）</label>
+                <input
+                  id="pet-cloud-key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-pet-cloud-key
+                  placeholder={activeCloudPreset.keyHint}
+                  value={cloudConfig.apiKey}
+                  onChange={(e) => setCloudConfig((prev) => ({ ...prev, apiKey: e.target.value }))}
+                />
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-cloud-voice">{activeCloudPreset.voiceLabel}</label>
+                <input
+                  id="pet-cloud-voice"
+                  type="text"
+                  data-pet-cloud-voice
+                  placeholder={activeCloudPreset.voicePlaceholder}
+                  value={cloudConfig.voice}
+                  onChange={(e) => setCloudConfig((prev) => ({ ...prev, voice: e.target.value }))}
+                />
+                {activeCloudPreset.voiceSuggestions && (
+                  <div className="db-pet-chips">
+                    {activeCloudPreset.voiceSuggestions.map((s) => (
+                      <button
+                        key={s.value}
+                        type="button"
+                        className={`db-pet-chip${cloudConfig.voice === s.value ? ' is-active' : ''}`}
+                        onClick={() => setCloudConfig((prev) => ({ ...prev, voice: s.value }))}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-cloud-speed">语速（{cloudConfig.speed.toFixed(2)}×）</label>
+                <input
+                  id="pet-cloud-speed"
+                  type="range"
+                  min={0.7}
+                  max={1.4}
+                  step={0.05}
+                  value={cloudConfig.speed}
+                  onChange={(e) =>
+                    setCloudConfig((prev) => ({ ...prev, speed: parseFloat(e.target.value) || 1.0 }))
+                  }
+                />
+              </div>
+              <details className="db-pet-details">
+                <summary>接口地址与模型参数（高级）</summary>
+                <div className="db-pet-field">
+                  <label htmlFor="pet-cloud-endpoint">接口地址</label>
+                  <input
+                    id="pet-cloud-endpoint"
+                    type="text"
+                    data-pet-cloud-endpoint
+                    value={cloudConfig.endpoint}
+                    onChange={(e) => setCloudConfig((prev) => ({ ...prev, endpoint: e.target.value }))}
+                  />
+                </div>
+                <div className="db-pet-field">
+                  <label htmlFor="pet-cloud-model">模型</label>
+                  <input
+                    id="pet-cloud-model"
+                    type="text"
+                    data-pet-cloud-model
+                    value={cloudConfig.model}
+                    onChange={(e) => setCloudConfig((prev) => ({ ...prev, model: e.target.value }))}
+                  />
+                </div>
+              </details>
             </div>
-            <div className="db-pet-samples">
-              {samples.length ? (
-                samples.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="db-pet-btn db-pet-sample-btn"
-                    title={s.text}
-                    onClick={() => void playSample(s)}
-                  >
-                    <span>{s.title}</span>
-                    <small>{s.preset}</small>
-                  </button>
-                ))
-              ) : (
-                <span className="db-pet-hint">连接本地语音伴侣后自动读取本地样本</span>
-              )}
-            </div>
-          </div>
+          )}
 
-          {/* 5. Real-time Qwen3-TTS -> RVC Synthesis (Sentence Queue) */}
+          {/* 4. Local Voice Samples (Local Companion mode only) */}
+          {voiceSource === 'local' && (
+            <div className="db-pet-card">
+              <div className="db-pet-card__title">
+                <span>3. 本地语音样本</span>
+              </div>
+              <div className="db-pet-samples">
+                {samples.length ? (
+                  samples.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="db-pet-btn db-pet-sample-btn"
+                      title={s.text}
+                      onClick={() => void playSample(s)}
+                    >
+                      <span>{s.title}</span>
+                      <small>{s.preset}</small>
+                    </button>
+                  ))
+                ) : (
+                  <span className="db-pet-hint">连接本地语音伴侣后自动读取本地样本</span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 5. Real-time Synthesis (Sentence Queue — works for Cloud, Local & Browser) */}
           <div className="db-pet-card">
             <div className="db-pet-card__title">
-              <span>4. 实时合成（支持长段自动分句队列）</span>
+              <span>4. 实时朗读（支持长段自动分句队列）</span>
             </div>
             <div className="db-pet-field">
               <label htmlFor="pet-field-4">输入台词（选中正文点悬浮条“朗读”也能直接触发）</label>
@@ -1586,72 +1951,87 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                 onChange={(e) => setTtsText(e.target.value)}
               />
             </div>
-            <div className="db-pet-row">
+            {voiceSource === 'local' ? (
+              <>
+                <div className="db-pet-row">
+                  <div className="db-pet-field">
+                    <label htmlFor="pet-field-5">语气预设</label>
+                    <select
+                      id="pet-field-5"
+                      value={ttsPreset}
+                      onChange={(e) => {
+                        const next = e.target.value
+                        setTtsPreset(next)
+                        const meta = presets.find((p) => p.id === next)
+                        if (meta) {
+                          setTtsIndexRate(meta.default_index_rate)
+                          setTtsTargetF0(meta.default_target_f0)
+                        }
+                      }}
+                    >
+                      {presets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="db-pet-field">
+                    <label>语音引擎</label>
+                    <span className="db-pet-hint">
+                      {companionOnline ? '本机 Qwen3-TTS + RVC' : '浏览器本机语音'}
+                    </span>
+                  </div>
+                </div>
+                <div className="db-pet-field">
+                  <label htmlFor="pet-field-6">自定义语气描述（留空用上方预设）</label>
+                  <input
+                    id="pet-field-6"
+                    type="text"
+                    value={ttsInstruct}
+                    placeholder="语速稍慢，语气自然，句间略作停顿"
+                    onChange={(e) => setTtsInstruct(e.target.value)}
+                  />
+                </div>
+                <div className="db-pet-row">
+                  <div className="db-pet-field">
+                    <label htmlFor="pet-field-7">Index 比例</label>
+                    <input
+                      id="pet-field-7"
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={ttsIndexRate}
+                      onChange={(e) => setTtsIndexRate(parseFloat(e.target.value) || 0.55)}
+                    />
+                  </div>
+                  <div className="db-pet-field">
+                    <label htmlFor="pet-field-8">自动校准 F0 (Hz)</label>
+                    <input
+                      id="pet-field-8"
+                      type="number"
+                      min={150}
+                      max={600}
+                      step={5}
+                      value={ttsTargetF0}
+                      onChange={(e) => setTtsTargetF0(parseFloat(e.target.value) || 375)}
+                    />
+                  </div>
+                </div>
+              </>
+            ) : voiceSource === 'cloud' && cloudConfig.provider === 'openai' ? (
               <div className="db-pet-field">
-                <label htmlFor="pet-field-5">语气预设</label>
-                <select
-                  id="pet-field-5"
-                  value={ttsPreset}
-                  onChange={(e) => {
-                    const next = e.target.value
-                    setTtsPreset(next)
-                    const meta = presets.find((p) => p.id === next)
-                    if (meta) {
-                      setTtsIndexRate(meta.default_index_rate)
-                      setTtsTargetF0(meta.default_target_f0)
-                    }
-                  }}
-                >
-                  {presets.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="db-pet-field">
-                <label>语音引擎</label>
-                <span className="db-pet-hint">
-                  {companionOnline ? '本机 Qwen3-TTS + RVC' : '浏览器本机语音'}
-                </span>
-              </div>
-            </div>
-            <div className="db-pet-field">
-              <label htmlFor="pet-field-6">自定义语气描述（留空用上方预设）</label>
-              <input
-                id="pet-field-6"
-                type="text"
-                value={ttsInstruct}
-                placeholder="语速稍慢，语气自然，句间略作停顿"
-                onChange={(e) => setTtsInstruct(e.target.value)}
-              />
-            </div>
-            <div className="db-pet-row">
-              <div className="db-pet-field">
-                <label htmlFor="pet-field-7">Index 比例</label>
+                <label htmlFor="pet-field-6">语气提示词（OpenAI instructions，可选）</label>
                 <input
-                  id="pet-field-7"
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={ttsIndexRate}
-                  onChange={(e) => setTtsIndexRate(parseFloat(e.target.value) || 0.55)}
+                  id="pet-field-6"
+                  type="text"
+                  value={ttsInstruct}
+                  placeholder="温柔轻快地像朋友聊天一样朗读"
+                  onChange={(e) => setTtsInstruct(e.target.value)}
                 />
               </div>
-              <div className="db-pet-field">
-                <label htmlFor="pet-field-8">自动校准 F0 (Hz)</label>
-                <input
-                  id="pet-field-8"
-                  type="number"
-                  min={150}
-                  max={600}
-                  step={5}
-                  value={ttsTargetF0}
-                  onChange={(e) => setTtsTargetF0(parseFloat(e.target.value) || 375)}
-                />
-              </div>
-            </div>
+            ) : null}
             <button
               type="button"
               className="db-pet-btn db-pet-btn--primary"
@@ -1666,150 +2046,175 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             </div>
           </div>
 
-          {/* 6. Companion API, RVC Model & Cache/VRAM */}
-          <div className="db-pet-card">
-            <div className="db-pet-card__title">
-              <span>5. 本地伴侣接口与用户 RVC 模型</span>
-              <button
-                type="button"
-                className="db-pet-btn"
-                disabled={companionOnline === null}
-                onClick={() => void refreshCompanion()}
-              >
-                {companionOnline ? '刷新' : '连接本地伴侣'}
-              </button>
-            </div>
-            <div
-              className={`db-pet-status${
-                companionOnline === true
-                  ? ' is-online'
-                  : companionOnline === false
-                    ? ' is-offline'
-                    : ''
-              }`}
-              role="status"
-              data-pet-companion-status
-            >
-              <span className="db-pet-status__dot" />
-              <span>
-                {companionOnline === true
-                  ? `本地伴侣已连 (${companionGpu})`
-                  : companionOnline === false
-                    ? '未连接本地伴侣，优先使用浏览器本机语音。'
-                    : '检测本地伴侣服务中…'}
-              </span>
-            </div>
-            <div className="db-pet-field">
-              <label htmlFor="pet-field-9">本地伴侣服务地址</label>
-              <input
-                id="pet-field-9"
-                type="text"
-                value={companionUrl}
-                onChange={(e) => {
-                  disconnect()
-                  setCompanionUrl(e.target.value)
-                }}
-              />
-            </div>
-            <div className="db-pet-field">
-              <label htmlFor="pet-field-10">本机 RVC 模型目录</label>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input
-                  id="pet-field-10"
-                  type="text"
-                  style={{ flex: 1 }}
-                  placeholder="粘贴本机 .pth / .index 所在目录（自动去引号，按回车扫描）"
-                  value={scanDir}
-                  onChange={(e) => setScanDir(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault()
-                      void handleScanDirectory()
-                    }
-                  }}
-                />
+          {/* 6. Companion API, RVC Model & Cache/VRAM (Local Companion mode only) */}
+          {voiceSource === 'local' && (
+            <div className="db-pet-card">
+              <div className="db-pet-card__title">
+                <span>5. 本地伴侣接口与用户 RVC 模型</span>
                 <button
                   type="button"
-                  disabled={companionOnline === null}
                   className="db-pet-btn"
-                  onClick={() => void handleScanDirectory()}
+                  disabled={companionOnline === null}
+                  onClick={() => void refreshCompanion()}
                 >
-                  扫描模型
+                  {companionOnline ? '刷新' : '连接本地伴侣'}
                 </button>
               </div>
-              {scanStatus && (
-                <div className="db-pet-hint" role="status" data-pet-scan-status>
-                  {scanStatus}
+              <div
+                className={`db-pet-status${
+                  companionOnline === true
+                    ? ' is-online'
+                    : companionOnline === false
+                      ? ' is-offline'
+                      : ''
+                }`}
+                role="status"
+                data-pet-companion-status
+              >
+                <span className="db-pet-status__dot" />
+                <span>
+                  {companionOnline === true
+                    ? `本地伴侣已连 (${companionGpu})`
+                    : companionOnline === false
+                      ? '未连接本地伴侣，优先使用浏览器本机语音。'
+                      : '检测本地伴侣服务中…'}
+                </span>
+              </div>
+              <div className="db-pet-toggle-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    data-pet-autoconnect-toggle
+                    checked={companionAutoConnect}
+                    onChange={(e) => setCompanionAutoConnect(e.target.checked)}
+                  />
+                  打开桌宠时自动静默重连本地伴侣
+                </label>
+              </div>
+              {companionOnline === false && (
+                <div className="db-pet-hint">
+                  首次双击 companion 内的「启动本地语音伴侣.bat」拖入路径一次，之后用「托盘静默启动.vbs」即可无黑框常驻。不想配置本地环境？
+                  <button
+                    type="button"
+                    className="db-pet-link-btn"
+                    onClick={() => handleVoiceSourceChange('cloud')}
+                  >
+                    切换为「云端语音 API」
+                  </button>
+                </div>
+              )}
+              <div className="db-pet-field">
+                <label htmlFor="pet-field-9">本地伴侣服务地址</label>
+                <input
+                  id="pet-field-9"
+                  type="text"
+                  value={companionUrl}
+                  onChange={(e) => {
+                    disconnect()
+                    setCompanionUrl(e.target.value)
+                  }}
+                />
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-field-10">本机 RVC 模型目录</label>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    id="pet-field-10"
+                    type="text"
+                    style={{ flex: 1 }}
+                    placeholder="粘贴本机 .pth / .index 所在目录（自动去引号，按回车扫描）"
+                    value={scanDir}
+                    onChange={(e) => setScanDir(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault()
+                        void handleScanDirectory()
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={companionOnline === null}
+                    className="db-pet-btn"
+                    onClick={() => void handleScanDirectory()}
+                  >
+                    扫描模型
+                  </button>
+                </div>
+                {scanStatus && (
+                  <div className="db-pet-hint" role="status" data-pet-scan-status>
+                    {scanStatus}
+                  </div>
+                )}
+              </div>
+              <div className="db-pet-field">
+                <label htmlFor="pet-field-11">用户自备 RVC 模型（.pth + .index）</label>
+                <select
+                  id="pet-field-11"
+                  value={selectedModelPath}
+                  onChange={(e) => {
+                    const nextPath = e.target.value
+                    setSelectedModelPath(nextPath)
+                    const chosen = rvcModels.find((m) => m.model_path === nextPath)
+                    if (chosen) {
+                      void request('/api/models/select', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          model_path: chosen.model_path,
+                          index_path: chosen.index_path,
+                        }),
+                      }).catch(() => undefined)
+                    }
+                  }}
+                >
+                  {rvcModels.length ? (
+                    rvcModels.map((m) => (
+                      <option key={m.model_path} value={m.model_path}>
+                        {m.name}
+                        {m.index_path ? ' (+index)' : ''}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="">未扫描到 .pth 模型</option>
+                  )}
+                </select>
+              </div>
+              {companionOnline && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span className="db-pet-hint">
+                    缓存：{cacheStats ? `${cacheStats.files} 条 / ${cacheStats.mb.toFixed(1)} MB` : '—'}
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="db-pet-btn"
+                      onClick={() => {
+                        void request('/api/cache/clear', { method: 'POST' })
+                          .then(() => refreshCompanion())
+                          .then(() => showBubble('音频缓存已清空～', '缓存管理', 3000))
+                          .catch(() => showBubble('伴侣操作失败'))
+                      }}
+                    >
+                      清缓存
+                    </button>
+                    <button
+                      type="button"
+                      className="db-pet-btn"
+                      onClick={() => {
+                        void request('/api/worker/unload', { method: 'POST' })
+                          .then(() => refreshCompanion())
+                          .then(() => showBubble('已释放 Qwen3-TTS 显存与内存', '显存管理', 3500))
+                          .catch(() => showBubble('伴侣操作失败'))
+                      }}
+                    >
+                      释放显存
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
-            <div className="db-pet-field">
-              <label htmlFor="pet-field-11">用户自备 RVC 模型（.pth + .index）</label>
-              <select
-                id="pet-field-11"
-                value={selectedModelPath}
-                onChange={(e) => {
-                  const nextPath = e.target.value
-                  setSelectedModelPath(nextPath)
-                  const chosen = rvcModels.find((m) => m.model_path === nextPath)
-                  if (chosen) {
-                    void request('/api/models/select', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        model_path: chosen.model_path,
-                        index_path: chosen.index_path,
-                      }),
-                    }).catch(() => undefined)
-                  }
-                }}
-              >
-                {rvcModels.length ? (
-                  rvcModels.map((m) => (
-                    <option key={m.model_path} value={m.model_path}>
-                      {m.name}
-                      {m.index_path ? ' (+index)' : ''}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">未扫描到 .pth 模型</option>
-                )}
-              </select>
-            </div>
-            {companionOnline && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                <span className="db-pet-hint">
-                  缓存：{cacheStats ? `${cacheStats.files} 条 / ${cacheStats.mb.toFixed(1)} MB` : '—'}
-                </span>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="db-pet-btn"
-                    onClick={() => {
-                      void request('/api/cache/clear', { method: 'POST' })
-                        .then(() => refreshCompanion())
-                        .then(() => showBubble('音频缓存已清空～', '缓存管理', 3000))
-                        .catch(() => showBubble('伴侣操作失败'))
-                    }}
-                  >
-                    清缓存
-                  </button>
-                  <button
-                    type="button"
-                    className="db-pet-btn"
-                    onClick={() => {
-                      void request('/api/worker/unload', { method: 'POST' })
-                        .then(() => refreshCompanion())
-                        .then(() => showBubble('已释放 Qwen3-TTS 显存与内存', '显存管理', 3500))
-                        .catch(() => showBubble('伴侣操作失败'))
-                    }}
-                  >
-                    释放显存
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+          )}
         </>
       )}
     </div>
@@ -1948,9 +2353,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                   <p className="db-pet-hint">
                     {!voiceEnabled
                       ? '语音功能已关闭（静音模式） · 选中正文拖到这里可直接问 AI'
-                      : companionOnline
-                        ? '本地语音伴侣已连接 · 选中正文拖到这里可直接问 AI'
-                        : '选中正文拖到这里可直接向 AI 提问，可在设置里配置 Key 或关闭语音。'}
+                      : voiceSource === 'cloud'
+                        ? cloudReady
+                          ? `云端语音已就绪（${activeCloudPreset.shortLabel}） · 选中正文拖到这里可直接问 AI`
+                          : '已选云端语音 · 在设置填入 API Key 即可直接发声'
+                        : companionOnline
+                          ? '本地语音伴侣已连接 · 选中正文拖到这里可直接问 AI'
+                          : '选中正文拖到这里可直接问 AI，可在设置里切换云端语音或连接本地伴侣。'}
                   </p>
                 </div>
               )}

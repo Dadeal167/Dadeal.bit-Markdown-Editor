@@ -530,6 +530,10 @@ def scan_rvc_models(scan_dir: Path) -> List[Dict[str, str]]:
 # ---------------------------------------------------------------------------
 
 CONFIG_KEYS = (
+    "rvc_python",
+    "rvc_dir",
+    "qwen_model_dir",
+    "port",
     "scan_dir",
     "model_path",
     "index_path",
@@ -540,9 +544,27 @@ CONFIG_KEYS = (
 )
 
 
+def _parse_port(value: Any, fallback: int = 8765) -> int:
+    try:
+        p = int(value)
+        if 1024 <= p <= 65535:
+            return p
+    except (TypeError, ValueError):
+        pass
+    return fallback
+
+
 def build_default_config() -> Dict[str, Any]:
+    env_python = _clean_user_path(os.environ.get("RVC_PYTHON", ""))
+    env_rvc = _clean_user_path(os.environ.get("RVC_DIR", ""))
+    env_qwen = _clean_user_path(os.environ.get("QWEN_MODEL_DIR", ""))
     env_scan = _clean_user_path(os.environ.get("RVC_MODELS_DIR", ""))
+    env_port = _parse_port(os.environ.get("COMPANION_PORT", ""), 8765)
     return {
+        "rvc_python": env_python if (env_python and Path(env_python).is_file()) else "",
+        "rvc_dir": env_rvc if (env_rvc and Path(env_rvc).is_dir()) else "",
+        "qwen_model_dir": env_qwen if (env_qwen and Path(env_qwen).is_dir()) else "",
+        "port": env_port,
         "scan_dir": env_scan if (env_scan and Path(env_scan).is_dir()) else "",
         "model_path": "",
         "index_path": "",
@@ -578,6 +600,30 @@ class ConfigManager:
                 )
                 self._data = cfg
                 return dict(self._data)
+
+            if "rvc_python" in raw and isinstance(raw["rvc_python"], str):
+                rp = _clean_user_path(raw["rvc_python"])
+                if rp and Path(rp).is_file():
+                    cfg["rvc_python"] = str(Path(rp))
+                else:
+                    cfg["rvc_python"] = defaults["rvc_python"]
+
+            if "rvc_dir" in raw and isinstance(raw["rvc_dir"], str):
+                rd = _clean_user_path(raw["rvc_dir"])
+                if rd and Path(rd).is_dir():
+                    cfg["rvc_dir"] = str(Path(rd))
+                else:
+                    cfg["rvc_dir"] = defaults["rvc_dir"]
+
+            if "qwen_model_dir" in raw and isinstance(raw["qwen_model_dir"], str):
+                qd = _clean_user_path(raw["qwen_model_dir"])
+                if qd and Path(qd).is_dir():
+                    cfg["qwen_model_dir"] = str(Path(qd))
+                else:
+                    cfg["qwen_model_dir"] = defaults["qwen_model_dir"]
+
+            if "port" in raw and raw["port"] is not None:
+                cfg["port"] = _parse_port(raw["port"], defaults["port"])
 
             if "scan_dir" in raw and isinstance(raw["scan_dir"], str):
                 sd = _clean_user_path(raw["scan_dir"])
@@ -1168,6 +1214,10 @@ class SelectModelRequest(BaseModel):
 
 
 class ConfigUpdateRequest(BaseModel):
+    rvc_python: Optional[str] = None
+    rvc_dir: Optional[str] = None
+    qwen_model_dir: Optional[str] = None
+    port: Optional[int] = Field(default=None, ge=1024, le=65535)
     scan_dir: Optional[str] = None
     model_path: Optional[str] = None
     index_path: Optional[str] = None
@@ -1189,9 +1239,16 @@ class WorkerUnloadRequest(BaseModel):
 app = FastAPI(title="Dadealbit Local Voice Companion (Qwen3-TTS + RVC)")
 config_store = ConfigManager(CONFIG_PATH)
 _boot_cfg = config_store.load()
+if not _clean_user_path(os.environ.get("QWEN_MODEL_DIR", "")) and _boot_cfg.get("qwen_model_dir"):
+    os.environ["QWEN_MODEL_DIR"] = str(_boot_cfg["qwen_model_dir"])
+_boot_rvc_dir = _detect_default_rvc_dir()
+if _boot_rvc_dir is None and _boot_cfg.get("rvc_dir"):
+    _cand_rvc = Path(_boot_cfg["rvc_dir"])
+    if _cand_rvc.is_dir():
+        _boot_rvc_dir = _cand_rvc
 qwen_worker = QwenWorkerClient()
 rvc_engine = RVCEngine(
-    rvc_dir=_detect_default_rvc_dir(),
+    rvc_dir=_boot_rvc_dir,
     initial_model=Path(_boot_cfg["model_path"]) if _boot_cfg.get("model_path") else None,
     initial_index=Path(_boot_cfg["index_path"]) if _boot_cfg.get("index_path") else None,
 )
@@ -1294,6 +1351,38 @@ def api_get_config():
 @app.post("/api/config")
 def api_update_config(req: ConfigUpdateRequest):
     updates: Dict[str, Any] = {}
+    if req.rvc_python is not None:
+        rp = _clean_user_path(req.rvc_python)
+        if rp == "":
+            updates["rvc_python"] = ""
+        elif Path(rp).is_file():
+            updates["rvc_python"] = str(Path(rp))
+        else:
+            raise HTTPException(status_code=400, detail=f"Python executable not found: {rp}")
+
+    if req.rvc_dir is not None:
+        rd = _clean_user_path(req.rvc_dir)
+        if rd == "":
+            updates["rvc_dir"] = ""
+        elif Path(rd).is_dir():
+            updates["rvc_dir"] = str(Path(rd))
+            rvc_engine.rvc_dir = Path(rd)
+        else:
+            raise HTTPException(status_code=400, detail=f"RVC directory not found: {rd}")
+
+    if req.qwen_model_dir is not None:
+        qd = _clean_user_path(req.qwen_model_dir)
+        if qd == "":
+            updates["qwen_model_dir"] = ""
+        elif Path(qd).is_dir():
+            updates["qwen_model_dir"] = str(Path(qd))
+            os.environ["QWEN_MODEL_DIR"] = str(Path(qd))
+        else:
+            raise HTTPException(status_code=400, detail=f"Qwen model directory not found: {qd}")
+
+    if req.port is not None:
+        updates["port"] = _parse_port(req.port, 8765)
+
     if req.scan_dir is not None:
         sd = _clean_user_path(req.scan_dir)
         updates["scan_dir"] = str(Path(sd)) if (sd and Path(sd).is_dir()) else sd
@@ -1594,29 +1683,54 @@ def main():
 
     parser = argparse.ArgumentParser(description="Dadealbit Local Voice Companion Server")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--rvc-dir", default="", help="Path to your local RVC directory")
     parser.add_argument("--qwen-model-dir", default="", help="Path to your local Qwen3-TTS model directory")
     parser.add_argument("--scan-dir", default="", help="Initial directory to scan for RVC .pth/.index models")
     args = parser.parse_args()
 
+    cfg = config_store.get()
+    persist_updates: Dict[str, Any] = {}
+
+    if not cfg.get("rvc_python") and Path(sys.executable).is_file():
+        persist_updates["rvc_python"] = str(Path(sys.executable))
+
     if args.rvc_dir:
         rvc_dir = Path(_clean_user_path(args.rvc_dir))
         if rvc_dir.is_dir():
             rvc_engine.rvc_dir = rvc_dir
+            persist_updates["rvc_dir"] = str(rvc_dir)
     if args.qwen_model_dir:
-        os.environ["QWEN_MODEL_DIR"] = _clean_user_path(args.qwen_model_dir)
+        qd = _clean_user_path(args.qwen_model_dir)
+        os.environ["QWEN_MODEL_DIR"] = qd
+        if qd and Path(qd).is_dir():
+            persist_updates["qwen_model_dir"] = str(Path(qd))
     if args.scan_dir:
         sd = _clean_user_path(args.scan_dir)
         if sd and Path(sd).is_dir():
-            config_store.save({"scan_dir": str(Path(sd))})
+            persist_updates["scan_dir"] = str(Path(sd))
 
-    print(f"[Companion] Starting on http://{args.host}:{args.port}", flush=True)
+    if args.port is not None:
+        port = _parse_port(args.port, 8765)
+        persist_updates["port"] = port
+    else:
+        env_port_raw = os.environ.get("COMPANION_PORT", "").strip()
+        port = _parse_port(env_port_raw, _parse_port(cfg.get("port"), 8765))
+
+    if persist_updates:
+        config_store.save(persist_updates)
+
+    print(f"[Companion] Starting on http://{args.host}:{port}", flush=True)
+    print(f"[Companion] Python    : {sys.executable}", flush=True)
     if rvc_engine.rvc_dir:
         print(f"[Companion] RVC dir   : {rvc_engine.rvc_dir}", flush=True)
     else:
         print("[Companion] RVC dir   : (not set — pass --rvc-dir or set RVC_DIR for RVC conversion)", flush=True)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    qwen_dir = _clean_user_path(os.environ.get("QWEN_MODEL_DIR", "")) or str(
+        COMPANION_DIR / "models" / "Qwen3-TTS-12Hz-1.7B-VoiceDesign"
+    )
+    print(f"[Companion] Qwen dir  : {qwen_dir}", flush=True)
+    uvicorn.run(app, host=args.host, port=port, log_level="info")
 
 
 if __name__ == "__main__":

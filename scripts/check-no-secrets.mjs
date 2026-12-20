@@ -180,6 +180,7 @@ const allowed = new Map(Object.entries({
   'sync/SharedDocument.tsx': ["cloudConfig.url + '/rest/v1/rpc/read_markdown_share'"],
   'zhihuDesktop.ts': ["'http://127.0.0.1:' + desktop.port + '/' + path"],
   'live2d/companion.ts': ['target.href'],
+  'live2d/cloudTts.ts': ['endpoint.href'],
 }))
 const srcFiles = tracked.filter(f => /^src\/.*\.tsx?$/.test(f) && existsSync(f))
 const weird = []

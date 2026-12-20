@@ -516,6 +516,81 @@
   line-height: 1.45;
 }
 
+.db-pet-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.db-pet-seg__btn {
+  padding: 6px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 1px solid var(--pet-border);
+  background: var(--pet-surface);
+  color: var(--pet-text);
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.db-pet-seg__btn:hover {
+  border-color: var(--pet-accent);
+}
+
+.db-pet-seg__btn.is-active {
+  background: var(--pet-accent);
+  border-color: var(--pet-accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.db-pet-details {
+  border: 1px dashed var(--pet-border);
+  border-radius: 9px;
+  padding: 6px 9px;
+  background: var(--pet-surface);
+}
+
+.db-pet-details > summary {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--pet-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.db-pet-details[open] > summary {
+  margin-bottom: 8px;
+  color: var(--pet-text);
+}
+
+.db-pet-details .db-pet-field + .db-pet-field {
+  margin-top: 7px;
+}
+
+.db-pet-link-btn {
+  display: inline;
+  padding: 0 2px;
+  margin-left: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--pet-accent);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.db-pet-link-btn:hover {
+  color: var(--pet-accent-hover);
+}
+
 .db-pet-dock {
   max-width: calc(100vw - 16px);
   max-height: calc(100dvh - 66px);
@@ -535,7 +610,7 @@
   --pet-muted: #ccd1db;
 }
 [data-theme='dark'] .db-pet-field select { color-scheme: dark; }
-[data-theme='dark'] :is(.db-pet-btn--primary, .db-pet-chip.is-active) { color: #291525; }
+[data-theme='dark'] :is(.db-pet-btn--primary, .db-pet-chip.is-active, .db-pet-seg__btn.is-active) { color: #291525; }
 @media (max-width: 840px) {
   .db-pet-dock[data-settings='true'] { visibility: hidden; }
 }

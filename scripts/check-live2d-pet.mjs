@@ -79,7 +79,7 @@ async function run(online, local = false) {
   let ready = false
   const page = await browser.newPage({ viewport: { width: 1366, height: 840 }, reducedMotion: 'reduce', offline: !online })
   page.setDefaultTimeout(12000)
-  const errors = [], vendor = [], requests = [], api = [], sentences = [], ttsCalls = []
+  const errors = [], vendor = [], requests = [], api = [], sentences = [], ttsCalls = [], cloudCalls = []
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
   page.on('pageerror', err => errors.push(err.message))
   page.on('request', req => requests.push(req.url()))
@@ -133,6 +133,14 @@ async function run(online, local = false) {
       }
       // Even when companion claims dev_live2d_available=true, the editor must NEVER expose a preloaded model button!
       return route.fulfill({ json: { ok: true, dev_live2d_available: true, models: [], samples: [], presets: [] } })
+    }
+    if (url === 'https://tts.example/v1/audio/speech') {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      const auth = route.request().headers()['authorization'] || ''
+      assert.equal(auth, 'Bearer demo-tts-key')
+      cloudCalls.push(route.request().postDataJSON())
+      return route.fulfill({ headers, contentType: 'audio/wav', body: silence() })
     }
     if (url === 'https://academic.example/v1/chat/completions') {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
@@ -381,6 +389,41 @@ async function run(online, local = false) {
       assert.equal(lastTts.text, 'ねえ、エネルギーと質量の関係だよ！すごく大事なんだよっ。')
       assert.equal(lastTts.preset, 'genki_ja')
       await petTab.click()
+
+      // Verify Cloud TTS API mode (presets, session-only key, direct speech with Chinese bubble + Japanese audio)
+      const cloudBtn = drawer.locator('[data-pet-source-btn="cloud"]')
+      const localBtn = drawer.locator('[data-pet-source-btn="local"]')
+      await cloudBtn.click()
+      await drawer.locator('[data-pet-cloud-card]').waitFor()
+      await readable(cloudBtn)
+      const cloudSelect = drawer.locator('[data-pet-cloud-provider]')
+      const advDetails = drawer.locator('.db-pet-details')
+      await advDetails.locator('summary').click()
+      const cloudEndpoint = drawer.locator('[data-pet-cloud-endpoint]')
+      const cloudModel = drawer.locator('[data-pet-cloud-model]')
+      assert.equal(await cloudEndpoint.inputValue(), 'https://api.siliconflow.cn/v1/audio/speech')
+      await cloudSelect.selectOption('openai')
+      assert.equal(await cloudEndpoint.inputValue(), 'https://api.openai.com/v1/audio/speech')
+      assert.equal(await cloudModel.inputValue(), 'gpt-4o-mini-tts')
+      await cloudSelect.selectOption('fish')
+      assert.equal(await cloudEndpoint.inputValue(), 'https://api.fish.audio/v1/tts')
+      await cloudSelect.selectOption('custom')
+      await cloudEndpoint.fill('https://tts.example/v1/audio/speech')
+      await drawer.locator('[data-pet-cloud-key]').fill('demo-tts-key')
+      const keyLeaked = await page.evaluate(() =>
+        Object.keys(localStorage).some(k => String(localStorage.getItem(k) || '').includes('demo-tts-key')),
+      )
+      assert.equal(keyLeaked, false, 'Cloud TTS API key must never enter localStorage')
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('dadealbit-pet-cloud-tts-key-v1')), 'demo-tts-key')
+      await drawer.locator('[data-pet-cloud-test-btn]').click()
+      await drawer.locator('[data-pet-synth-status]').filter({ hasText: '完成（日语朗读 · 自定义兼容 · 共 1 句）' }).waitFor()
+      assert.equal(cloudCalls.length, 1)
+      assert.match(cloudCalls[0].input, /こんにちは/)
+      await dock.locator('.db-pet-bubble').filter({ hasText: '你好呀，云端语音已经准备就绪' }).waitFor()
+
+      // Switch back to Local Companion mode for dark-theme contrast checks
+      await localBtn.click()
+      await status.waitFor()
     }
 
     // Ensure voice toggle is checked for dark-mode contrast audit below
@@ -404,6 +447,7 @@ async function run(online, local = false) {
     await readable(petTab)
     await readable(status)
     await readable(trigger)
+    await readable(drawer.locator('[data-pet-source-btn="local"]'))
     await readable(drawer.locator('[data-pet-synth-btn]'))
 
     for (const width of [390, 320]) {
