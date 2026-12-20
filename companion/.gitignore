@@ -1,0 +1,11 @@
+# Local user runtime files & weights (never commit)
+companion_config.json
+cache_audio/
+models/
+qwen_overlay/
+__pycache__/
+*.pyc
+*.pth
+*.index
+*.wav
+*.mp3

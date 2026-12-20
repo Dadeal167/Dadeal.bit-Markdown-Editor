@@ -475,7 +475,11 @@ export function replaceMathSpans(md: string): { md: string; spans: MathSpan[] } 
       const closeCharPos = findEscapedClose(md, i + 2, ']', md.length, inCode)
       if (closeCharPos > i + 2) {
         const latex = md.slice(i + 2, closeCharPos - 1).trim()
-        if (latex) {
+        // 列表首位的转义任务标记是字面文本，避免把 \[x\] 单独拆成公式块。
+        const escapedTask = closeCharPos === i + 4 && /[xX]/.test(md[i + 2])
+          && /\s|^$/.test(md.charAt(closeCharPos + 1))
+          && /^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-+*]|\d+[.)])[ \t]+$/.test(md.slice(md.lastIndexOf('\n', i - 1) + 1, i))
+        if (latex && !escapedTask) {
           const idx = spans.push({ latex, display: true }) - 1
           const atLineStart = i === 0 || md[i - 1] === '\n'
           const afterPos = closeCharPos + 1

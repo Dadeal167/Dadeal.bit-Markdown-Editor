@@ -4,18 +4,31 @@ import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { diffArrays } from 'diff'
-import { loadFormulaOcrConfig, OCR_PROVIDER_PRESETS, type FormulaOcrConfig } from '../math/formulaOcr'
+import { loadFormulaOcrConfig, type FormulaOcrConfig } from '../math/formulaOcr'
 import {
-  applyProposal, applyProposals, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
-  MAX_ASSISTANT_INPUT, readAssistantSession, readDiagnostics, readProposals, requestAssistant, sameSelection, saveAssistantSession,
-  updateProposal, type AssistantMode, type AssistantSelection, type Diagnostic, type Proposal,
+  applyProposal, applyProposals, ASSISTANT_PROVIDER_PRESETS, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
+  MAX_ASSISTANT_INPUT, readAssistantSession, readDiagnostics, readProposals, requestAssistant, requestAssistantQuestion, sameSelection, saveAssistantSession,
+  updateProposal, type AskMessage, type AssistantConfig, type AssistantMode, type AssistantProviderId, type AssistantSelection, type Diagnostic, type Proposal,
 } from './academicAssistant'
+import AssistantRichText from './AssistantRichText'
 import './academicAssistant.css'
+
+export type AssistantTab = 'ai' | 'pet'
+export type AssistantLiveStatus = 'generating' | 'ready' | 'error' | 'stopped'
 
 interface Props {
   editor: Editor
   documentId: string
   getDocumentId(): string
+  activeTab?: AssistantTab
+  onTabChange?(tab: AssistantTab): void
+  petOpen?: boolean
+  reading?: boolean
+  droppedAsk?: { id: number; text: string } | null
+  onClearDroppedAsk?(): void
+  onSpeakAnswer?(text: string): void
+  onPetPanelHost?(el: HTMLDivElement | null): void
+  onAssistantStatus?(status: AssistantLiveStatus, mode: AssistantMode): void
   onClose(): void
 }
 
@@ -53,25 +66,51 @@ function ProposalDiff({ proposal, labels }: { proposal: Proposal; labels: Readon
   </>}</p>
 }
 
-function isConfigured(config: FormulaOcrConfig) {
+function isConfigured(config: AssistantConfig | FormulaOcrConfig) {
   try {
     const { endpoint } = assistantDestination(config)
     return Boolean(config.apiKey.trim()) || ['127.0.0.1', 'localhost'].includes(endpoint.hostname)
   } catch { return false }
 }
 
-export default function AcademicAssistantDrawer({ editor, documentId, getDocumentId, onClose }: Props) {
+export default function AcademicAssistantDrawer({
+  editor,
+  documentId,
+  getDocumentId,
+  activeTab = 'ai',
+  onTabChange,
+  petOpen = false,
+  reading = false,
+  droppedAsk = null,
+  onClearDroppedAsk,
+  onSpeakAnswer,
+  onPetPanelHost,
+  onAssistantStatus,
+  onClose,
+}: Props) {
   const [config, setConfig] = useState(readAssistantSession)
   const [settingsOpen, setSettingsOpen] = useState(() => !isConfigured(config))
   const settingsSummary = useRef<HTMLElement>(null)
+  const askInputRef = useRef<HTMLTextAreaElement>(null)
   const [mode, setMode] = useState<AssistantMode>('polish')
   const [notice, setNotice] = useState('')
   const [review, setReview] = useState<Review>()
+  const [askExcerpt, setAskExcerpt] = useState('')
+  const [askQuestion, setAskQuestion] = useState('')
+  const [askHistory, setAskHistory] = useState<AskMessage[]>([])
+  const [askPartial, setAskPartial] = useState('')
+  const [askBusy, setAskBusy] = useState(false)
+  const [askError, setAskError] = useState('')
   const current = useRef<Review>(undefined)
   const request = useRef<AbortController>(undefined)
   const applying = useRef(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const headingId = useId()
+  const aiPanelId = useId()
+  const petPanelId = useId()
+  const aiTabId = useId()
+  const petTabId = useId()
+  const effectiveTab: AssistantTab = reading ? 'pet' : activeTab
   const readSelection = useCallback(() => {
     if (editor.isDestroyed) return null
     const { selection, doc } = editor.state
@@ -136,23 +175,56 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
   }, [abort, onClose])
 
   useEffect(() => {
+    return () => { onPetPanelHost?.(null) }
+  }, [onPetPanelHost])
+
+  // When user drags selected text onto the Live2D pet, switch to "拖入提问" mode with the quote loaded
+  useEffect(() => {
+    if (!droppedAsk?.text) return
+    abort()
+    setAskBusy(false)
+    setMode('ask')
+    setAskExcerpt(droppedAsk.text.slice(0, MAX_ASSISTANT_INPUT))
+    setAskQuestion('')
+    setAskHistory([])
+    setAskPartial('')
+    setAskError('')
+    if (!isConfigured(config)) {
+      setSettingsOpen(true)
+      setNotice('已收到拖入的内容！请先填写上方 API Key（或从公式 OCR 导入），填好后就能直接提问。')
+    } else {
+      setSettingsOpen(false)
+      setNotice('已收到拖入的内容，输入问题按 Enter 或点击快捷提问即可。')
+      requestAnimationFrame(() => askInputRef.current?.focus({ preventScroll: true }))
+    }
+    onClearDroppedAsk?.()
+  }, [abort, config, droppedAsk, onClearDroppedAsk])
+
+  useEffect(() => {
     const frame = requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return
       if (document.querySelector('dialog[open], .zh-modal-mask, .zh-menu')) return
       event.preventDefault()
       event.stopImmediatePropagation()
+      const restorePetTrigger = effectiveTab === 'pet'
+        ? document.querySelector<HTMLButtonElement>('[data-pet-drawer-toggle]')
+        : null
       dismiss()
-      if (!editor.isDestroyed && editor.isEditable) editor.view.focus()
+      if (restorePetTrigger) {
+        requestAnimationFrame(() => restorePetTrigger.focus({ preventScroll: true }))
+      } else if (!editor.isDestroyed && editor.isEditable) {
+        editor.view.focus()
+      }
     }
     window.addEventListener('keydown', escape, true)
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('keydown', escape, true)
     }
-  }, [dismiss, editor])
+  }, [dismiss, editor, effectiveTab])
 
-  function updateConfig(next: FormulaOcrConfig) {
+  function updateConfig(next: AssistantConfig | FormulaOcrConfig) {
     setConfig(next)
     saveAssistantSession(next)
   }
@@ -186,7 +258,7 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
 
   async function send() {
     const target = destination.value
-    if (!selected || !target || request.current) return
+    if (mode === 'ask' || !selected || !target || request.current) return
     const live = readSelection()
     if (!live || live.from !== selected.from || live.to !== selected.to ||
       !sameSelection(selected, editor.state.doc, getDocumentId())) {
@@ -199,6 +271,7 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     foldSettings()
     setNotice('')
     publish({ source: live, destination: target.endpoint.origin + target.endpoint.pathname + ' · ' + target.model, mode, status: 'generating', partial: '' })
+    onAssistantStatus?.('generating', mode)
     try {
       const raw = await requestAssistant(config, mode, live, controller.signal, (partial) => {
         if (request.current === controller && current.current) publish({ ...current.current, partial })
@@ -208,20 +281,78 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
       if (!sameSelection(last.source, editor.state.doc, getDocumentId())) { expire(); return }
       if (mode === 'polish') publish({ ...last, status: 'ready', partial: '', proposals: readProposals(raw, last.source) })
       else publish({ ...last, status: 'ready', partial: '', diagnostics: readDiagnostics(raw) })
+      onAssistantStatus?.('ready', mode)
     } catch (error) {
       if (request.current === controller && current.current) {
         const message = error instanceof TypeError ? '无法连接服务商。请检查接口地址、网络与跨域设置。'
           : error instanceof Error ? error.message : '请求失败，请重试。'
         publish({ ...current.current, status: 'error', partial: '', notice: message })
+        onAssistantStatus?.('error', mode)
       }
     } finally {
       if (request.current === controller) request.current = undefined
     }
   }
 
+  async function sendAsk(customQuestion?: string) {
+    const target = destination.value
+    const excerpt = askExcerpt.trim()
+    if (!excerpt || !target || request.current) return
+    const questionText = (customQuestion ?? askQuestion).trim() || '请简要解释这段内容的核心含义与要点。'
+    const controller = new AbortController()
+    request.current = controller
+    foldSettings()
+    setNotice('')
+    setAskError('')
+    setAskPartial('')
+    setAskBusy(true)
+    const prior = askHistory
+    setAskHistory([...prior, { role: 'user', content: questionText }])
+    if (customQuestion === undefined) setAskQuestion('')
+    onAssistantStatus?.('generating', 'ask')
+    try {
+      const answer = await requestAssistantQuestion(
+        config,
+        excerpt,
+        questionText,
+        prior,
+        controller.signal,
+        (partial) => {
+          if (request.current === controller) setAskPartial(partial)
+        },
+      )
+      if (request.current !== controller) return
+      setAskHistory((prev) => [...prev, { role: 'assistant', content: answer }])
+      setAskPartial('')
+      onAssistantStatus?.('ready', 'ask')
+    } catch (error) {
+      if (request.current === controller) {
+        const message = error instanceof TypeError ? '无法连接服务商。请检查接口地址、网络与跨域设置。'
+          : error instanceof Error ? error.message : '提问失败，请重试。'
+        setAskError(message)
+        onAssistantStatus?.('error', 'ask')
+      }
+    } finally {
+      if (request.current === controller) {
+        request.current = undefined
+        setAskBusy(false)
+      }
+    }
+  }
+
   function stop() {
     abort()
-    if (current.current?.status === 'generating') publish({ ...current.current, status: 'stopped', partial: '' })
+    if (askBusy) {
+      setAskBusy(false)
+      setAskPartial('')
+      setNotice('已停止生成。')
+      onAssistantStatus?.('stopped', 'ask')
+      return
+    }
+    if (current.current?.status === 'generating') {
+      publish({ ...current.current, status: 'stopped', partial: '' })
+      onAssistantStatus?.('stopped', current.current.mode)
+    }
   }
 
   function accept(index: number) {
@@ -294,18 +425,47 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     } catch { setNotice('无法访问剪贴板，可选中诊断文字手动复制。') }
   }
 
-  const busy = review?.status === 'generating'
+  const busy = review?.status === 'generating' || askBusy
   const hasText = selected?.hasText && selected.text.length <= MAX_ASSISTANT_INPUT
   const needsKey = destination.value && !['127.0.0.1', 'localhost'].includes(destination.value.endpoint.hostname) && !config.apiKey.trim()
-  const provider = destination.value?.preset.label ?? OCR_PROVIDER_PRESETS.find((item) => item.id === config.provider)?.label
+  const provider = destination.value?.preset.label ?? ASSISTANT_PROVIDER_PRESETS.find((item) => item.id === config.provider)?.label
   const settingsLabel = config.provider === 'custom' && destination.value
     ? destination.value.endpoint.host : provider
 
-  return createPortal(<aside className="zh-ai-drawer" data-academic-assistant aria-labelledby={headingId}>
+  return createPortal(<aside className="zh-ai-drawer" data-academic-assistant data-assistant-tab={effectiveTab} aria-labelledby={headingId}>
     <header className="zh-ai-header">
       <h2 ref={heading} id={headingId} tabIndex={-1}>AI 学术助手</h2>
       <button type="button" className="zh-btn-plain" onClick={dismiss}>关闭助手</button>
     </header>
+    <div className="zh-ai-tabs" role="tablist" aria-label="助手功能切换">
+      <button
+        type="button"
+        role="tab"
+        id={aiTabId}
+        className="zh-ai-tab"
+        aria-selected={effectiveTab === 'ai'}
+        aria-controls={aiPanelId}
+        disabled={reading}
+        data-assistant-tab-btn="ai"
+        onClick={() => onTabChange?.('ai')}
+      >
+        润色与检查
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id={petTabId}
+        className="zh-ai-tab"
+        aria-selected={effectiveTab === 'pet'}
+        aria-controls={petPanelId}
+        data-assistant-tab-btn="pet"
+        onClick={() => onTabChange?.('pet')}
+      >
+        {petOpen && <span className="zh-ai-tab__dot" aria-hidden="true" />}
+        桌宠与语音
+      </button>
+    </div>
+    <div id={aiPanelId} role="tabpanel" aria-labelledby={aiTabId} className="zh-ai-tabpanel" hidden={effectiveTab !== 'ai'}>
     <details className="zh-ai-settings-fold" open={settingsOpen} onToggle={(event) => setSettingsOpen(event.currentTarget.open)}>
       <summary ref={settingsSummary}>
         {settingsOpen ? <strong>服务商与凭证</strong> : <strong title={settingsLabel + ' · ' + (destination.value?.model ?? config.model)}>
@@ -319,12 +479,12 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     }}>
       <p>凭证仅保存在当前页面会话。请求直发所选服务商，由其处理选区内容。</p>
       <label>服务商 <select value={config.provider} onChange={(event) => {
-        const next = assistantPreset(event.target.value as FormulaOcrConfig['provider'])
+        const next = assistantPreset(event.target.value as AssistantProviderId)
         updateConfig(next)
         if (isConfigured(next)) foldSettings()
         setNotice('')
       }}>
-        {OCR_PROVIDER_PRESETS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+        {ASSISTANT_PROVIDER_PRESETS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></label>
       <label>接口地址 <input value={config.endpoint} spellCheck={false} onChange={(event) => changeEndpoint(event.target.value)} /></label>
       <label>模型 <input value={config.model} spellCheck={false} onChange={(event) => updateConfig({ ...config, model: event.target.value })} /></label>
@@ -335,12 +495,162 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
     </fieldset>
     </details>
     <div className="zh-ai-actions" role="group" aria-label="助手模式">
-      {([{ id: 'polish', label: '学术润色' }, { id: 'check', label: '推导检查（只读）' }] as const).map((option) =>
+      {([
+        { id: 'polish', label: '学术润色' },
+        { id: 'check', label: '推导检查（只读）' },
+        { id: 'ask', label: '拖入提问' },
+      ] as const).map((option) =>
         <button type="button" key={option.id} className="zh-btn-plain" disabled={busy}
           aria-pressed={mode === option.id} onClick={() => {
-            if (mode !== option.id) { setMode(option.id); publish(undefined); setNotice('') }
+            if (mode !== option.id) {
+              setMode(option.id)
+              if (option.id !== 'ask') publish(undefined)
+              setNotice('')
+            }
           }}>{option.label}</button>)}
     </div>
+    {mode === 'ask' ? (
+      <section className="zh-ai-scope" aria-label="拖入内容提问" data-ai-ask-panel>
+        <div className="zh-ai-header">
+          <h3>引用内容提问</h3>
+          <div className="zh-ai-actions">
+            {selected?.hasText && (
+              <button
+                type="button"
+                className="zh-btn-plain"
+                disabled={busy}
+                onClick={() => {
+                  const text = editor.state.doc.textBetween(selected.from, selected.to, '\n', ' ').trim()
+                  if (text) {
+                    setAskExcerpt(text.slice(0, MAX_ASSISTANT_INPUT))
+                    setAskHistory([])
+                    setAskError('')
+                  }
+                }}
+              >
+                载入当前选区
+              </button>
+            )}
+            {askExcerpt && (
+              <button
+                type="button"
+                className="zh-btn-plain"
+                disabled={busy}
+                onClick={() => {
+                  setAskExcerpt('')
+                  setAskHistory([])
+                  setAskPartial('')
+                  setAskError('')
+                }}
+              >
+                清空
+              </button>
+            )}
+          </div>
+        </div>
+        {askExcerpt ? (
+          <blockquote className="zh-ai-ask-quote" data-ai-ask-quote>
+            <AssistantRichText text={askExcerpt} />
+          </blockquote>
+        ) : (
+          <p>在正文选中任意内容，直接拖到 Live2D 桌宠身上即可提问；也可以先选中正文再点上方「载入当前选区」。</p>
+        )}
+        <textarea
+          ref={askInputRef}
+          className="zh-ai-ask-input"
+          data-ai-ask-input
+          placeholder="输入你想问的问题（留空直接发送则默认讲解要点），按 Enter 发送，Shift+Enter 换行…"
+          value={askQuestion}
+          disabled={busy}
+          onChange={(e) => setAskQuestion(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              if (!busy && askExcerpt.trim() && destination.value && !needsKey) {
+                void sendAsk()
+              }
+            }
+          }}
+        />
+        {askExcerpt && (
+          <div className="zh-ai-actions">
+            {['讲解一下', '总结要点', '举个例子', '翻译成中文'].map((presetQ) => (
+              <button
+                key={presetQ}
+                type="button"
+                className="zh-btn-plain"
+                disabled={busy || !destination.value || Boolean(needsKey)}
+                onClick={() => void sendAsk(presetQ)}
+              >
+                {presetQ}
+              </button>
+            ))}
+          </div>
+        )}
+        {needsKey && <p>请先在上方填写当前服务商的 API Key（或选择本机接口）。</p>}
+        <div className="zh-ai-actions">
+          <button
+            type="button"
+            className="zh-btn-solid"
+            data-ai-ask-send
+            disabled={busy || !askExcerpt.trim() || !destination.value || Boolean(needsKey)}
+            onClick={() => void sendAsk()}
+          >
+            发送提问
+          </button>
+          {askBusy && <button type="button" className="zh-btn-plain" onClick={stop}>停止生成</button>}
+        </div>
+        {askError && <p role="alert">{askError}</p>}
+        {(askHistory.length > 0 || askPartial) && (
+          <div className="zh-ai-ask-thread" data-ai-ask-thread>
+            {askHistory.map((msg, idx) => (
+              <article
+                key={idx}
+                className={`zh-ai-ask-msg${msg.role === 'assistant' ? ' zh-ai-ask-msg--assistant' : ''}`}
+              >
+                <span className="zh-ai-ask-msg__role">{msg.role === 'user' ? '你' : 'AI 回答'}</span>
+                {msg.role === 'assistant' ? (
+                  <AssistantRichText text={msg.content} className="zh-ai-ask-msg__body" />
+                ) : (
+                  <p className="zh-ai-ask-msg__body">{msg.content}</p>
+                )}
+                {msg.role === 'assistant' && (
+                  <div className="zh-ai-actions">
+                    <button
+                      type="button"
+                      className="zh-btn-plain"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(msg.content)
+                          .then(() => setNotice('已复制 AI 回答。'))
+                          .catch(() => setNotice('无法访问剪贴板，请手动复制。'))
+                      }}
+                    >
+                      复制回答
+                    </button>
+                    {petOpen && onSpeakAnswer && (
+                      <button
+                        type="button"
+                        className="zh-btn-plain"
+                        onClick={() => onSpeakAnswer(msg.content.slice(0, 500))}
+                      >
+                        让桌宠朗读
+                      </button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+            {askPartial && (
+              <article className="zh-ai-ask-msg zh-ai-ask-msg--assistant">
+                <span className="zh-ai-ask-msg__role">AI 回答（生成中…）</span>
+                <AssistantRichText text={askPartial} className="zh-ai-ask-msg__body" />
+              </article>
+            )}
+          </div>
+        )}
+      </section>
+    ) : (
+    <>
     <section className="zh-ai-scope" aria-label="发送确认">
       <h3>发送范围</h3>
       {hasText ? <>
@@ -397,5 +707,11 @@ export default function AcademicAssistantDrawer({ editor, documentId, getDocumen
       </article>)}
       {!!review.diagnostics?.length && <button type="button" className="zh-btn-plain" onClick={() => void copyDiagnostics()}>复制诊断清单</button>}
     </section>}
+    </>
+    )}
+    </div>
+    <div id={petPanelId} role="tabpanel" aria-labelledby={petTabId} className="zh-ai-tabpanel" hidden={effectiveTab !== 'pet'}>
+      <div ref={onPetPanelHost} className="zh-ai-pet-slot" data-pet-drawer-panel />
+    </div>
   </aside>, document.body)
 }

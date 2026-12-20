@@ -7,10 +7,10 @@
  * 它们**都不该出现在代码、产物、交付文件夹、git 历史里**。这个脚本把这些地方全扫一遍，
  * 顺带当"发布前体检"用（进 check:all）。
  *
- * 用法：node scripts/check-no-secrets.mjs [--verbose]
+ * 用法：node scripts/check-no-secrets.mjs [--verbose] [--desktop]
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 
@@ -51,7 +51,7 @@ const scan = (label, text) => {
 }
 
 /* ---------- 1. 仓库里被跟踪的文件（当前分支） ---------- */
-const tracked = execFileSync('git', ['ls-files'], { encoding: 'utf-8' }).split('\n').filter(Boolean)
+const tracked = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf-8' }).split('\0').filter(Boolean)
 const fileHits = []
 for (const f of tracked) {
   let st
@@ -72,7 +72,7 @@ for (const f of tracked) {
   if (hits.length) fileHits.push(`${f} → ${hits.join('；')}`)
 }
 check(
-  '仓库被跟踪的文件里没有令牌 / API key',
+  '工作树源码与新增文件里没有令牌 / API key',
   fileHits.length === 0,
   fileHits.length ? fileHits.slice(0, 5).join(' | ') : `${tracked.length} 个文件扫过`,
 )
@@ -113,20 +113,20 @@ if (existsSync(built)) {
   check('双击用的单文件 HTML 存在', false, '先 pnpm build')
 }
 
-/* ---------- 4. 桌面上的交付文件夹（要拷给别人的东西） ---------- */
-const folders = [
+/* ---------- 4. 在线构建和桌面交付文件夹 ---------- */
+const desktopFolders = [
   resolve(homedir(), 'Desktop', 'Dadealbit Markdown编辑器'),
   resolve(homedir(), 'Desktop', '自用'),
 ]
-const walk = (dir, out = []) => {
-  for (const entry of execFileSync('powershell', ['-NoProfile', '-Command', `Get-ChildItem -LiteralPath '${dir.replace(/'/g, "''")}' -Recurse -File | Select-Object -ExpandProperty FullName`], { encoding: 'utf-8' })
-    .split('\n')
-    .map((s) => s.trim())
-    .filter(Boolean)) {
-    out.push(entry)
-  }
-  return out
+// CI/editor check scans the real online output. Keep both delivery checks for desktop releases.
+const folders = [resolve('dist/online')]
+if (process.argv.includes('--desktop') || desktopFolders.some(dir => existsSync(dir))) {
+  folders.push(...desktopFolders)
+} else {
+  console.log('本机无桌面交付目录，检查编辑器双构建。桌面交付必须另跑 --desktop。')
 }
+const walk = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile()).map(entry => resolve(entry.parentPath, entry.name))
 for (const dir of folders) {
   if (!existsSync(dir)) {
     check(`交付文件夹 ${dir} 存在`, false, '还没打包')
@@ -162,36 +162,47 @@ check(
   !/ghp_[A-Za-z0-9]{20,}/.test(readFileSync(resolve('src', 'editor', 'imageBed.ts'), 'utf-8')),
 )
 
-/* ---------- 6. 对外请求白名单：令牌只能发给"该收它的那两个地方" ----------
-   图床令牌只该发 api.github.com；助手令牌只该发本机助手。
-   这里把 src 里所有 fetch 的第一个参数抓出来，只允许白名单里的几个；
-   顺带禁掉 XHR / sendBeacon / WebSocket 这些"另开一条外发通道"的写法。 */
-const ALLOWED_REQUESTS = [
-  { re: /^`\$\{addr\}\/(status|draft|login|selfcheck|upload-images|snapshot)`$/, why: '本机助手（含令牌的接口 + 只读的排障快照）' },
-  { re: /^`\$\{nextAddr\}\/(status|draft|login|selfcheck|upload-images|snapshot)`$/, why: '本机助手（面板里那份地址）' },
-  { re: /^`https:\/\/api\.github\.com\/repos\/\$\{repo\}\/contents\/\$\{path\}`$/, why: '图床：只发 api.github.com' },
-  { re: /^url$/, why: 'jsDelivr 镜像探活（只 GET 图片本身，不带任何凭据）' },
-  { re: /^`\$\{host\}\/gh\//, why: 'jsDelivr 镜像探活' },
-]
-const srcFiles = execFileSync('git', ['ls-files', 'src'], { encoding: 'utf-8' }).split('\n').filter((f) => /\.(ts|tsx)$/.test(f))
+/* ---------- 6. 每个请求仅允许出现在对应模块，新增调用须复审 ---------- */
+const allowed = new Map(Object.entries({
+  'ZhihuModal.tsx': ['`${nextAddr}/status`', '`${DEFAULT_ADDR}/status`', '`${addr}/selfcheck`',
+    '`${addr}/login`', '`${addr}/draft`', '`${addr}/snapshot`'],
+  'saveFormats.ts': ['`${addr}/status`', '`${addr}/upload-images`'],
+  'imageBed.ts': ['url', '`https://api.github.com/repos/${repo}/contents/${path}`'],
+  'ai/academicAssistant.ts': ['endpoint'],
+  'effects/background/spine/lobbyAssets.ts': ['url'],
+  'markdownAssets.ts': ['dataUrl', 'src'],
+  'math/formulaOcr.ts': ['url', 'parsedUrl.href'],
+  'publication/exportCardImage.ts': ['url'],
+  'publication/exportLatex.ts': ['source'],
+  'publication/exportWord.ts': ['src', "src.startsWith('//'"],
+  'remoteImages.ts': ['url'],
+  'sync/CloudAuthForm.tsx': ['config.url.replace(/\\/$/'],
+  'sync/SharedDocument.tsx': ["cloudConfig.url + '/rest/v1/rpc/read_markdown_share'"],
+  'zhihuDesktop.ts': ["'http://127.0.0.1:' + desktop.port + '/' + path"],
+  'live2d/companion.ts': ['target.href'],
+}))
+const srcFiles = tracked.filter(f => /^src\/.*\.tsx?$/.test(f) && existsSync(f))
 const weird = []
 for (const f of srcFiles) {
   const text = readFileSync(f, 'utf-8')
   for (const m of text.matchAll(/fetch\(\s*([^,)\n]+)/g)) {
     const arg = m[1].trim()
-    if (!ALLOWED_REQUESTS.some((a) => a.re.test(arg))) weird.push(`${f}: fetch(${arg.slice(0, 70)})`)
+    const args = allowed.get(f.replace(/^src\/editor\//, ''))
+    const index = args?.indexOf(arg) ?? -1
+    if (index >= 0) args.splice(index, 1)
+    else weird.push(`${f}: fetch(${arg.slice(0, 70)})`)
   }
   for (const m of text.matchAll(/new\s+XMLHttpRequest|sendBeacon|new\s+WebSocket|EventSource\(/g)) {
     weird.push(`${f}: ${m[0]}`)
   }
 }
 check(
-  '对外请求只有"本机助手 + api.github.com + jsDelivr 探活"这几条',
+  '逐模块校验编辑器网络请求与调用次数',
   weird.length === 0,
   weird.slice(0, 4).join(' | ') || `${srcFiles.length} 个源文件扫过`,
 )
 check(
-  '带令牌的请求只发这两个地方（代码里能对上）',
+  '图床和助手令牌使用对应的请求头',
   /authorization: `Bearer \$\{token\}`/.test(readFileSync(resolve('src', 'editor', 'imageBed.ts'), 'utf-8')) &&
     /'x-dadealbit-token': token/.test(readFileSync(resolve('src', 'editor', 'saveFormats.ts'), 'utf-8')),
 )

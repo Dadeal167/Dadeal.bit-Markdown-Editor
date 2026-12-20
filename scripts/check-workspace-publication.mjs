@@ -194,6 +194,7 @@ try {
   ].join('\n\n')
   await input.fill(source)
   const preview = page.frameLocator('iframe[title="Markdown 排版预览"]')
+  await preview.getByText('新讲义', { exact: true }).waitFor()
   await preview.locator('math').waitFor()
   await preview.getByText('加粗', { exact: true }).waitFor()
   await preview.locator('img[alt="工作区上级动图"][src^="data:image/gif"]').evaluate((img) => img.decode())

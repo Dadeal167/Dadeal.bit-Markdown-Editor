@@ -1,7 +1,7 @@
 {
   "name": "dadealbit-markdown-editor",
   "private": true,
-  "version": "1.4.2",
+  "version": "1.4.3",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "scripts": {
@@ -63,6 +63,7 @@
     "check:usage-search": "node scripts/check-usage-search.mjs",
     "check:video": "node scripts/check-video.mjs",
     "check:workspace-publication": "node scripts/check-workspace-publication.mjs",
+    "check:live2d-pet": "node scripts/check-live2d-pet.mjs",
     "check:v140": "node scripts/check-v140.mjs",
     "check:split-view": "node scripts/check-split-view.mjs",
     "check:latex-export": "node scripts/check-latex-export.mjs",

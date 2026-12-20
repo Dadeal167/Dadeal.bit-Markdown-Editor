@@ -1,3 +1,6 @@
+import type { Live2DPetHandle } from './live2d/Live2DPetWidget'
+import type { AssistantLiveStatus, AssistantTab } from './ai/AcademicAssistantDrawer'
+import type { AssistantMode } from './ai/academicAssistant'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { loadLobbyOptions } from './effects/background/lobbySettings'
 import { loadWritingPresets } from './effects/background/writingPresets'
@@ -159,6 +162,7 @@ const EffectPanel = lazy(() => import('./EffectPanel'))
 const FeedbackModal = lazy(() => import('./FeedbackModal'))
 const SplitViewPane = lazy(() => import('./workspace/SplitViewPane'))
 const AcademicAssistantDrawer = lazy(() => import('./ai/AcademicAssistantDrawer'))
+const Live2DPetWidget = lazy(() => import('./live2d/Live2DPetWidget'))
 
 interface MathEditGuard {
   editor: Editor
@@ -228,6 +232,56 @@ export default function DadealbitEditor() {
   const [retryCloudId, setRetryCloudId] = useState<string>()
   const [localConflict, setLocalConflict] = useState<string | null>(null)
   const [localConflictError, setLocalConflictError] = useState('')
+  const [petOpen, setPetOpen] = useState(false)
+  const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai')
+  const [petPanelHost, setPetPanelHost] = useState<HTMLDivElement | null>(null)
+  const [droppedAsk, setDroppedAsk] = useState<{ id: number; text: string } | null>(null)
+  const petRef = useRef<Live2DPetHandle | null>(null)
+  const pendingPetSpeak = useRef<string | null>(null)
+  const attachPet = useCallback((handle: Live2DPetHandle | null) => {
+    petRef.current = handle
+    if (handle && pendingPetSpeak.current) {
+      const text = pendingPetSpeak.current
+      pendingPetSpeak.current = null
+      handle.speakText(text)
+    }
+  }, [])
+  const speakWithPet = useCallback((text: string) => {
+    if (!text.trim()) return
+    if (petRef.current) petRef.current.speakText(text)
+    else {
+      pendingPetSpeak.current = text
+      setPetOpen(true)
+    }
+  }, [])
+  const handleAssistantStatus = useCallback((status: AssistantLiveStatus, mode: AssistantMode) => {
+    petRef.current?.onAssistantStatus(status, mode)
+  }, [])
+  const clearDroppedAsk = useCallback(() => setDroppedAsk(null), [])
+  const handleDropTextToAsk = useCallback((text: string) => {
+    let clean = text.trim()
+    const currentEditor = editorRef.current
+    if (currentEditor && !currentEditor.isDestroyed && !currentEditor.state.selection.empty) {
+      const { from, to } = currentEditor.state.selection
+      const plainSel = currentEditor.state.doc.textBetween(from, to, '\n', ' ').replace(/\s+/g, ' ').trim()
+      const draggedNorm = clean.replace(/\s+/g, ' ')
+      if (!clean || plainSel === draggedNorm || plainSel.includes(draggedNorm)) {
+        const withMath = currentEditor.state.doc
+          .textBetween(from, to, '\n', (node) => {
+            if (node.type.name === 'mathInline' && node.attrs?.latex) return `$${String(node.attrs.latex)}$`
+            if (node.type.name === 'mathBlock' && node.attrs?.latex) return `\n$$\n${String(node.attrs.latex)}\n$$\n`
+            return ''
+          })
+          .trim()
+        if (withMath) clean = withMath
+      }
+    }
+    if (!clean) return
+    if (sidebarDrawer()) setSidebarTab(undefined)
+    setDroppedAsk({ id: Date.now(), text: clean })
+    setAssistantTab('ai')
+    setAcademicAssistantOpen(true)
+  }, [])
   const [localOperation, setLocalOperation] = useState<string | null>(null)
   const [folderDocuments, setFolderDocuments] = useState<{ handle: LocalFileHandle; directory: FileSystemDirectoryHandle }[]>([])
   const localOperationRef = useRef<string | null>(null)
@@ -278,7 +332,33 @@ export default function DadealbitEditor() {
   const slashKeys = useRef<(event: KeyboardEvent, match: SlashCommandMatch) => boolean>(() => false)
   const [scratchOpen, setScratchOpen] = useState(false)
   const [academicAssistantOpen, setAcademicAssistantOpen] = useState(false)
-  const closeAcademicAssistant = useCallback(() => setAcademicAssistantOpen(false), [])
+  const closeAcademicAssistant = useCallback(() => {
+    setAcademicAssistantOpen(false)
+    setPetPanelHost(null)
+  }, [])
+  const closePet = useCallback(() => {
+    pendingPetSpeak.current = null
+    setPetOpen(false)
+    setAcademicAssistantOpen((open) => (open && assistantTab === 'pet' ? false : open))
+    document.querySelector<HTMLButtonElement>('.zh-statusbar__pet')?.focus({ preventScroll: true })
+  }, [assistantTab])
+  const selectAssistantTab = useCallback((tab: AssistantTab) => {
+    setAssistantTab(tab)
+    if (tab === 'pet') setPetOpen(true)
+  }, [])
+  const togglePetDrawer = useCallback(() => {
+    if (academicAssistantOpen && assistantTab === 'pet') {
+      closeAcademicAssistant()
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLButtonElement>('[data-pet-drawer-toggle]')?.focus({ preventScroll: true }),
+      )
+    } else {
+      if (sidebarDrawer()) setSidebarTab(undefined)
+      setPetOpen(true)
+      setAssistantTab('pet')
+      setAcademicAssistantOpen(true)
+    }
+  }, [academicAssistantOpen, assistantTab, closeAcademicAssistant])
   const [splitOpen, setSplitOpen] = useState(false)
   const [splitRatio, setSplitRatio] = useState(50)
   const exportingWord = useRef(false)
@@ -1516,6 +1596,17 @@ export default function DadealbitEditor() {
     }
   }, [editor, writingFocus])
 
+  useEffect(() => {
+    if (!petOpen || !editor || editor.isDestroyed) return
+    const dom = editor.view.dom
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key.length === 1) petRef.current?.onEditorKeyDown(event.key)
+    }
+    dom.addEventListener('keydown', onKeyDown)
+    return () => dom.removeEventListener('keydown', onKeyDown)
+  }, [editor, petOpen])
+
   const openMarkdownSource = useCallback(() => {
     const id = currentIdRef.current
     setSourceEdit({ id, initial: projectImportedImages(currentMarkdown(), localFiles.has(id)) })
@@ -2101,7 +2192,10 @@ export default function DadealbitEditor() {
       rememberFile(id, { ...file, editorHash, diskHash })
       if (workspaceRoot && workspacePaths.has(id)) void workspace.refresh(workspaceRoot)
       setLocalConflict((conflict) => conflict === id ? null : conflict)
-      if (currentIdRef.current === id) flash(`已保存到原文件「${file.handle.name}」。`)
+      if (currentIdRef.current === id) {
+        flash(`已保存到原文件「${file.handle.name}」。`)
+        petRef.current?.celebrateSave()
+      }
     }, '无法保存原文件。请确认文件仍可访问，或另存 Markdown 副本。')
   }, [currentMarkdown, flash, localFiles, localFilesReady, persistDraft, rememberFile, runLocalFileAction, saveMarkdownFile,
     workspace.refresh, workspacePaths, workspaceRoot])
@@ -2612,11 +2706,17 @@ export default function DadealbitEditor() {
       openCommandPalette,
       openAcademicAssistant: () => {
         if (sidebarDrawer()) setSidebarTab(undefined)
+        setAssistantTab('ai')
         setAcademicAssistantOpen(true)
       },
       toggleAcademicAssistant: () => {
         if (sidebarDrawer()) setSidebarTab(undefined)
-        setAcademicAssistantOpen((open) => !open)
+        if (academicAssistantOpen && assistantTab === 'ai') {
+          closeAcademicAssistant()
+        } else {
+          setAssistantTab('ai')
+          setAcademicAssistantOpen(true)
+        }
       },
       academicAssistantOpen,
       outlineOpen,
@@ -2697,7 +2797,7 @@ export default function DadealbitEditor() {
     }),
     [api, checkDocument, derivationCheck, toggleDerivationCheck, exportMathDiag, markdownInput, toggleMarkdownInput, openCommandPalette, openDocumentFolder, openMarkdownFile, openMarkdownSource, openPlot, openArtwork, reviewExport,
       toggleSidebarTab, writingFocus, toggleReading, splitOpen,
-      toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome, academicAssistantOpen, outlineOpen, editor],
+      toggleTypewriterMode, typewriter, openWritingGoal, autoFadeChrome, toggleAutoFadeChrome, academicAssistantOpen, assistantTab, closeAcademicAssistant, outlineOpen, editor],
   )
 
   const groups = useMemo(() => toolbarGroups(api, handlers), [api, handlers])
@@ -2797,7 +2897,7 @@ export default function DadealbitEditor() {
       )}
       {!reading && editor && <SelectionBubbleBar key={currentId} editor={editor}
         onColor={applyTextColor} onClearColor={clearTextColor} onLink={(text) => { setLinkText(text); setLinkOpen(true) }}
-        onAcademic={handlers.openAcademicAssistant} onClearFormat={api.clearFormat} />}
+        onAcademic={handlers.openAcademicAssistant} onSpeak={speakWithPet} onClearFormat={api.clearFormat} />}
       {!reading && quickMath && quickMath.guard.documentId === currentId && quickMath.guard.editor === editor &&
         <MathInlinePopover key={quickMath.guard.pos} anchor={quickMath.anchor} initialLatex={quickMath.latex} initialDisplay={quickMath.display}
           macros={documentMacros(quickMath.guard.doc).macros} onClose={closeQuickMath}
@@ -2818,8 +2918,22 @@ export default function DadealbitEditor() {
         onSelect={(item) => chooseSlashCommand(slashMatch, item)} />}
       <style>{interactivePublicationCss}</style>
       {!reading && scratchOpen && currentId && <Suspense fallback={null}><ScratchPad key={currentId} documentId={currentId} onClose={() => setScratchOpen(false)} /></Suspense>}
-      {academicAssistantOpen && editor && !reading && <Suspense fallback={null}>
-        <AcademicAssistantDrawer editor={editor} documentId={currentId} getDocumentId={getAssistantDocumentId} onClose={closeAcademicAssistant} />
+      {academicAssistantOpen && editor && (!reading || assistantTab === 'pet') && <Suspense fallback={null}>
+        <AcademicAssistantDrawer
+          editor={editor}
+          documentId={currentId}
+          getDocumentId={getAssistantDocumentId}
+          activeTab={assistantTab}
+          onTabChange={selectAssistantTab}
+          petOpen={petOpen}
+          reading={reading}
+          droppedAsk={droppedAsk}
+          onClearDroppedAsk={clearDroppedAsk}
+          onSpeakAnswer={speakWithPet}
+          onPetPanelHost={setPetPanelHost}
+          onAssistantStatus={handleAssistantStatus}
+          onClose={closeAcademicAssistant}
+        />
       </Suspense>}
       {reading && <button className="zh-reading-exit" type="button" onClick={toggleReading} title="退出阅读模式（Esc）">退出阅读模式</button>}
       {LOCAL_FILE_EDITING && publication.preset !== 'default' &&
@@ -3098,6 +3212,8 @@ export default function DadealbitEditor() {
           : diskStatus?.saved ? '已保存到原文件' : '原文件有待保存的改动'}
         onExport={chooseSaveFormat}
         onExportPreflight={handlers.openExportPreflight}
+        petOpen={petOpen}
+        onTogglePet={petOpen ? closePet : () => setPetOpen(true)}
       />
       {cloudConfig && editor && !reading && !mathOpen && <MobileMathBar editor={editor} onChoose={(latex, caret) => {
         flushSync(() => {
@@ -3320,6 +3436,20 @@ export default function DadealbitEditor() {
           }}
           onRepairImages={(done) => repairImages(true, done)}
         />}
+      </Suspense>
+      <Suspense fallback={null}>
+        {petOpen && (
+          <Live2DPetWidget
+            ref={attachPet}
+            open={petOpen}
+            drawerOpen={academicAssistantOpen}
+            drawerPortalHost={assistantTab === 'pet' ? petPanelHost : null}
+            onToggleDrawer={togglePetDrawer}
+            onCloseDrawer={closeAcademicAssistant}
+            onDropTextToAsk={handleDropTextToAsk}
+            onClose={closePet}
+          />
+        )}
       </Suspense>
     </div>
   )

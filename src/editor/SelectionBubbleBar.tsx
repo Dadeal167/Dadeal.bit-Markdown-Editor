@@ -14,6 +14,7 @@ interface Props {
   onClearColor(): boolean
   onLink(text: string): void
   onAcademic(): void
+  onSpeak?(text: string): void
   onClearFormat(): void
 }
 
@@ -45,7 +46,7 @@ function visibleSelection(editor: Editor) {
 
 type ToolbarState = { bold: boolean; italic: boolean; code: boolean; math: boolean; academic: boolean }
 
-export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLink, onAcademic, onClearFormat }: Props) {
+export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLink, onAcademic, onSpeak, onClearFormat }: Props) {
   const panel = useRef<HTMLDivElement>(null)
   const currentRect = useRef<ReturnType<typeof visibleSelection>>(null)
   const refreshPosition = useRef<() => void>(() => undefined)
@@ -194,6 +195,17 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
         onClick={() => convertSelectionToMath(editor)}><IconFormula /></button>
       <button type="button" aria-label="AI 润色" title="AI 润色" disabled={!marks.academic} onMouseDown={(event) => event.preventDefault()}
         onClick={onAcademic}><IconSpark /></button>
+      {onSpeak && (
+        <button type="button" aria-label="朗读" title="让桌宠朗读选中文字" disabled={!marks.academic}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => onSpeak(textSelection(editor))}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.8 5.8a9 9 0 0 1 0 12.4" />
+          </svg>
+        </button>
+      )}
       <button type="button" aria-label="清除格式" title="清除格式" onMouseDown={(event) => event.preventDefault()}
         onClick={onClearFormat}><IconClearFormat /></button>
     </div>

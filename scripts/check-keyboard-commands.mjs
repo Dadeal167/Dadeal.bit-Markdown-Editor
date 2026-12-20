@@ -169,7 +169,7 @@ try {
       if (body) await route.fulfill({ body, contentType: types[relative.split('.').at(-1)] })
       else await route.fulfill({ status: 404 })
     })
-    await page.route(`${origin}/plot/?embed=1`, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Plot fixture</title>' }))
+    await page.route(`${origin}/plot/?embed=1&theme=*`, (route) => route.fulfill({ contentType: 'text/html', body: '<title>Plot fixture</title>' }))
     await page.goto(`${origin}/editor/`)
     await page.waitForFunction(() => window.__EDITOR__?.isInitialized)
     await setBody('<p></p>')
@@ -178,7 +178,8 @@ try {
     await slash('函数图')
     const plot = page.getByRole('dialog', { name: '坐标绘图' })
     await plot.waitFor()
-    assert.equal(await plot.locator('iframe').getAttribute('src'), '/plot/?embed=1')
+    const theme = await page.evaluate(() => document.documentElement.dataset.theme)
+    assert.equal(await plot.locator('iframe').getAttribute('src'), `/plot/?embed=1&theme=${theme}`)
     assert.deepEqual(errors, [])
     console.log('PASS: online editor bundle opens its plot tool from the slash command.')
   }

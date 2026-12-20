@@ -20,6 +20,8 @@ interface Props {
   fileModeReady?: boolean
   onExport(format: SaveFormat): void
   onExportPreflight?(): void
+  petOpen?: boolean
+  onTogglePet?(): void
 }
 
 import SaveMenu from './publication/SaveMenu'
@@ -287,6 +289,18 @@ const StatusBar = memo(function StatusBar(props: Props) {
               title={saveFailed ? '浏览器存储不可用。请将文档导出到本地。' : localFileName || draftLocation}>{saveWarning && <span aria-hidden="true">⚠ </span>}{saveState}</span>}
         </div>
         <span className="zh-statusbar__spacer" />
+        {props.onTogglePet && (
+          <button
+            type="button"
+            className="zh-statusbar__pet"
+            aria-pressed={Boolean(props.petOpen)}
+            title="开关 Live2D 语音桌宠"
+            onClick={props.onTogglePet}
+          >
+            <span className="zh-statusbar__pet-dot" aria-hidden="true" />
+            桌宠
+          </button>
+        )}
         <SaveMenu
           pill
           direction="up"

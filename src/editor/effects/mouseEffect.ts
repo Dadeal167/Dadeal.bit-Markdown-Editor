@@ -8,6 +8,8 @@ let pendingSparkSettings: MouseEffectSettings | null = null
 
 function applySparkNow(mod: MouseSparkModule, s: MouseEffectSettings): void {
   mod.applyMouseEffect(s.mode)
+  // setEffectAnchor is installed by applyMouseEffect, including on the first lazy load.
+  applyCustomCursor(s.cursor, s.cursorHotspot, { x: s.clickOffsetX, y: s.clickOffsetY })
   mod.setMouseEffectColor(s.color, s.color2, s.rainbow)
   mod.applyMouseEffectSettings({
     scale: s.scale,
@@ -172,12 +174,12 @@ export function loadMouseEffectSettings(): MouseEffectSettings {
 
 /** 生效：档位 + 颜色 + 视觉参数一次性写进特效（mouseSpark 按需加载，关闭档零开销） */
 export function applySettings(s: MouseEffectSettings): void {
-  applyCustomCursor(s.cursor, s.cursorHotspot, { x: s.clickOffsetX, y: s.clickOffsetY })
   pendingSparkSettings = s
   if (sparkModule) {
     applySparkNow(sparkModule, s)
     return
   }
+  applyCustomCursor(s.cursor, s.cursorHotspot, { x: s.clickOffsetX, y: s.clickOffsetY })
   if (s.mode === 'off') return
   sparkLoading ??= import('./mouseSpark').then((mod) => {
     sparkModule = mod

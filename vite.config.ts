@@ -174,6 +174,7 @@ export default defineConfig(({ mode }) => {
     build: singleFile
       ? {
           outDir: 'dist',
+          copyPublicDir: false,
           // 字体等资源全部转成 data URL，产物里不留外部文件
           assetsInlineLimit: 100 * 1024 * 1024,
           cssCodeSplit: false,

@@ -4805,3 +4805,58 @@ a.zh-btn-solid {
   text-align: center;
   overflow-x: auto;
 }
+
+/* StatusBar trigger button */
+.zh-statusbar__pet {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--zh-line);
+  background: transparent;
+  color: var(--zh-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.zh-statusbar__pet:hover {
+  background: var(--zh-hover);
+  color: var(--zh-text);
+}
+
+.zh-statusbar__pet[aria-pressed='true'] {
+  background: rgba(224, 109, 159, 0.14);
+  border-color: rgba(224, 109, 159, 0.45);
+  color: #97245f;
+}
+
+[data-theme='dark'] .zh-statusbar__pet[aria-pressed='true'] {
+  color: #f49ac1;
+}
+
+.zh-statusbar__pet-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ff99c8, #a78bfa);
+}
+
+@media (max-width: 700px) {
+  .zh-statusbar__inner .zh-statusbar__clock { font-size: 12px; }
+  .zh-statusbar__pet { padding-inline: 6px; }
+}
+@media (max-width: 480px) {
+  .zh-statusbar__inner:has(.zh-statusbar__pet) { padding-inline: 5px; gap: 3px; font-size: 12px; }
+  .zh-statusbar__inner .zh-statusbar__count, .zh-statusbar__inner .zh-statusbar__cloud { padding-inline: 3px; }
+  .zh-statusbar__inner .zh-statusbar__pet { padding-inline: 4px; }
+  .zh-statusbar__pet-dot, .zh-statusbar__inner .zh-statusbar__spacer { display: none; }
+  .zh-statusbar__inner .zh-statusbar__save-state { flex: 1 1 0; min-width: 24px; }
+  .zh-statusbar__save-state > *, .zh-statusbar__count { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .zh-statusbar__inner .zh-statusbar__details { min-width: 0; flex: 0 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .zh-statusbar__pet { transition: none; } }
