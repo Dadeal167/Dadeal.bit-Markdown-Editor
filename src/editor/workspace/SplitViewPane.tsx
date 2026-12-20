@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Editor } from '@tiptap/core'
 import { docLabel, type Doc } from '../documents'
-import { getMarkdown } from '../editorActions'
+import { getMarkdown, setMarkdown } from '../editorActions'
 import { renderSourcePreview } from './sourceReview'
 import './splitView.css'
 
@@ -21,9 +21,14 @@ export default function SplitViewPane({ active, editor, drafts, currentId, ratio
   const [mode, setMode] = useState<'draft' | 'source'>('draft')
   const [selected, setSelected] = useState('')
   const [preview, setPreview] = useState<{ id: string; md: string; html?: string }>()
-  const [markdown, setMarkdown] = useState('')
+  const [markdown, setMarkdownText] = useState('')
+  const [editableSource, setEditableSource] = useState(false)
   const [feedback, setFeedback] = useState('')
   const source = useRef<HTMLTextAreaElement>(null)
+  const applyingSource = useRef(false)
+  const syncTimer = useRef<number | undefined>(undefined)
+  const editableRef = useRef(false)
+  editableRef.current = editableSource
   const pointer = useRef<{ id: number; x: number; ratio: number; width: number }>(null)
   const peers = drafts.filter((doc) => doc.id !== currentId)
   const target = peers.find((doc) => doc.id === selected) ?? peers[0]
@@ -51,7 +56,9 @@ export default function SplitViewPane({ active, editor, drafts, currentId, ratio
     let timer: number | undefined
     const refresh = () => {
       timer = undefined
-      if (!editor.isDestroyed) setMarkdown(getMarkdown(editor))
+      if (editor.isDestroyed || applyingSource.current) return
+      if (editableRef.current && document.activeElement === source.current) return
+      setMarkdownText(getMarkdown(editor))
     }
     const update = () => { timer ??= window.setTimeout(refresh, 200) }
     refresh()
@@ -59,8 +66,30 @@ export default function SplitViewPane({ active, editor, drafts, currentId, ratio
     return () => {
       editor.off('update', update)
       window.clearTimeout(timer)
+      window.clearTimeout(syncTimer.current)
+      syncTimer.current = undefined
     }
   }, [active, editor, currentId, mode])
+
+  function applySourceNow(nextMd: string) {
+    window.clearTimeout(syncTimer.current)
+    syncTimer.current = undefined
+    if (editor.isDestroyed || !editor.isEditable) return
+    applyingSource.current = true
+    try {
+      setMarkdown(editor, nextMd, true)
+      setFeedback('已同步到正文')
+    } finally {
+      applyingSource.current = false
+    }
+  }
+
+  function handleSourceChange(nextMd: string) {
+    setMarkdownText(nextMd)
+    if (!editableSource) return
+    window.clearTimeout(syncTimer.current)
+    syncTimer.current = window.setTimeout(() => applySourceNow(nextMd), 320)
+  }
 
   function resize(value: number) {
     onResize(Math.max(30, Math.min(70, Math.round(value))))
@@ -91,8 +120,8 @@ export default function SplitViewPane({ active, editor, drafts, currentId, ratio
   }
 
   async function copy() {
-    const latest = getMarkdown(editor)
-    setMarkdown(latest)
+    const latest = editableSource ? markdown : getMarkdown(editor)
+    if (!editableSource) setMarkdownText(latest)
     try {
       await navigator.clipboard.writeText(latest)
       setFeedback('已复制 Markdown 源码。')
@@ -130,11 +159,27 @@ export default function SplitViewPane({ active, editor, drafts, currentId, ratio
         <p>还没有其他草稿可供对照。新建一篇草稿后可在这里选择。</p>
         <button type="button" onClick={() => setMode('source')}>查看当前草稿源码</button>
       </div> : <>
-        <div className="zh-split-controls"><button type="button" onClick={() => void copy()}>复制源码</button>
+        <div className="zh-split-controls">
+          <button
+            type="button"
+            aria-pressed={editableSource}
+            disabled={!editor.isEditable}
+            title={editableSource ? '切回只读对照' : '允许在右侧直接编辑 Markdown 源码并实时同步到左侧正文'}
+            onClick={() => {
+              if (editableSource && syncTimer.current !== undefined) applySourceNow(markdown)
+              setEditableSource((v) => !v)
+              setFeedback('')
+            }}
+          >
+            {editableSource ? '编辑源码中' : '编辑源码'}
+          </button>
+          <button type="button" onClick={() => void copy()}>复制源码</button>
           {feedback && <span role="status">{feedback}</span>}
         </div>
         <textarea ref={source} className="zh-split-document" aria-label="当前草稿 Markdown 源码"
-          value={markdown} readOnly spellCheck={false} />
+          value={markdown} readOnly={!editableSource} spellCheck={false}
+          onChange={(event) => handleSourceChange(event.target.value)}
+          onBlur={() => { if (editableSource && syncTimer.current !== undefined) applySourceNow(markdown) }} />
       </>}
     </aside>
   </>

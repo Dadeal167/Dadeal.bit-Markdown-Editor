@@ -55,6 +55,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   const [shares, setShares] = useState<DocumentShare[]>()
   const [shareError, setShareError] = useState('')
   const [copiedLink, setCopiedLink] = useState('')
+  const [docBytes, setDocBytes] = useState<number>()
   const dialog = useRef<HTMLDialogElement>(null)
   const shareSectionRef = useRef<HTMLElement>(null)
   const userRef = useRef<string | undefined>(undefined)
@@ -165,6 +166,17 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   }, [busy, getCurrentDoc, showAuth, retryDocumentId, userId])
 
   useEffect(() => {
+    try {
+      const doc = getCurrentDoc()
+      setDocBytes(new Blob([doc.title, '\n', doc.md]).size)
+    } catch { setDocBytes(undefined) }
+  }, [getCurrentDoc, session, items])
+
+  const formatDocBytes = (bytes: number) => bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+  useEffect(() => {
     if (focusShare && session && shareSectionRef.current) {
       shareSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
@@ -259,6 +271,11 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
           <div className="zh-cloud-actions">
             <button className="zh-btn-solid" type="button" disabled={busy} onClick={() => save()}>保存当前稿到云端</button>
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(() => refresh(session.user.id))}>刷新列表</button>
+            {docBytes !== undefined && (
+              <span className={`zh-cloud-size${docBytes > 2 * 1024 * 1024 ? ' zh-cloud-size--heavy' : ''}`}>
+                当前稿约 {formatDocBytes(docBytes)}{docBytes > 2 * 1024 * 1024 ? '（配图较大）' : ''}
+              </span>
+            )}
           </div>
           {conflict && <ConflictPreview conflict={conflict} busy={busy}
             useCloud={(doc) => void runCloudTask(async () => { onOpenDoc(doc); onClose() })}

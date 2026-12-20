@@ -1,7 +1,54 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { cloudConfig } from './cloudConfig'
 import './cloudSync.css'
+
+const SHARE_THEME_KEY = 'dadealbit-share-theme'
+const SHARE_TOC_CSS = `<style data-share-toc>
+html{scroll-behavior:smooth}
+h1[id],h2[id],h3[id]{scroll-margin-top:20px}
+.zh-share-toc{position:fixed;top:14px;right:16px;z-index:20;max-width:min(264px,calc(100vw - 32px));font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;font-size:13px;line-height:1.45}
+.zh-share-toc summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid #d5dbe6;background:rgba(255,255,255,.94);color:#1f2937;box-shadow:0 4px 14px rgba(15,23,42,.08);user-select:none}
+.zh-share-toc summary::-webkit-details-marker{display:none}
+.zh-share-toc[open]{background:rgba(255,255,255,.97);border:1px solid #d5dbe6;border-radius:10px;padding:8px 10px 10px;box-shadow:0 10px 28px rgba(15,23,42,.14)}
+.zh-share-toc[open] summary{border:0;background:transparent;box-shadow:none;padding:2px 4px 6px;font-weight:600;width:100%}
+.zh-share-toc nav{display:grid;gap:2px;max-height:min(62vh,420px);overflow:auto;margin-top:2px}
+.zh-share-toc__item{display:block;padding:4px 6px;border-radius:5px;color:#374151;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zh-share-toc__item:hover{background:#eef3ff;color:#294eb5}
+.zh-share-toc__l2{padding-left:14px}
+.zh-share-toc__l3{padding-left:24px;font-size:12px;color:#6b7280}
+@media print{.zh-share-toc{display:none!important}}
+</style>`
+const SHARE_DARK_CSS = `<style data-share-dark>
+html,body{background:#161920!important;color:#e5e9f2!important}
+a{color:#7da6ff!important}
+blockquote{color:#9ba7be!important;border-left-color:#3a4356!important}
+pre,code{background:#202531!important;color:#dce4f5!important}
+table,td,th{border-color:#2f384a!important}
+th{background:#212735!important}
+hr,.document-contents,.document-footnotes,.document-bibliography{border-color:#2f384a!important}
+figcaption,table>caption{color:#98a4bc!important}
+[data-scholar-statement]{border-inline-start-color:#6b8cff!important;background:rgba(91,140,255,.06)!important}
+.zh-share-toc summary{background:rgba(28,32,42,.94)!important;border-color:#343e52!important;color:#e5e9f2!important}
+.zh-share-toc[open]{background:rgba(28,32,42,.97)!important;border-color:#343e52!important}
+.zh-share-toc__item{color:#cfd8e8!important}
+.zh-share-toc__item:hover{background:#2a3347!important;color:#8ab4ff!important}
+.zh-share-toc__l3{color:#9aa7c0!important}
+@media print{html,body{background:#fff!important;color:#191b1f!important}pre,code{background:#f6f6f6!important;color:#191b1f!important}th{background:#f0f2f6!important}}
+</style>`
+
+function loadInitialShareDark(): boolean {
+  try {
+    const saved = localStorage.getItem(SHARE_THEME_KEY)
+    if (saved === 'dark') return true
+    if (saved === 'light') return false
+  } catch { /* ignore */ }
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+}
+
+function injectShareDark(html: string): string {
+  return html.includes('</head>') ? html.replace('</head>', `${SHARE_DARK_CSS}</head>`) : `${SHARE_DARK_CSS}${html}`
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VIEW_POLICY = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
@@ -167,13 +214,55 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
   // iframe 渲染仍严格使用上面的 DOMPurify 净化结果。
   const rawDoc = new DOMParser().parseFromString(snapshot.html, 'text/html').documentElement
   const markdown = extractCloneMarkdown(rawDoc ?? documentElement)
+  // 自动解析讲义 H1-H3 生成纯 HTML/CSS 悬浮目录（零脚本、不破坏 sandbox 与 CSP、不污染 .md 导出）
+  const bodyEl = documentElement.querySelector('body')
+  const ownerDoc = documentElement.ownerDocument
+  if (bodyEl && ownerDoc) {
+    const headings: { id: string; level: number; text: string }[] = []
+    let skippedTitle = false
+    const cleanTitle = snapshot.title.trim()
+    for (const el of documentElement.querySelectorAll('h1, h2, h3')) {
+      if (el.closest('nav, .document-contents')) continue
+      const text = (el.textContent ?? '').trim()
+      if (!text) continue
+      const level = Number(el.tagName[1])
+      if (level === 1 && !skippedTitle && cleanTitle && text === cleanTitle) {
+        skippedTitle = true
+        continue
+      }
+      let id = el.getAttribute('id')?.trim()
+      if (!id) {
+        id = `zh-share-h-${headings.length}`
+        el.setAttribute('id', id)
+      }
+      headings.push({ id, level, text })
+    }
+    if (headings.length >= 2) {
+      const toc = ownerDoc.createElement('details')
+      toc.className = 'zh-share-toc'
+      const summary = ownerDoc.createElement('summary')
+      summary.textContent = `目录（${headings.length}）`
+      const nav = ownerDoc.createElement('nav')
+      nav.setAttribute('aria-label', '讲义目录')
+      for (const item of headings) {
+        const a = ownerDoc.createElement('a')
+        a.className = `zh-share-toc__item zh-share-toc__l${item.level}`
+        a.setAttribute('href', `#${item.id}`)
+        a.textContent = item.text
+        nav.appendChild(a)
+      }
+      toc.append(summary, nav)
+      bodyEl.prepend(toc)
+    }
+  }
   // Keep table-of-contents and equation links inside the sandboxed document.
   for (const link of documentElement.querySelectorAll('a[href^="#"]')) {
     link.setAttribute('href', 'about:srcdoc' + link.getAttribute('href'))
   }
   const head = '<head><meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="referrer" content="no-referrer">' +
-    '<meta http-equiv="Content-Security-Policy" content="' + VIEW_POLICY + '">'
+    '<meta http-equiv="Content-Security-Policy" content="' + VIEW_POLICY + '">' +
+    SHARE_TOC_CSS
   return { title: snapshot.title, html: '<!doctype html>' + documentElement.outerHTML.replace('<head>', head), markdown }
 }
 
@@ -182,7 +271,32 @@ export default function SharedDocument({ token }: { token: string }) {
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [dark, setDark] = useState(loadInitialShareDark)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const renderedHtml = useMemo(
+    () => (snapshot ? (dark ? injectShareDark(snapshot.html) : snapshot.html) : ''),
+    [snapshot, dark],
+  )
+
+  const toggleDark = () => {
+    setDark((prev) => {
+      const next = !prev
+      try { localStorage.setItem(SHARE_THEME_KEY, next ? 'dark' : 'light') } catch { /* ignore */ }
+      return next
+    })
+  }
+
+  const downloadMd = () => {
+    if (!snapshot) return
+    const name = (snapshot.title || '分享讲义').replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_').trim() || '分享讲义'
+    const blob = new Blob([snapshot.markdown || `# ${name}\n`], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${name}.md`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   useEffect(() => {
     const controller = new AbortController()
@@ -206,44 +320,58 @@ export default function SharedDocument({ token }: { token: string }) {
     location.href = './'
   }
 
-  return <main className="zh-shared">
+  return <main className="zh-shared" data-theme={dark ? 'dark' : 'light'}>
     <header>
       <div className="zh-shared-brand">
         <a href="./">Dadealbit 编辑器</a>
         <span className="zh-shared-title">{snapshot?.title ? snapshot.title : '只读讲义'}</span>
       </div>
-      {snapshot && (
-        <div className="zh-shared-actions">
-          <button
-            type="button"
-            className="zh-shared-btn"
-            onClick={() => {
-              void navigator.clipboard?.writeText(location.href).then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 2000)
-              }).catch(() => {})
-            }}
-          >
-            {copied ? '已复制链接 ✓' : '复制链接'}
-          </button>
-          <button
-            type="button"
-            className="zh-shared-btn"
-            onClick={() => {
-              try { iframeRef.current?.contentWindow?.print() } catch { window.print() }
-            }}
-          >
-            打印 / 存 PDF
-          </button>
-          <button type="button" className="zh-shared-btn zh-shared-btn--primary" onClick={cloneToEditor}>
-            复制到我的编辑器
-          </button>
-        </div>
-      )}
+      <div className="zh-shared-actions">
+        <button
+          type="button"
+          className="zh-shared-btn"
+          aria-pressed={dark}
+          title="切换浅色或深色阅读外观"
+          onClick={toggleDark}
+        >
+          {dark ? '浅色' : '深色'}
+        </button>
+        {snapshot && (
+          <>
+            <button
+              type="button"
+              className="zh-shared-btn"
+              onClick={() => {
+                void navigator.clipboard?.writeText(location.href).then(() => {
+                  setCopied(true)
+                  window.setTimeout(() => setCopied(false), 2000)
+                }).catch(() => {})
+              }}
+            >
+              {copied ? '已复制链接 ✓' : '复制链接'}
+            </button>
+            <button type="button" className="zh-shared-btn" onClick={downloadMd}>
+              下载 .md
+            </button>
+            <button
+              type="button"
+              className="zh-shared-btn"
+              onClick={() => {
+                try { iframeRef.current?.contentWindow?.print() } catch { window.print() }
+              }}
+            >
+              打印 / 存 PDF
+            </button>
+            <button type="button" className="zh-shared-btn zh-shared-btn--primary" onClick={cloneToEditor}>
+              复制到我的编辑器
+            </button>
+          </>
+        )}
+      </div>
     </header>
     {error ? <div className="zh-shared-message" role="alert">无法读取讲义。
       <button type="button" onClick={() => { setError(false); setAttempt(attempt + 1) }}>重试</button>
-    </div> : snapshot ? <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={snapshot.html} />
+    </div> : snapshot ? <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={renderedHtml} />
       : <p className="zh-shared-message" role="status">{snapshot === null ? '分享链接已撤销或无效。' : '正在打开讲义…'}</p>}
   </main>
 }

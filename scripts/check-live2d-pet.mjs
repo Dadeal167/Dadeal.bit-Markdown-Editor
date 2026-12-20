@@ -313,8 +313,9 @@ async function run(online, local = false) {
     assert.equal(await drawer.locator('[data-pet-synth-btn]').count(), 0)
     assert.equal(await drawer.locator('.db-pet-lip').count(), 0)
     const sentBeforeMute = sentences.length
-    await drawer.getByRole('button', { name: '元气', exact: true }).click()
-    await dock.locator('.db-pet-bubble').getByText('静音模式', { exact: true }).waitFor()
+    assert.equal(await drawer.getByRole('button', { name: '元气', exact: true }).count(), 0)
+    assert.equal(await drawer.getByRole('button', { name: '撒娇', exact: true }).count(), 0)
+    assert.equal(await drawer.getByRole('button', { name: '傲娇', exact: true }).count(), 0)
     assert.equal(sentences.length, sentBeforeMute)
 
     // Close unified drawer so SelectionBubbleBar is active, verify "朗读" respects voice-off setting
@@ -375,7 +376,7 @@ async function run(online, local = false) {
       const ttsBefore = ttsCalls.length
       await drawer.getByRole('button', { name: '让桌宠朗读', exact: true }).click()
       await page.waitForFunction((n) => true, ttsBefore)
-      await dock.locator('.db-pet-bubble').filter({ hasText: 'ねえ、エネルギーと質量の関係だよ！' }).waitFor()
+      await dock.locator('.db-pet-bubble').filter({ hasText: '这是针对拖入引用内容的清晰解答' }).waitFor()
       const lastTts = ttsCalls.at(-1)
       assert.equal(lastTts.text, 'ねえ、エネルギーと質量の関係だよ！すごく大事なんだよっ。')
       assert.equal(lastTts.preset, 'genki_ja')

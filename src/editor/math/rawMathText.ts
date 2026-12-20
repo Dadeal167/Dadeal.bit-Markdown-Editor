@@ -125,7 +125,25 @@ export function scanRawMath(text: string): { parts: MathPart[]; count: number } 
  */
 export function escapeNonMathDollars(text: string): string {
   const keep = new Set<number>()
+  // 1) 保留成对的块级公式 $$…$$（支持单行与多行），避免把 $$ 误拆成 \$$
+  const blockRanges: [number, number][] = []
+  const blockRe = /(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g
+  let bm: RegExpExecArray | null
+  while ((bm = blockRe.exec(text))) {
+    const inner = bm[1].trim()
+    if (!inner || inner.length > 4000) continue
+    if (!looksLikeLatex(inner) && !/\\[a-zA-Z]+/.test(inner)) continue
+    const start = bm.index
+    const end = start + bm[0].length
+    blockRanges.push([start, end])
+    keep.add(start)
+    keep.add(start + 1)
+    keep.add(end - 2)
+    keep.add(end - 1)
+  }
+  const insideBlock = (pos: number) => blockRanges.some(([s, e]) => pos >= s && pos < e)
   for (const r of findMathRanges(text)) {
+    if (insideBlock(r.start) || insideBlock(r.end - 1)) continue
     for (let i = r.start; i < r.end; i += 1) if (text[i] === '$') keep.add(i)
   }
   let out = ''

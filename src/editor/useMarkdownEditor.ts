@@ -1,8 +1,9 @@
 import { useCallback, useRef } from 'react'
 import DOMPurify from 'dompurify'
 import { useEditor } from '@tiptap/react'
-import type { Editor } from '@tiptap/core'
+import { Extension, type Editor } from '@tiptap/core'
 import { DOMParser as PMDOMParser, Fragment, Slice, type Schema } from '@tiptap/pm/model'
+import { TextSelection } from '@tiptap/pm/state'
 import { CharacterCount, Placeholder } from '@tiptap/extensions'
 import { TableKit } from '@tiptap/extension-table'
 import { SafeImage } from './tiptap/SafeImage'
@@ -30,9 +31,9 @@ import { hasRawMathSyntax, normalizePastedMathHtml, protectMathSpans, recoverEsc
 import { repairLatex } from './math/latexRepair'
 import { documentMacros, markdownMacros, MACRO_LANGUAGE } from './math/documentMacros'
 import { looksLikeFormula, stripExporterHeader } from './zhihuMarkdown'
-import { CaptionedTableView, MarkdownTable } from './tiptap/tableMarkdown'
+import { AlignedTableCell, AlignedTableHeader, CaptionedTableView, MarkdownTable } from './tiptap/tableMarkdown'
 import { DocumentUndoRedo } from './tiptap/DocumentUndoRedo'
-import { MAX_IMAGE_FILE, getMarkdown, prepareImageDataUrl, setMarkdown } from './editorActions'
+import { MAX_IMAGE_FILE, getMarkdown, moveBlockBy, prepareImageDataUrl, setMarkdown } from './editorActions'
 import { clipboardGifLink, clipboardGifSource, restoreClipboardGifSources } from './imageClipboard'
 import { ReadingMode } from './tiptap/ReadingMode'
 import { FrontMatter, GithubAlert, StarterKitWithTasks } from './tiptap/portableMarkdown'
@@ -84,8 +85,85 @@ function clipboardTextSerializer(slice: Slice, view: EditorView): string {
   return stripLeakedMarks(content.textBetween(0, content.size, '\n\n', leaf), 'copy')
 }
 
+/** Alt+↑ / Alt+↓ 上下移动当前段落 / 列表项 / 公式块 */
+const BlockMoveShortcuts = Extension.create({
+  name: 'blockMoveShortcuts',
+  addKeyboardShortcuts() {
+    return {
+      'Alt-ArrowUp': () => moveBlockBy(this.editor, -1),
+      'Alt-ArrowDown': () => moveBlockBy(this.editor, 1),
+    }
+  },
+})
+
+/** 代码块内 Tab / Shift+Tab 缩进与反缩进（单行插 2 空格，多行批量缩进，焦点不跑出代码块） */
+function indentCodeBlock(editor: Editor, outdent: boolean): boolean {
+  const { state, view } = editor
+  const { selection } = state
+  const { $from, $to } = selection
+  if ($from.parent.type.name !== 'codeBlock' || !$from.sameParent($to)) return false
+  const blockStart = $from.start()
+  const text = $from.parent.textContent
+  const relFrom = $from.parentOffset
+  const relTo = $to.parentOffset
+
+  if (!outdent && selection.empty) {
+    view.dispatch(state.tr.insertText('  ', selection.from, selection.to))
+    return true
+  }
+
+  const lineStart = relFrom === 0 ? 0 : text.lastIndexOf('\n', relFrom - 1) + 1
+  const effectiveEnd = relTo > relFrom && text[relTo - 1] === '\n' ? relTo - 1 : relTo
+  const starts: number[] = [lineStart]
+  let idx = text.indexOf('\n', lineStart)
+  while (idx >= 0 && idx < effectiveEnd) {
+    starts.push(idx + 1)
+    idx = text.indexOf('\n', idx + 1)
+  }
+
+  const tr = state.tr
+  if (!outdent) {
+    for (let i = starts.length - 1; i >= 0; i -= 1) {
+      tr.insertText('  ', blockStart + starts[i])
+    }
+    const nextFrom = blockStart + relFrom + 2
+    const nextTo = blockStart + relTo + starts.length * 2
+    tr.setSelection(TextSelection.create(tr.doc, nextFrom, nextTo))
+    view.dispatch(tr)
+    return true
+  }
+
+  const removed: number[] = starts.map((pos) => {
+    if (text[pos] === '\t') return 1
+    let spaces = 0
+    while (spaces < 2 && text[pos + spaces] === ' ') spaces += 1
+    return spaces
+  })
+  const total = removed.reduce((sum, n) => sum + n, 0)
+  if (total === 0) return true
+
+  for (let i = starts.length - 1; i >= 0; i -= 1) {
+    if (removed[i] > 0) tr.delete(blockStart + starts[i], blockStart + starts[i] + removed[i])
+  }
+  const firstCut = Math.min(removed[0], Math.max(0, relFrom - starts[0]))
+  const lastIdx = starts.length - 1
+  const beforeLast = total - removed[lastIdx]
+  const lastCut = Math.min(removed[lastIdx], Math.max(0, relTo - starts[lastIdx]))
+  const nextFrom = blockStart + Math.max(starts[0], relFrom - firstCut)
+  const nextTo = blockStart + Math.max(nextFrom - blockStart, relTo - beforeLast - lastCut)
+  tr.setSelection(TextSelection.create(tr.doc, nextFrom, nextTo))
+  view.dispatch(tr)
+  return true
+}
+
 /** 代码块 + 语言选择器（语言长在代码块自己头上；导出的是文档本身，不含这行 UI） */
 const CodeBlockWithLang = CodeBlockLowlight.extend({
+  addKeyboardShortcuts() {
+    return {
+      Tab: () => (this.editor.isActive('codeBlock') ? indentCodeBlock(this.editor, false) : false),
+      'Shift-Tab': () => (this.editor.isActive('codeBlock') ? indentCodeBlock(this.editor, true) : false),
+    }
+  },
   addProseMirrorPlugins() {
     // The extension appends the syntax plugin after the standard code-block plugins.
     const plugins = this.parent?.() ?? []
@@ -311,12 +389,15 @@ export function useMarkdownEditor({ initialMarkdown, markdownInput, onUpdate, on
       DocumentUndoRedo,
       Placeholder.configure({ placeholder: '请输入正文' }),
       CharacterCount,
-      // table 用我们自己的（修过"整格只有公式/图片时导出会丢"的序列化问题）
-      TableKit.configure({ table: false }),
+      // table 用我们自己的（修过"整格只有公式/图片时导出会丢"的序列化问题，并支持 GFM 列对齐）
+      TableKit.configure({ table: false, tableCell: false, tableHeader: false }),
+      AlignedTableCell,
+      AlignedTableHeader,
       MarkdownTable.configure({ resizable: false, ...(__BUILD_MODE__ === 'effect' ? { View: CaptionedTableView } : {}) }),
       // 图片用我们自己的（修过"数字 alt 会让整篇存不下来"的坑）
       SafeImage.configure({ allowBase64: true }),
       CodeBlockWithLang,
+      BlockMoveShortcuts,
       Markdown.configure({
         html: true,
         tightLists: true,

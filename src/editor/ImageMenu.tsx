@@ -56,6 +56,7 @@ const TARGET_CLASS = 'zh-img--target'
 export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) {
   const [target, setTarget] = useState<MenuTarget | null>(null)
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
+  const [lightboxZoom, setLightboxZoom] = useState(1)
   /* 说明输入框里的草稿：跟着图片位置走（换一张图就换成那张图的说明） */
   const [draft, setDraft] = useState('')
   const draftFor = useRef<number | null>(null)
@@ -63,15 +64,26 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
   const marked = useRef<HTMLImageElement | null>(null)
 
   useEffect(() => {
+    setLightboxZoom(1)
     if (!lightbox) return
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      setLightbox(null)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setLightbox(null)
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        setLightboxZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault()
+        setLightboxZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))
+      } else if (event.key === '0') {
+        event.preventDefault()
+        setLightboxZoom(1)
+      }
     }
-    window.addEventListener('keydown', onEscape, true)
-    return () => window.removeEventListener('keydown', onEscape, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [lightbox])
 
   useEffect(() => {
@@ -261,6 +273,23 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
     }
   }, [target, editor])
 
+  const downloadLightboxImage = () => {
+    if (!lightbox) return
+    const mimeMatch = lightbox.src.match(/^data:image\/([a-z0-9+.-]+);/i)
+    const rawExt = mimeMatch ? mimeMatch[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg') : ''
+    const urlExt = !rawExt ? (lightbox.src.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase() ?? 'png') : rawExt
+    const ext = urlExt || 'png'
+    const baseName = (lightbox.caption || lightbox.alt || 'image')
+      .replace(/\.[^.]{1,5}$/, '')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_')
+      .trim() || 'image'
+    const link = document.createElement('a')
+    link.href = lightbox.src
+    link.download = `${baseName}.${ext}`
+    link.rel = 'noopener'
+    link.click()
+  }
+
   const lightboxPortal = lightbox ? createPortal(
     <div
       className="zh-lightbox"
@@ -268,18 +297,64 @@ export default function ImageMenu({ editor, onEditPlot, onEditArtwork }: Props) 
       aria-modal="true"
       aria-label="查看原图"
       onClick={(event) => { if (event.target === event.currentTarget) setLightbox(null) }}
+      onWheel={(event) => {
+        event.preventDefault()
+        const step = event.deltaY < 0 ? 0.2 : -0.2
+        setLightboxZoom((z) => Math.max(0.5, Math.min(3, Math.round((z + step) * 100) / 100)))
+      }}
     >
       <div className="zh-lightbox__card">
         <button type="button" className="zh-lightbox__close" aria-label="关闭原图预览" onClick={() => setLightbox(null)}>✕</button>
-        <img className="zh-lightbox__img" src={lightbox.src} alt={lightbox.alt} />
-        {(lightbox.caption || lightbox.alt || (lightbox.naturalWidth > 0 && lightbox.naturalHeight > 0)) && (
-          <div className="zh-lightbox__meta">
-            <span>{lightbox.caption || lightbox.alt}</span>
-            {lightbox.naturalWidth > 0 && lightbox.naturalHeight > 0 && (
-              <span className="zh-lightbox__size">{lightbox.naturalWidth} × {lightbox.naturalHeight}</span>
-            )}
+        <div className="zh-lightbox__stage">
+          <img
+            className="zh-lightbox__img"
+            src={lightbox.src}
+            alt={lightbox.alt}
+            style={lightboxZoom === 1 ? undefined : { transform: `scale(${lightboxZoom})`, transformOrigin: 'center center' }}
+          />
+        </div>
+        <div className="zh-lightbox__meta">
+          {(lightbox.caption || lightbox.alt) && <span className="zh-lightbox__caption">{lightbox.caption || lightbox.alt}</span>}
+          {lightbox.naturalWidth > 0 && lightbox.naturalHeight > 0 && (
+            <span className="zh-lightbox__size">{lightbox.naturalWidth} × {lightbox.naturalHeight}</span>
+          )}
+          <div className="zh-lightbox__tools" role="group" aria-label="原图缩放与下载">
+            <button
+              type="button"
+              className="zh-lightbox__btn"
+              aria-label="缩小"
+              disabled={lightboxZoom <= 0.5}
+              onClick={() => setLightboxZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="zh-lightbox__btn zh-lightbox__zoom"
+              title="点击重置 100%（滚轮或 ± 键可缩放）"
+              onClick={() => setLightboxZoom(1)}
+            >
+              {Math.round(lightboxZoom * 100)}%
+            </button>
+            <button
+              type="button"
+              className="zh-lightbox__btn"
+              aria-label="放大"
+              disabled={lightboxZoom >= 3}
+              onClick={() => setLightboxZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              className="zh-lightbox__btn"
+              title="下载原图到本地"
+              onClick={downloadLightboxImage}
+            >
+              下载原图
+            </button>
           </div>
-        )}
+        </div>
       </div>
     </div>,
     document.body,

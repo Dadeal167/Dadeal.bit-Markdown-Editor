@@ -95,7 +95,93 @@ function toJapanesePreset(id: string): string {
   if (id === 'sajiao') return 'sajiao_ja'
   if (id === 'excited') return 'excited_ja'
   if (id === 'gentle') return 'gentle_ja'
+  if (id === 'pout') return 'pout_ja'
   return 'genki_ja'
+}
+
+interface TapReaction {
+  zh: string
+  ja: string
+  emotion: string
+  preset: string
+}
+
+const TAP_REACTIONS: readonly TapReaction[] = [
+  {
+    zh: '你好呀，正在写什么呢？需要我帮忙吗？',
+    ja: 'こんにちは！今なにを書いてるの？手伝おうか？',
+    emotion: 'happy',
+    preset: 'genki_ja',
+  },
+  {
+    zh: '欸，又戳我啦～有公式看不懂可以直接拖给我问哦！',
+    ja: 'えっ、またつついたね〜？わからない数式があったら、そのままドラッグして聞いてね！',
+    emotion: 'excited',
+    preset: 'excited_ja',
+  },
+  {
+    zh: '别一直戳啦，写累了就稍微活动一下眼睛吧～',
+    ja: 'もう、つんつんしすぎだよ〜。疲れたら少し目を休めてね。',
+    emotion: 'shy',
+    preset: 'sajiao_ja',
+  },
+  {
+    zh: '哼，专心写文档啦！不过休息一会儿陪你也可以。',
+    ja: 'もう、ちゃんと集中して書いてよ！……まあ、少し休憩するなら付き合ってあげてもいいけど。',
+    emotion: 'pout',
+    preset: 'pout_ja',
+  },
+  {
+    zh: '哈哈，被你点得有点痒呢，新灵感来了吗？',
+    ja: 'ふふっ、くすぐったいよ〜。いいアイデア浮かんだ？',
+    emotion: 'happy',
+    preset: 'genki_ja',
+  },
+  {
+    zh: '选中一段正文拖到我身上，就能立刻讲解要点哦！',
+    ja: '文章を選んで私にドラッグしてくれたら、すぐポイントを解説するよ！',
+    emotion: 'excited',
+    preset: 'genki_ja',
+  },
+  {
+    zh: '一步一步慢慢推导，肯定能写得很漂亮！',
+    ja: '一歩ずつ丁寧に進めていけば、きっときれいにまとまるよ！',
+    emotion: 'gentle',
+    preset: 'gentle_ja',
+  },
+  {
+    zh: '干嘛一直点我呀，是想摸鱼还是想听我给你加油？',
+    ja: 'なんでそんなにつつくの〜？さぼりたいの、それとも応援してほしいの？',
+    emotion: 'shy',
+    preset: 'sajiao_ja',
+  },
+]
+
+const SAMPLE_ZH_TEXT: Record<string, string> = {
+  ja_save: '文档已经保存好啦，稍微歇一会儿吧～',
+  ja_excited: '欢迎回来！今天也一起写出漂亮的笔记吧！',
+  ja_sajiao: '别总盯着屏幕啦，休息一下陪我聊聊嘛～',
+  ja_pout: '注意劳逸结合哦，再熬夜我可要生气啦！',
+  ja_gentle: '文档存好啦，今天也很努力呢，喝口茶歇歇吧～',
+  genki_ja: '笔记存好啦！稍微歇一会儿吧～',
+  sajiao_ja: '别光顾着盯屏幕啦，稍微休息一下聊两句嘛～',
+  excited_ja: '欢迎回来！今天也一起写点好玩的东西吧！',
+  pout_ja: '别太拼命啦，记得按时休息哦！',
+  gentle_ja: '今天也很努力呢，稍微歇一会儿喝口茶吧～',
+}
+
+function sampleBubbleText(sample: SampleItem, overrideZh?: string): string {
+  if (overrideZh?.trim()) return overrideZh.trim()
+  if (!/[\u3040-\u30ff]/.test(sample.text)) return sample.text
+  return SAMPLE_ZH_TEXT[sample.id] || SAMPLE_ZH_TEXT[sample.preset] || sample.title || '正在播放日语语音…'
+}
+
+function splitChineseSentences(text: string): string[] {
+  const parts = text
+    .split(/(?<=[。！？!?；;\n])/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  return parts.length ? parts : [text.trim()]
 }
 
 function loadDockLayout(): DockLayout {
@@ -167,6 +253,9 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   const fileInputRef = useRef<HTMLInputElement>(null)
   const petRef = useRef<Live2DPetInstance | null>(null)
   const bubbleTimerRef = useRef<number | null>(null)
+  const tapRestoreTimerRef = useRef<number | null>(null)
+  const preTapMoodRef = useRef<string | null | undefined>(undefined)
+  const tapStateRef = useRef<{ cursor: number; lastSampleId: string }>({ cursor: -1, lastSampleId: '' })
   const lastFilesRef = useRef<FileList | File[] | null>(null)
   const lastDirHandleRef = useRef<Live2DDirectoryHandle | null>(null)
   const samplesRef = useRef<SampleItem[]>([])
@@ -267,6 +356,38 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     }
   }, [])
 
+  const clearPreTapRestore = useCallback(() => {
+    if (tapRestoreTimerRef.current !== null) {
+      window.clearTimeout(tapRestoreTimerRef.current)
+      tapRestoreTimerRef.current = null
+    }
+    preTapMoodRef.current = undefined
+  }, [])
+
+  const capturePreTapMood = useCallback(() => {
+    if (tapRestoreTimerRef.current !== null) {
+      window.clearTimeout(tapRestoreTimerRef.current)
+      tapRestoreTimerRef.current = null
+    }
+    if (preTapMoodRef.current === undefined) {
+      preTapMoodRef.current = petRef.current?.activeMood ?? null
+    }
+  }, [])
+
+  const schedulePreTapMoodRestore = useCallback((delayMs: number) => {
+    if (preTapMoodRef.current === undefined) return
+    if (tapRestoreTimerRef.current !== null) window.clearTimeout(tapRestoreTimerRef.current)
+    tapRestoreTimerRef.current = window.setTimeout(() => {
+      tapRestoreTimerRef.current = null
+      if (preTapMoodRef.current === undefined) return
+      if (petRef.current && !petRef.current.isSpeaking) {
+        const previousMood = preTapMoodRef.current
+        preTapMoodRef.current = undefined
+        petRef.current.setMood(previousMood)
+      }
+    }, delayMs)
+  }, [])
+
   const stopSpeechAndQueue = useCallback(() => {
     queueTokenRef.current += 1
     speechAbort.current?.abort()
@@ -283,9 +404,14 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         // ignore
       }
     }
+    if (preTapMoodRef.current !== undefined && petRef.current) {
+      const previousMood = preTapMoodRef.current
+      clearPreTapRestore()
+      petRef.current.setMood(previousMood)
+    }
     setSynthesizing(false)
     setSpeakingNow(false)
-  }, [])
+  }, [clearPreTapRestore])
 
   // Voice remains available when the single-file editor has no Cubism scripts.
   const playVoice = useCallback(async (blob: Blob, emotion: string, signal: AbortSignal) => {
@@ -316,28 +442,34 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   }, [])
 
   const playSample = useCallback(
-    async (sample: SampleItem) => {
+    async (sample: SampleItem, displayTextOverride?: string, keepPreTapMood = false) => {
+      const shownText = sampleBubbleText(sample, displayTextOverride)
       if (!voiceEnabledRef.current) {
         petRef.current?.setEmotion(sample.emotion)
-        showBubble(sample.text, '静音模式 · 仅表情互动', 4500)
+        showBubble(shownText, '静音模式 · 仅表情互动', 4000)
+        if (keepPreTapMood) schedulePreTapMoodRestore(3600)
         return
       }
+      const savedMood = keepPreTapMood ? preTapMoodRef.current : undefined
       stopSpeechAndQueue()
+      if (keepPreTapMood && savedMood !== undefined) preTapMoodRef.current = savedMood
       speechAbort.current = new AbortController()
       const { signal } = speechAbort.current
       try {
-        showBubble(sample.text, `即时样本 · ${sample.title}`, 10000)
+        showBubble(shownText, `日语语音 · ${sample.title}`, 10000)
         const resp = await request(sample.url, { signal })
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
         const blob = await resp.blob()
         await playVoice(blob, sample.emotion, signal)
+        if (keepPreTapMood && !signal.aborted) schedulePreTapMoodRestore(700)
       } catch (e) {
         if (signal.aborted) return
         const msg = e instanceof Error ? e.message : String(e)
         showBubble(`播放失败：${msg}`, '错误', 4000)
+        if (keepPreTapMood) schedulePreTapMoodRestore(1200)
       }
     },
-    [request, playVoice, showBubble, stopSpeechAndQueue],
+    [request, playVoice, schedulePreTapMoodRestore, showBubble, stopSpeechAndQueue],
   )
 
   const requestSingleSentenceAudio = useCallback(
@@ -372,20 +504,32 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   )
 
   const synthAndSpeak = useCallback(
-    async (override?: { text?: string; preset?: string; instruct?: string }) => {
+    async (override?: {
+      text?: string
+      displayText?: string
+      preset?: string
+      instruct?: string
+      emotion?: string
+      skipAutoTranslate?: boolean
+      keepPreTapMood?: boolean
+    }) => {
       const rawText = (override?.text ?? ttsText).trim()
       if (!rawText) return
+      const bubbleFull = (override?.displayText ?? rawText).trim()
+      const savedMood = override?.keepPreTapMood ? preTapMoodRef.current : undefined
       stopSpeechAndQueue()
+      if (override?.keepPreTapMood && savedMood !== undefined) preTapMoodRef.current = savedMood
       const token = queueTokenRef.current
 
       const preset = override?.preset ?? ttsPreset
       const presetMeta = presets.find((p) => p.id === preset)
-      const fallbackEmotion = presetMeta?.emotion ?? 'happy'
+      const fallbackEmotion = override?.emotion ?? presetMeta?.emotion ?? 'happy'
       const instruct = override?.instruct ?? ttsInstruct.trim()
 
       if (!voiceEnabledRef.current) {
         petRef.current?.setEmotion(fallbackEmotion)
-        showBubble('语音功能已在设置中关闭，可在「AI 助手 → 桌宠与语音」重新开启。', '语音已关闭', 4500)
+        showBubble(bubbleFull, '静音模式', 4000)
+        if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
         return
       }
 
@@ -396,19 +540,19 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       let effectivePreset = preset
       let translatedTag = ''
       const alreadyJapanese = /[\u3040-\u30ff]/.test(rawText)
-      if (autoTranslateJaRef.current && !alreadyJapanese) {
+      if (!override?.skipAutoTranslate && autoTranslateJaRef.current && !alreadyJapanese) {
         if (isAssistantConfigured()) {
           setSynthesizing(true)
           setSynthStatus('正在自动转为自然日语…')
           petRef.current?.setEmotion('gentle')
-          showBubble('（正在转为自然日语…）', '自动转日语', 0)
+          showBubble(bubbleFull, '正在准备日语语音…', 0)
           try {
             const jaText = await translateTextToSpokenJapanese(rawText, signal)
             if (queueTokenRef.current !== token || signal.aborted) return
             if (jaText) {
               spokenText = jaText
               effectivePreset = toJapanesePreset(preset)
-              translatedTag = '日译 · '
+              translatedTag = '日语朗读 · '
             }
           } catch {
             if (queueTokenRef.current !== token || signal.aborted) return
@@ -417,6 +561,8 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         } else {
           setSynthStatus('未填写 AI Key，按原文朗读（填入 DeepSeek 等 Key 后自动转日语）')
         }
+      } else if (alreadyJapanese && override?.displayText) {
+        translatedTag = '日语朗读 · '
       }
 
       if (!companionOnline) {
@@ -439,16 +585,26 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         const voice = speech?.getVoices().find(v => v.localService && v.lang.startsWith(lang))
         if (!voice) {
           setSynthStatus('未找到匹配的本机语音，请连接本地伴侣。')
-          showBubble(spokenText, '未找到本机语音，请在设置中连接本地伴侣。')
+          petRef.current?.setEmotion(fallbackEmotion)
+          showBubble(bubbleFull, '点击互动 · 未找到本机日语语音', 3600)
+          if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
           return
         }
         petRef.current?.setEmotion(fallbackEmotion)
-        showBubble(spokenText, `${translatedTag}浏览器本机语音`)
+        showBubble(bubbleFull, `${translatedTag}浏览器本机语音`, 5500)
         const utterance = new SpeechSynthesisUtterance(spokenText)
         utterance.voice = voice
         utterance.lang = voice.lang
+        utterance.onend = () => {
+          if (queueTokenRef.current === token && override?.keepPreTapMood) {
+            schedulePreTapMoodRestore(700)
+          }
+        }
         utterance.onerror = () => {
-          if (queueTokenRef.current === token) showBubble('本机朗读失败，请检查语音设置。')
+          if (queueTokenRef.current === token) {
+            showBubble(bubbleFull, '本机朗读未完成', 3500)
+            if (override?.keepPreTapMood) schedulePreTapMoodRestore(1200)
+          }
         }
         window.speechSynthesis.speak(utterance)
         return
@@ -456,8 +612,8 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
       setSynthesizing(true)
       setSynthStatus(`${translatedTag}正在智能分句并合成…`)
-      petRef.current?.setEmotion('gentle')
-      showBubble(translatedTag ? spokenText : '（正在准备声音…）', `${translatedTag}${ttsBackend} → RVC`, 0)
+      petRef.current?.setEmotion(fallbackEmotion)
+      showBubble(bubbleFull, `${translatedTag}${ttsBackend} → RVC`, 0)
 
       try {
         // Step 1: Split long Markdown/multi-sentence text cleanly on companion backend
@@ -478,6 +634,8 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           }
         }
         if (queueTokenRef.current !== token) return
+
+        const zhChunks = splitChineseSentences(bubbleFull)
 
         // Step 2: Pipelined playback — pre-fetch sentence i+1 while sentence i is playing!
         let nextPromise: ReturnType<typeof requestSingleSentenceAudio> | null =
@@ -500,20 +658,26 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           const metaStr =
             `${translatedTag}${queueTag}${current.cacheHit ? '缓存秒播' : `${(current.timingMs / 1000).toFixed(1)}s 实时合成`}` +
             ` · 移调 ${current.pitchShift >= 0 ? '+' : ''}${current.pitchShift}st`
+          const displayLine =
+            sentences.length <= 1 || zhChunks.length <= 1
+              ? bubbleFull
+              : zhChunks[Math.min(Math.floor((i * zhChunks.length) / sentences.length), zhChunks.length - 1)]
           setSynthStatus(`朗读中：${metaStr}`)
-          showBubble(sentences[i], metaStr, 12000)
+          showBubble(displayLine, metaStr, 12000)
 
           await playVoice(current.blob, current.emotion || fallbackEmotion, signal)
         }
 
         if (queueTokenRef.current === token) {
           setSynthStatus(`完成（${translatedTag}共 ${sentences.length} 句）`)
+          if (override?.keepPreTapMood) schedulePreTapMoodRestore(700)
         }
       } catch (err) {
         if (queueTokenRef.current === token) {
           const msg = err instanceof Error ? err.message : String(err)
           setSynthStatus(`合成失败：${msg}`)
           showBubble(`合成失败：${msg}`, '错误', 5500)
+          if (override?.keepPreTapMood) schedulePreTapMoodRestore(1200)
         }
       } finally {
         if (queueTokenRef.current === token) {
@@ -527,6 +691,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       companionOnline,
       presets,
       requestSingleSentenceAudio,
+      schedulePreTapMoodRestore,
       showBubble,
       stopSpeechAndQueue,
       ttsBackend,
@@ -545,9 +710,9 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       }
       const hit = samplesRef.current.find((s) => s.id === id)
       if (hit && companionOnline) {
-        void playSample(hit)
+        void playSample(hit, fallbackText)
       } else {
-        void synthAndSpeak({ text: fallbackText, preset: fallbackPreset })
+        void synthAndSpeak({ text: fallbackText, displayText: fallbackText, preset: fallbackPreset, emotion: fallbackEmotion })
       }
     },
     [companionOnline, playSample, showBubble, synthAndSpeak],
@@ -764,6 +929,14 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
   const onSample = useRef(playSample)
   useEffect(() => { onSample.current = playSample }, [playSample])
+  const onSynthSpeak = useRef(synthAndSpeak)
+  useEffect(() => { onSynthSpeak.current = synthAndSpeak }, [synthAndSpeak])
+  const capturePreTapRef = useRef(capturePreTapMood)
+  useEffect(() => { capturePreTapRef.current = capturePreTapMood }, [capturePreTapMood])
+  const scheduleRestoreRef = useRef(schedulePreTapMoodRestore)
+  useEffect(() => { scheduleRestoreRef.current = schedulePreTapMoodRestore }, [schedulePreTapMoodRestore])
+  const clearPreTapRef = useRef(clearPreTapRestore)
+  useEffect(() => { clearPreTapRef.current = clearPreTapRestore }, [clearPreTapRestore])
 
   // Lazy-initialize Cubism 5 + Pixi controller when widget is opened
   useEffect(() => {
@@ -814,21 +987,43 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               }
             },
             onTap() {
+              capturePreTapRef.current()
+              const state = tapStateRef.current
+              state.cursor = (state.cursor + 1) % TAP_REACTIONS.length
+              const reaction = TAP_REACTIONS[state.cursor]
               const list = samplesRef.current
               if (voiceEnabledRef.current && list.length) {
-                const pick = list[Math.floor(Math.random() * list.length)]
-                void onSample.current(pick)
+                const candidates = list.length > 1 ? list.filter((s) => s.id !== state.lastSampleId) : list
+                const pick = candidates.find((s) => s.emotion === reaction.emotion)
+                  ?? candidates[state.cursor % candidates.length]
+                  ?? list[0]
+                state.lastSampleId = pick.id
+                void onSample.current(pick, reaction.zh, true)
+              } else if (voiceEnabledRef.current) {
+                void onSynthSpeak.current({
+                  text: reaction.ja,
+                  displayText: reaction.zh,
+                  preset: reaction.preset,
+                  emotion: reaction.emotion,
+                  skipAutoTranslate: true,
+                  keepPreTapMood: true,
+                })
               } else {
-                petRef.current?.setEmotion('excited')
-                showBubble('你好呀，需要帮忙吗？', '点击互动', 3500)
+                petRef.current?.setEmotion(reaction.emotion)
+                showBubble(reaction.zh, '点击互动', 3600)
+                scheduleRestoreRef.current(3600)
               }
             },
             onSpeechEnd() {
-              window.setTimeout(() => {
-                if (petRef.current && !petRef.current.isSpeaking) {
-                  petRef.current.setEmotion('gentle')
-                }
-              }, 900)
+              if (preTapMoodRef.current !== undefined) {
+                scheduleRestoreRef.current(700)
+              } else {
+                window.setTimeout(() => {
+                  if (petRef.current && !petRef.current.isSpeaking && preTapMoodRef.current === undefined) {
+                    petRef.current.setEmotion('gentle')
+                  }
+                }, 900)
+              }
             },
           })
           petRef.current = instance
@@ -900,6 +1095,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
     return () => {
       cancelled = true
+      clearPreTapRef.current()
       drag.current?.abort()
       connection.current?.abort()
       stopSpeechAndQueue()
@@ -1223,51 +1419,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           <button
             type="button"
             className="db-pet-btn"
-            onClick={() => petRef.current?.setMood(null)}
+            onClick={() => {
+              clearPreTapRestore()
+              petRef.current?.setMood(null)
+            }}
           >
             还原表情
           </button>
-        </div>
-        <div className="db-pet-field">
-          <label>快捷互动</label>
-          <div className="db-pet-chips">
-            <button
-              type="button"
-              className="db-pet-btn db-pet-btn--soft"
-              onClick={() => playSampleById('ja_excited', '元气满满，继续加油！', 'excited', 'excited')}
-            >
-              元气
-            </button>
-            <button
-              type="button"
-              className="db-pet-btn"
-              onClick={() => playSampleById('ja_sajiao', '休息一下，陪我聊聊嘛～', 'sajiao', 'shy')}
-            >
-              撒娇
-            </button>
-            <button
-              type="button"
-              className="db-pet-btn"
-              onClick={() => playSampleById('ja_pout', '注意劳逸结合，别太累啦！', 'pout_ja', 'pout')}
-            >
-              傲娇
-            </button>
-            {voiceEnabled && (
-              <>
-                <div className="db-pet-lip" title="实时语音口型电平">
-                  <span style={{ width: `${Math.min(100, Math.round(lipLevel * 100))}%` }} />
-                </div>
-                <button
-                  type="button"
-                  className="db-pet-btn"
-                  title="停止播放并清空队列"
-                  onClick={stopSpeechAndQueue}
-                >
-                  停止朗读
-                </button>
-              </>
-            )}
-          </div>
         </div>
         <div className="db-pet-field">
           <label>面部表情</label>
@@ -1279,7 +1437,10 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                   type="button"
                   className={`db-pet-chip${activeMood === name ? ' is-active' : ''}`}
                   title={name}
-                  onClick={() => petRef.current?.setMood(activeMood === name ? null : name)}
+                  onClick={() => {
+                    clearPreTapRestore()
+                    petRef.current?.setMood(activeMood === name ? null : name)
+                  }}
                 >
                   {name.replace(/^星愿-|^表情-/, '')}
                 </button>
@@ -1365,8 +1526,21 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                 checked={autoTranslateJa}
                 onChange={(e) => setAutoTranslateJa(e.target.checked)}
               />
-              朗读前自动转为自然日语（复用 AI 服务商 Key）
+              朗读前自动转为自然日语（气泡仍显示中文）
             </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+              <div className="db-pet-lip" title="实时语音口型电平">
+                <span style={{ width: `${Math.min(100, Math.round(lipLevel * 100))}%` }} />
+              </div>
+              <button
+                type="button"
+                className="db-pet-btn"
+                title="停止播放并清空队列"
+                onClick={stopSpeechAndQueue}
+              >
+                停止朗读
+              </button>
+            </div>
           </div>
         )}
       </div>

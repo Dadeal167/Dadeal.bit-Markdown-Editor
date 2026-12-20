@@ -145,3 +145,13 @@
 .zh-shared iframe { display: block; width: 100%; height: 100%; border: 0; }
 .zh-shared-message { margin: 2rem auto; padding-inline: 1rem; }
 .zh-shared-message button { margin-inline-start: .5rem; }
+.zh-shared[data-theme='dark'] { background: #161920; color: #e5e9f2; color-scheme: dark; }
+.zh-shared[data-theme='dark'] header { background: #1c202a; border-bottom-color: #2c3445; }
+.zh-shared[data-theme='dark'] .zh-shared-brand a { color: #82abff; }
+.zh-shared[data-theme='dark'] .zh-shared-title { color: #9ea9be; }
+.zh-shared[data-theme='dark'] .zh-shared-btn { border-color: #343e52; background: #232938; color: #e5e9f2; }
+.zh-shared[data-theme='dark'] .zh-shared-btn:hover { background: #2d364a; }
+.zh-shared[data-theme='dark'] .zh-shared-btn--primary { border-color: #4b7cf5; background: #4b7cf5; color: #fff; }
+.zh-shared[data-theme='dark'] .zh-shared-btn--primary:hover { background: #5e8cff; }
+.zh-cloud-size { font-size: .82rem; color: var(--zh-secondary); font-variant-numeric: tabular-nums; }
+.zh-cloud-size--heavy { color: #d97706; }

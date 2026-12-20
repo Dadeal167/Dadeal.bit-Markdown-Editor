@@ -1,6 +1,9 @@
+import DOMPurify from 'dompurify'
 import { getHTMLFromFragment, type Editor } from '@tiptap/core'
-import type { Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection } from '@tiptap/pm/state'
+import { DOMParser as PMDOMParser, Fragment, type Node as PMNode } from '@tiptap/pm/model'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { TableMap } from '@tiptap/pm/tables'
+import type { TableColumnAlign } from './tiptap/tableMarkdown'
 import katex from 'katex'
 import { explainVideoInput, isAllowedEmbedSrc, sanitizeEmbedSrc, toEmbedUrl, videoPageUrl } from './tiptap/VideoNode'
 import {
@@ -118,6 +121,141 @@ export function setMarkdown(editor: Editor, md: string, retainImportedImages = f
   //    `ParseError: KaTeX parse error …` 红框）。
   const healed = repairAllMath(editor)
   return { fixedMath: fixedMath + healed }
+}
+
+/**
+ * Alt+↑ / Alt+↓ 上下移动当前段落、公式块、代码块或列表项（支持多块选区，单次事务一步 Ctrl+Z 撤销）。
+ */
+export function moveBlockBy(editor: Editor, direction: -1 | 1): boolean {
+  if (editor.isDestroyed || !editor.isEditable) return false
+  const { state, view } = editor
+  const { selection } = state
+  const { $from, $to } = selection
+  const shared = $from.sharedDepth($to.pos)
+
+  let parentDepth = 0
+  for (let d = shared; d >= 1; d -= 1) {
+    const name = $from.node(d).type.name
+    if (name === 'listItem' || name === 'taskItem') {
+      parentDepth = d - 1
+      break
+    }
+  }
+
+  const parent = $from.node(parentDepth)
+  if (parent.childCount < 2) return true
+
+  const startIdx = $from.index(parentDepth)
+  const endIdx = selection instanceof NodeSelection && parentDepth === 0 ? startIdx : $to.index(parentDepth)
+  if (startIdx < 0 || endIdx < startIdx || endIdx >= parent.childCount) return false
+  if (direction === -1 && startIdx === 0) return true
+  if (direction === 1 && endIdx === parent.childCount - 1) return true
+
+  const parentContentStart = parentDepth === 0 ? 0 : $from.start(parentDepth)
+  const offsets: number[] = []
+  let acc = parentContentStart
+  for (let i = 0; i < parent.childCount; i += 1) {
+    offsets.push(acc)
+    acc += parent.child(i).nodeSize
+  }
+
+  const movingNodes = Fragment.fromArray(
+    Array.from({ length: endIdx - startIdx + 1 }, (_, k) => parent.child(startIdx + k)),
+  )
+  const movingStart = offsets[startIdx]
+  const movingEnd = offsets[endIdx] + parent.child(endIdx).nodeSize
+  const relAnchor = selection.anchor - movingStart
+  const relHead = selection.head - movingStart
+
+  const tr = state.tr
+  let newStart: number
+  if (direction === -1) {
+    const sibling = parent.child(startIdx - 1)
+    const siblingStart = offsets[startIdx - 1]
+    tr.replaceWith(siblingStart, movingEnd, movingNodes.append(Fragment.from(sibling)))
+    newStart = siblingStart
+  } else {
+    const sibling = parent.child(endIdx + 1)
+    const siblingEnd = offsets[endIdx + 1] + sibling.nodeSize
+    tr.replaceWith(movingStart, siblingEnd, Fragment.from(sibling).append(movingNodes))
+    newStart = movingStart + sibling.nodeSize
+  }
+
+  if (selection instanceof NodeSelection) {
+    tr.setSelection(NodeSelection.create(tr.doc, newStart))
+  } else {
+    const maxPos = tr.doc.content.size
+    const nextAnchor = Math.max(0, Math.min(maxPos, newStart + relAnchor))
+    const nextHead = Math.max(0, Math.min(maxPos, newStart + relHead))
+    tr.setSelection(TextSelection.create(tr.doc, nextAnchor, nextHead))
+  }
+  view.dispatch(tr.scrollIntoView())
+  return true
+}
+
+/**
+ * 将一段 Markdown（可含 `$...$` / `$$...$$` / `\(...\)` / `\[...\]` 公式与列表/代码块）
+ * 作为原生节点插入正文。若当前存在选区且 `afterSelection` 为 true，则插在选区所在块之后，
+ * 避免覆盖用户选中的原句/原定理；全过程单次事务，支持 `Ctrl+Z` 一步撤销。
+ */
+export function insertMarkdownFragment(
+  editor: Editor,
+  rawMarkdown: string,
+  opts: { afterSelection?: boolean } = {},
+): boolean {
+  if (editor.isDestroyed || !editor.isEditable) return false
+  const text = rawMarkdown.trim()
+  if (!text) return false
+  const storage = editor.storage as unknown as {
+    markdown?: { parser?: { parse: (content: string, options?: { inline?: boolean }) => string } }
+  }
+  const parser = storage.markdown?.parser
+  try {
+    if (parser) {
+      const macros = text.includes(MACRO_LANGUAGE) ? markdownMacros(text) : documentMacros(editor.state.doc).macros
+      const { md, spans } = protectMathSpans(
+        recoverEscapedMath(escapeNonMathDollars(stripExporterHeader(text)), looksLikeFormula),
+        macros,
+      )
+      for (const span of spans) span.latex = repairLatex(span.latex, span.display, macros)
+      const rawHtml = parser.parse(escapeMarkdownDestinations(md), { inline: false })
+      const cleanHtml = DOMPurify.sanitize(rawHtml, {
+        FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'style'],
+      })
+      const holder = document.createElement('template')
+      holder.innerHTML = cleanHtml
+      const slice = PMDOMParser.fromSchema(editor.schema).parseSlice(holder.content, { preserveWhitespace: true })
+      if (slice.size > 0) {
+        const { selection } = editor.state
+        const isMultiOrSpecialBlock = slice.content.childCount > 1 ||
+          (slice.content.firstChild !== null && slice.content.firstChild.type.name !== 'paragraph')
+        const inEmptyPara = selection.empty && selection.$from.parent.isTextblock && selection.$from.parent.content.size === 0
+        const tr = editor.state.tr
+        if ((opts.afterSelection && !selection.empty) || (!inEmptyPara && isMultiOrSpecialBlock)) {
+          const insertPos = selection.$to.depth >= 1 ? selection.$to.after(1) : selection.to
+          tr.insert(insertPos, slice.content)
+          const endPos = Math.min(tr.doc.content.size, insertPos + slice.content.size)
+          tr.setSelection(TextSelection.near(tr.doc.resolve(endPos), -1))
+        } else {
+          tr.replaceSelection(slice)
+        }
+        editor.view.dispatch(tr.scrollIntoView())
+        return true
+      }
+    }
+  } catch {
+    /* 解析失败时退回纯文本追加，不丢失回答 */
+  }
+  const { selection } = editor.state
+  if (opts.afterSelection && !selection.empty) {
+    const insertPos = selection.$to.depth >= 1 ? selection.$to.after(1) : selection.to
+    const para = editor.schema.nodes.paragraph?.create(null, editor.schema.text(text))
+    if (para) {
+      editor.view.dispatch(editor.state.tr.insert(insertPos, para).scrollIntoView())
+      return true
+    }
+  }
+  return editor.commands.insertContent(text)
 }
 
 /* ============ 公式体检 / 一键修复 ============ */
@@ -459,6 +597,56 @@ export function deleteTable(e: Editor): void {
   e.chain().focus().deleteTable().run()
 }
 
+export function currentColumnAlign(editor: Editor): TableColumnAlign | null {
+  const { $from } = editor.state.selection
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d)
+    if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
+      const value = node.attrs.align
+      return value === 'left' || value === 'center' || value === 'right' ? value : null
+    }
+  }
+  return null
+}
+
+/** 一次事务设置光标所在列的全体单元格对齐方式，支持单步撤销。 */
+export function setColumnAlign(editor: Editor, align: TableColumnAlign | null): void {
+  const { state } = editor
+  const { $from } = state.selection
+  let tableDepth = -1
+  let cellDepth = -1
+  for (let d = $from.depth; d > 0; d--) {
+    const name = $from.node(d).type.name
+    if (cellDepth < 0 && (name === 'tableCell' || name === 'tableHeader')) cellDepth = d
+    if (name === 'table') {
+      tableDepth = d
+      break
+    }
+  }
+  if (tableDepth < 0 || cellDepth < 0) return
+  const tableNode = $from.node(tableDepth)
+  const tableStart = $from.start(tableDepth)
+  const cellPos = $from.before(cellDepth)
+  const map = TableMap.get(tableNode)
+  const rect = map.findCell(cellPos - tableStart)
+  const tr = state.tr
+  const seen = new Set<number>()
+  for (let row = 0; row < map.height; row++) {
+    for (let col = rect.left; col < rect.right; col++) {
+      const offset = map.map[row * map.width + col]
+      if (seen.has(offset)) continue
+      seen.add(offset)
+      const absPos = tableStart + offset
+      const cell = tr.doc.nodeAt(absPos)
+      if (!cell || (cell.type.name !== 'tableCell' && cell.type.name !== 'tableHeader')) continue
+      if (cell.attrs.align === align) continue
+      tr.setNodeMarkup(absPos, undefined, { ...cell.attrs, align })
+    }
+  }
+  if (tr.docChanged) editor.view.dispatch(tr)
+  editor.commands.focus()
+}
+
 /** 当前表格的 DOM 元素（用来定位浮动操作条） */
 export function currentTableElement(editor: Editor): HTMLTableElement | null {
   if (!editor.isActive('table')) return null
@@ -525,8 +713,9 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 export const MAX_IMAGE_FILE = 12 * 1024 * 1024 // 原文件上限 12MB
 const IMAGE_MAX_EDGE = 1600 // 长边缩到 1600px
 const JPEG_QUALITY = 0.85
-const SMALL_FILE_BYTES = 400 * 1024 // 小图不动
-const KEEP_PNG_CHARS = 1200 * 1024 // 缩放后 PNG 仍小于这个体积（data URL 字符数）就保留 PNG 无损
+const WEBP_QUALITY = 0.86
+const SMALL_FILE_BYTES = 160 * 1024 // 小图（≤160KB）原样保留
+const KEEP_PNG_CHARS = 240 * 1024 // 缩放后极小 PNG 仍无损保留，较大截图优先转高清 WebP 省 50%–70% 空间
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -635,12 +824,26 @@ export async function prepareImageDataUrl(file: File): Promise<string> {
     const ctx = canvas.getContext('2d')
     if (!ctx) return original
     ctx.drawImage(img, 0, 0, width, height)
+    const hasAlpha = mime !== 'image/jpeg' && (() => {
+      try {
+        const data = ctx.getImageData(0, 0, width, height).data
+        for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true
+      } catch { /* ignore */ }
+      return false
+    })()
+    const candidates: string[] = [original]
     if (mime === 'image/png') {
       const png = canvas.toDataURL('image/png')
       if (png.length <= KEEP_PNG_CHARS) return png
+      candidates.push(png)
     }
-    const jpeg = canvas.toDataURL('image/jpeg', JPEG_QUALITY)
-    return jpeg.length < original.length ? jpeg : original
+    const webp = canvas.toDataURL('image/webp', WEBP_QUALITY)
+    if (webp.startsWith('data:image/webp;')) candidates.push(webp)
+    if (!hasAlpha) {
+      const jpeg = canvas.toDataURL('image/jpeg', JPEG_QUALITY)
+      if (jpeg.startsWith('data:image/jpeg;')) candidates.push(jpeg)
+    }
+    return candidates.reduce((best, item) => (item.length < best.length ? item : best))
   } catch {
     return original
   }

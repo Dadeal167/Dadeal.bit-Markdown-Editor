@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import * as actions from './editorActions'
+import type { TableColumnAlign } from './tiptap/tableMarkdown'
 
 interface Props {
   editor: Editor | null
@@ -13,6 +14,7 @@ interface MenuPos {
   cols: number
   canMerge: boolean
   canSplit: boolean
+  align: TableColumnAlign | null
 }
 
 /** 光标在表格里时，表格上方（放不下就下方）浮出一排结构操作按钮 */
@@ -34,13 +36,14 @@ export default function TableMenu({ editor }: Props) {
       const rect = table.getBoundingClientRect()
       const { rows, cols } = actions.tableSize(editor)
       const next: MenuPos = {
-        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 420)),
+        left: Math.min(Math.max(rect.left, 12), Math.max(12, window.innerWidth - 540)),
         // 表格顶部空间不够就放到表格下面
         top: rect.top > 64 ? rect.top - 42 : rect.bottom + 8,
         rows,
         cols,
         canMerge: editor.can().mergeCells(),
         canSplit: editor.can().splitCell(),
+        align: actions.currentColumnAlign(editor),
       }
       const prev = last.current
       if (
@@ -50,7 +53,8 @@ export default function TableMenu({ editor }: Props) {
         prev.rows !== next.rows ||
         prev.cols !== next.cols ||
         prev.canMerge !== next.canMerge ||
-        prev.canSplit !== next.canSplit
+        prev.canSplit !== next.canSplit ||
+        prev.align !== next.align
       ) {
         last.current = next
         setPos(next)
@@ -149,6 +153,24 @@ export default function TableMenu({ editor }: Props) {
           {b.label}
         </button>
       ))}
+      <span className="zh-tablemenu__sep" aria-hidden="true" />
+      {([
+        ['left', '左', '本列左对齐'],
+        ['center', '中', '本列居中对齐'],
+        ['right', '右', '本列右对齐'],
+      ] as const).map(([value, label, title]) => (
+        <button
+          key={value}
+          type="button"
+          className={`zh-tablemenu__btn${pos.align === value ? ' zh-tablemenu__btn--active' : ''}`}
+          aria-pressed={pos.align === value}
+          title={title}
+          onClick={() => actions.setColumnAlign(editor, pos.align === value ? null : value)}
+        >
+          {label}
+        </button>
+      ))}
+      <span className="zh-tablemenu__sep" aria-hidden="true" />
       <button
         type="button"
         className="zh-tablemenu__btn zh-tablemenu__btn--danger"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { friendlyMathHint } from './editorActions'
 import { renderKatex } from './tiptap/MathNode'
 import { FORMULA_TEMPLATES, SYMBOL_CATEGORIES } from './math/symbolData'
@@ -8,6 +9,7 @@ import { EMPTY_MACROS, type MathMacros } from './math/documentMacros'
 import { expandDocumentMacros } from './math/expandDocumentMacros'
 import { FAVORITE_FORMULA_LIMIT, RECENT_FORMULA_LIMIT, useFormulaLibrary } from './math/formulaLibrary'
 import { commandStart, suggestFor, type LatexSuggestion } from './math/latexSuggest'
+import { applyLatexBracketKey } from './math/latexBrackets'
 import { spokenFormula } from './math/spokenFormula'
 import FormulaOcrModal from './math/FormulaOcrModal'
 import { useEscapeClose } from './useEscapeClose'
@@ -479,24 +481,42 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
                     applySpoken()
                     return
                   }
-                  if (suggestions.length === 0) return
-                  if (e.key === 'ArrowDown') {
+                  if (suggestions.length > 0) {
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault()
+                      setAcIndex((i) => (i + 1) % suggestions.length)
+                      return
+                    }
+                    if (e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      setAcIndex((i) => (i - 1 + suggestions.length) % suggestions.length)
+                      return
+                    }
+                    if (e.key === 'Enter' || e.key === 'Tab') {
+                      e.preventDefault()
+                      // 列表可能刚变短（点了分类面板里的符号、或改了 tex），acIndex 可能越界 —— 兜一下，
+                      // 否则 s 是 undefined，下面取 s.latex 直接抛 TypeError（这一下插入就失灵了）
+                      const s = suggestions[acIndex] ?? suggestions[0]
+                      if (s) acceptSuggestion(s)
+                      return
+                    }
+                    if (e.key === 'Escape') {
+                      // 只收起补全，不要把弹窗关掉
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setAcDismissed(true)
+                      return
+                    }
+                  }
+                  const ta = e.currentTarget
+                  const bracket = applyLatexBracketKey(e, tex, ta.selectionStart ?? tex.length, ta.selectionEnd ?? tex.length)
+                  if (bracket) {
                     e.preventDefault()
-                    setAcIndex((i) => (i + 1) % suggestions.length)
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault()
-                    setAcIndex((i) => (i - 1 + suggestions.length) % suggestions.length)
-                  } else if (e.key === 'Enter' || e.key === 'Tab') {
-                    e.preventDefault()
-                    // 列表可能刚变短（点了分类面板里的符号、或改了 tex），acIndex 可能越界 —— 兜一下，
-                    // 否则 s 是 undefined，下面取 s.latex 直接抛 TypeError（这一下插入就失灵了）
-                    const s = suggestions[acIndex] ?? suggestions[0]
-                    if (s) acceptSuggestion(s)
-                  } else if (e.key === 'Escape') {
-                    // 只收起补全，不要把弹窗关掉
-                    e.preventDefault()
-                    e.stopPropagation()
-                    setAcDismissed(true)
+                    flushSync(() => {
+                      update(bracket.value)
+                      setCaret(bracket.selectionStart)
+                    })
+                    ta.setSelectionRange(bracket.selectionStart, bracket.selectionEnd)
                   }
                 }}
               />

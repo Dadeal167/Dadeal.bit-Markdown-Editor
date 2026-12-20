@@ -1787,6 +1787,20 @@ textarea::placeholder {
   cursor: default;
 }
 
+.zh-codeblock__wrap--active {
+  border-color: var(--zh-blue);
+  background: var(--zh-blue-soft);
+  color: var(--zh-blue);
+  opacity: 1;
+}
+
+.zh-codeblock[data-wrap='true'] pre,
+.zh-codeblock[data-wrap='true'] code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .zh-codeblock__lang {
   display: inline-flex;
   align-items: center;
@@ -2534,6 +2548,15 @@ textarea::placeholder {
   max-height: 90vh;
 }
 
+.zh-lightbox__stage {
+  max-width: 92vw;
+  max-height: 82vh;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+}
+
 .zh-lightbox__img {
   display: block;
   max-width: 92vw;
@@ -2544,12 +2567,14 @@ textarea::placeholder {
   border-radius: 8px;
   background: var(--zh-card);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease;
 }
 
 .zh-lightbox__close {
   position: absolute;
   top: -12px;
   right: -12px;
+  z-index: 2;
   width: 32px;
   height: 32px;
   border: 1px solid var(--zh-line);
@@ -2569,21 +2594,60 @@ textarea::placeholder {
 
 .zh-lightbox__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  max-width: 80vw;
+  gap: 8px 10px;
+  max-width: 86vw;
   padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(20, 24, 34, 0.78);
+  background: rgba(20, 24, 34, 0.84);
   color: #edf2fc;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.zh-lightbox__caption {
+  max-width: 32vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .zh-lightbox__size {
   color: #a8b7d4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.zh-lightbox__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.zh-lightbox__btn {
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #edf2fc;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.zh-lightbox__btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.zh-lightbox__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.zh-lightbox__zoom {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
 }
 
 @media print {
@@ -2626,9 +2690,21 @@ textarea::placeholder {
   white-space: nowrap;
 }
 
-.zh-tablemenu__btn:hover:not(:disabled) {
+.zh-tablemenu__btn:hover:not(:disabled),
+.zh-tablemenu__btn--active {
   background: var(--zh-hover);
   color: var(--zh-blue);
+}
+
+.zh-tablemenu__btn--active {
+  font-weight: 600;
+}
+
+.zh-tablemenu__sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--zh-line);
 }
 
 .zh-tablemenu__btn:disabled {
@@ -4710,9 +4786,58 @@ a.zh-btn-solid {
 }
 
 @media print {
-  .zh-md-drop-overlay {
+  .zh-md-drop-overlay,
+  .zh-read-progress,
+  .zh-back-to-top {
     display: none !important;
   }
+}
+
+.zh-read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 60;
+  pointer-events: none;
+  background: transparent;
+}
+
+.zh-read-progress__bar {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: var(--zh-blue);
+  opacity: 0.85;
+  will-change: transform;
+}
+
+.zh-back-to-top {
+  position: fixed;
+  right: 20px;
+  bottom: 66px;
+  z-index: 36;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--zh-line);
+  border-radius: 999px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.zh-back-to-top:hover {
+  border-color: var(--zh-blue);
+  color: var(--zh-blue);
+  transform: translateY(-2px);
 }
 
 /* ============ 截图识别公式（OCR → LaTeX）弹窗 ============ */

@@ -19,7 +19,6 @@ import StatusBar, { type CloudSaveState } from './StatusBar'
 import { readZhihuShare, zhihuImportUrl } from './zhihuImport'
 import EditorContextMenu from './EditorContextMenu'
 import SelectionBubbleBar from './SelectionBubbleBar'
-import MathInlinePopover from './MathInlinePopover'
 import { loadAutoFadeChrome, saveAutoFadeChrome, useAutoFadeChrome } from './useAutoFadeChrome'
 import { useLaunchConfig } from './useLaunchConfig'
 import { useEditorShortcuts } from './useEditorShortcuts'
@@ -136,6 +135,7 @@ const ArtworkPreview = lazy(() => import('./artwork/ArtworkDialog').then(module 
 const WorkspaceRenameModal = lazy(() => import('./workspace/WorkspacePanel').then(module => ({ default: module.WorkspaceRenameModal })))
 const ZhihuImportModal = lazy(() => import('./ZhihuImportModal'))
 const MathModal = lazy(() => import('./MathModal'))
+const MathInlinePopover = lazy(() => import('./MathInlinePopover'))
 const TableModal = lazy(() => import('./TableModal'))
 const PlotDialog = lazy(() => import('./plots/PlotDialog'))
 const LinkModal = lazy(() => import('./LinkModal'))
@@ -289,7 +289,7 @@ export default function DadealbitEditor() {
   const draftRevisions = useRef(new Map<string, number>())
   const draftRevision = useRef(0)
   const [pendingDraftIds, setPendingDraftIds] = useState<ReadonlySet<string>>(() => new Set())
-  const { ids: openDocumentIds, capture: captureDocumentView, restore: restoreDocumentView, close: closeDocumentView, reorder: reorderDocumentTabs } =
+  const { ids: openDocumentIds, capture: captureDocumentView, restore: restoreDocumentView, close: closeDocumentView, closeMany: closeDocumentViews, reorder: reorderDocumentTabs } =
     useDocumentTabs(LOCAL_FILE_EDITING, docs, currentId)
   const displayedDoc = useRef(currentId)
   const [markdownInput, setMarkdownInput] = useState(true)
@@ -429,6 +429,7 @@ export default function DadealbitEditor() {
   const [hasSelection, setHasSelection] = useState(false)
   const [selectionWordCount, setSelectionWordCount] = useState(0)
   const [droppingMd, setDroppingMd] = useState(false)
+  const [scrollState, setScrollState] = useState({ progress: 0, showTop: false })
   const [saveFailed, setSaveFailed] = useState(false)
   const saveFailedRef = useRef(false)
   const [theme, setTheme] = useState<Theme>(() => loadTheme())
@@ -1137,6 +1138,22 @@ export default function DadealbitEditor() {
     closeDocumentView(id)
   }, [closeDocumentView, openDocumentIds, switchDoc])
 
+  const closeOtherDocumentTabs = useCallback((keepId: string) => {
+    const others = openDocumentIds.filter((id) => id !== keepId)
+    if (!others.length) return
+    if (currentIdRef.current !== keepId && !switchDoc(keepId)) return
+    closeDocumentViews(others)
+  }, [closeDocumentViews, openDocumentIds, switchDoc])
+
+  const closeRightDocumentTabs = useCallback((id: string) => {
+    const index = openDocumentIds.indexOf(id)
+    if (index < 0) return
+    const rightIds = openDocumentIds.slice(index + 1)
+    if (!rightIds.length) return
+    if (rightIds.includes(currentIdRef.current) && !switchDoc(id)) return
+    closeDocumentViews(rightIds)
+  }, [closeDocumentViews, openDocumentIds, switchDoc])
+
   /** 新建一篇空文档并切过去（示例内容只留给第一次打开时的第一篇） */
   const createDraft = useCallback((name: string, folderId?: string) => {
     const ed = editorRef.current
@@ -1165,6 +1182,32 @@ export default function DadealbitEditor() {
   const selectedDraftFolder = sidebarTab === 'library' && folderFilter && folders.some(({ id }) => id === folderFilter)
     ? folderFilter : undefined
   const createDocument = useCallback(() => createDraft('', selectedDraftFolder), [createDraft, selectedDraftFolder])
+
+  const duplicateDocument = useCallback((id: string) => {
+    if (isDocStoreLoading()) { flash('文档库正在加载。请稍后重试。'); return false }
+    const snapshot = snapshotDocuments()
+    const source = snapshot.find((doc) => doc.id === id && !doc.trashedAt)
+    if (!source) return false
+    const baseName = source.title.trim() || docLabel(source)
+    const copyTitle = `${baseName}（副本）`
+    const fresh: Doc = { ...createDoc(copyTitle, source.md), folderId: source.folderId }
+    if (!writeStore([fresh, ...snapshot], fresh.id)) {
+      flash('复制失败：浏览器无法保存文档，请检查可用存储空间。')
+      return false
+    }
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    titleRef.current = fresh.title
+    setTitle(fresh.title)
+    mdRef.current = fresh.md
+    setSavedAt(fresh.at)
+    const ed = editorRef.current
+    if (ed) {
+      actions.setMarkdown(ed, fresh.md)
+      scanIssues()
+    }
+    flash(`已创建副本「${fresh.title}」`)
+    return true
+  }, [flash, scanIssues, snapshotDocuments, writeStore])
 
   const applyArtworkToDraft = useCallback((artwork: ArtworkImage, targetId: string) => {
     if (isDocStoreLoading()) return '文档库仍在加载，请稍后重试。'
@@ -2863,6 +2906,32 @@ export default function DadealbitEditor() {
     }
   }, [editor, commandPaletteMode, insertCommands, reading, slashChoice, slashMatch])
 
+  /* 长文阅读进度条与「回到顶部」按钮状态（rAF 节流 + passive 监听） */
+  useEffect(() => {
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      const scrollY = window.scrollY || document.documentElement.scrollTop || 0
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+      const progress = maxScroll > 200 ? Math.min(1, Math.max(0, scrollY / maxScroll)) : 0
+      const showTop = scrollY > 600
+      setScrollState((prev) =>
+        Math.abs(prev.progress - progress) < 0.005 && prev.showTop === showTop
+          ? prev
+          : { progress, showTop },
+      )
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
+    measure()
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule, { passive: true })
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [currentId, reading])
+
   const confirmMath = useCallback(
     (latex: string, display: boolean) => {
       const ed = editorRef.current
@@ -2887,6 +2956,22 @@ export default function DadealbitEditor() {
 
   return (
     <div ref={editorPage} className="editor-page" data-reading={reading || undefined} data-effect-ui={LOCAL_FILE_EDITING || undefined}>
+      {scrollState.progress > 0.01 && (
+        <div className="zh-read-progress" aria-hidden="true">
+          <div className="zh-read-progress__bar" style={{ transform: `scaleX(${scrollState.progress})` }} />
+        </div>
+      )}
+      {scrollState.showTop && (
+        <button
+          type="button"
+          className="zh-back-to-top"
+          title="回到顶部"
+          aria-label="回到顶部"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        >
+          ↑
+        </button>
+      )}
       {droppingMd && (
         <div className="zh-md-drop-overlay" aria-hidden="true">
           <div className="zh-md-drop-overlay__card">
@@ -2899,7 +2984,7 @@ export default function DadealbitEditor() {
         onColor={applyTextColor} onClearColor={clearTextColor} onLink={(text) => { setLinkText(text); setLinkOpen(true) }}
         onAcademic={handlers.openAcademicAssistant} onSpeak={speakWithPet} onClearFormat={api.clearFormat} />}
       {!reading && quickMath && quickMath.guard.documentId === currentId && quickMath.guard.editor === editor &&
-        <MathInlinePopover key={quickMath.guard.pos} anchor={quickMath.anchor} initialLatex={quickMath.latex} initialDisplay={quickMath.display}
+        <Suspense fallback={null}><MathInlinePopover key={quickMath.guard.pos} anchor={quickMath.anchor} initialLatex={quickMath.latex} initialDisplay={quickMath.display}
           macros={documentMacros(quickMath.guard.doc).macros} onClose={closeQuickMath}
           onCommit={(latex, display, focus) => {
             applyGuardedMath(quickMath.guard, latex, display)
@@ -2911,7 +2996,7 @@ export default function DadealbitEditor() {
               setMathOpen(true)
             }
             closeQuickMath(false)
-          }} />}
+          }} /></Suspense>}
       {commandPaletteMode && <CommandPalette items={paletteItems} onClose={() => setCommandPaletteMode(false)} />}
       {slashMatch && !commandPaletteMode && !reading && <SlashCommandMenu items={insertCommands} query={slashMatch.query}
         anchor={slashMatch.anchor} listId="zh-slash-command-list" selectedIndex={slashIndex(slashMatch)}
@@ -2991,7 +3076,8 @@ export default function DadealbitEditor() {
         }
         saveMenu={<SaveMenu onPick={chooseSaveFormat} onPreflight={handlers.openExportPreflight} localFileName={localFile?.handle.name} />}
         documentTabs={LOCAL_FILE_EDITING && !reading ? <DocumentTabs currentId={currentId} onSelect={switchDoc}
-          onClose={closeDocumentTab} onReorder={reorderDocumentTabs} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
+          onClose={closeDocumentTab} onCloseOthers={closeOtherDocumentTabs} onCloseRight={closeRightDocumentTabs}
+          onDuplicate={duplicateDocument} onReorder={reorderDocumentTabs} onCreate={createDocument} tabs={openDocumentIds.flatMap((id) => {
             const doc = activeDocs.find((item) => item.id === id)
             if (!doc) return []
             const file = localFiles.get(id)
@@ -3099,7 +3185,7 @@ export default function DadealbitEditor() {
               trashed={docs.filter((doc) => doc.trashedAt)} currentId={currentId} currentTitle={title}
               folders={folders} folderFilter={folderFilter} onFolderSelect={setFolderFilter} onSaveFolder={saveFolder}
               onDeleteFolder={removeFolder} onMoveDocument={moveDocument} onNavigate={afterSidebarNavigate}
-              onSwitch={switchDoc} onCreate={createDocument}
+              onSwitch={switchDoc} onCreate={createDocument} onDuplicate={duplicateDocument}
               onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder)}
               showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
               onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}

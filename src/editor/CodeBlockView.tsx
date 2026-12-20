@@ -20,6 +20,7 @@ import { QUANTITY_LANGUAGE } from './math/quantity'
 export default function CodeBlockView({ node, getPos, updateAttributes, editor }: NodeViewProps) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [wrapped, setWrapped] = useState(false)
   const [showConfiguration, setShowConfiguration] = useState(false)
   const [invalidWidget, setInvalidWidget] = useState(false)
   const copyTimer = useRef<number | undefined>(undefined)
@@ -116,9 +117,23 @@ export default function CodeBlockView({ node, getPos, updateAttributes, editor }
   const current = resolveLanguage(language)
   const showCopy = !(isWidget && !showConfiguration && !invalidWidget)
 
+  const showWrap = showCopy && !isQuantity && !isWidget
+
   return (
-    <NodeViewWrapper className="zh-codeblock" data-language={language ?? ''} data-diagram-ready={activePreview?.image ? 'true' : undefined} ref={wrapRef}>
+    <NodeViewWrapper className="zh-codeblock" data-language={language ?? ''} data-wrap={wrapped ? 'true' : undefined} data-diagram-ready={activePreview?.image ? 'true' : undefined} ref={wrapRef}>
       <div className="zh-codeblock__bar" contentEditable={false}>
+        {showWrap && (
+          <button
+            type="button"
+            className={`zh-codeblock__copy zh-codeblock__wrap${wrapped ? ' zh-codeblock__wrap--active' : ''}`}
+            title={wrapped ? '取消长行自动换行' : '开启长行自动换行'}
+            aria-pressed={wrapped}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setWrapped((v) => !v)}
+          >
+            {wrapped ? '不折行' : '折行'}
+          </button>
+        )}
         {showCopy && (
           <button
             type="button"

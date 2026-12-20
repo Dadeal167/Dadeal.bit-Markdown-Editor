@@ -77,6 +77,12 @@ export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string
     setOpenIds((open) => open.filter((item) => item !== id))
   }, [])
 
+  const closeMany = useCallback((targets: readonly string[]) => {
+    const drop = new Set(targets)
+    for (const id of drop) views.current.delete(id)
+    setOpenIds((open) => open.filter((item) => !drop.has(item)))
+  }, [])
+
   const reorder = useCallback((source: string, target: string, after: boolean) => {
     if (source === target || !ids.includes(source) || !ids.includes(target)) return
     const next = ids.filter(id => id !== source)
@@ -84,5 +90,5 @@ export function useDocumentTabs(enabled: boolean, docs: Doc[], currentId: string
     setOpenIds(next)
   }, [ids])
 
-  return { ids, capture, restore, close, reorder }
+  return { ids, capture, restore, close, closeMany, reorder }
 }

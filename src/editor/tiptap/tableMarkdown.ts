@@ -1,6 +1,38 @@
 import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model'
-import { Table, TableView } from '@tiptap/extension-table'
+import { Table, TableCell, TableHeader, TableView } from '@tiptap/extension-table'
 import { decodeObjectCaption, objectId } from './objectMarkup'
+
+export type TableColumnAlign = 'left' | 'center' | 'right'
+
+function readCellAlign(el: HTMLElement): TableColumnAlign | null {
+  const raw = (el.style.textAlign || el.getAttribute('align') || '').trim().toLowerCase()
+  return raw === 'left' || raw === 'center' || raw === 'right' ? raw : null
+}
+
+const cellAlignAttrs = {
+  align: {
+    default: null as TableColumnAlign | null,
+    parseHTML: (el: HTMLElement) => readCellAlign(el),
+    renderHTML: (attrs: Record<string, unknown>) => {
+      const align = attrs.align
+      return align === 'left' || align === 'center' || align === 'right'
+        ? { style: `text-align: ${align}` }
+        : {}
+    },
+  },
+}
+
+export const AlignedTableCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...cellAlignAttrs }
+  },
+})
+
+export const AlignedTableHeader = TableHeader.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...cellAlignAttrs }
+  },
+})
 
 export class CaptionedTableView extends TableView {
   constructor(...args: ConstructorParameters<typeof TableView>) {

@@ -22,6 +22,7 @@ interface Props {
   onNavigate(): void
   onSwitch(id: string): void
   onCreate(): void
+  onDuplicate?(id: string): boolean
   onCreateFromTemplate(template: DocumentTemplate): void
   showTemplatesFirst: boolean
   draftBackup: ReturnType<typeof useDraftBackup>
@@ -87,6 +88,7 @@ export default function DocumentLibrary({
   onNavigate,
   onSwitch,
   onCreate,
+  onDuplicate,
   onCreateFromTemplate,
   showTemplatesFirst,
   draftBackup,
@@ -272,6 +274,11 @@ export default function DocumentLibrary({
                 {!d.trashedAt && <button type="button" className="zh-docmenu__pin" aria-pressed={pinned.has(d.id)}
                   aria-label={`置顶 ${docLabel(d)}`} onClick={() => togglePinned(d.id)}>
                   {pinned.has(d.id) ? '已置顶' : '置顶'}
+                </button>}
+                {!d.trashedAt && onDuplicate && <button type="button" className="zh-docmenu__pin"
+                  title="复制为新文档副本" aria-label={`创建副本：${docLabel(d)}`}
+                  onClick={() => { if (onDuplicate(d.id)) onNavigate() }}>
+                  副本
                 </button>}
                 {!d.trashedAt && <FolderPicker folders={folders} folderId={d.folderId} label={'移到文件夹：' + docLabel(d)}
                   onMove={(folderId) => onMoveDocument(d.id, folderId)} />}

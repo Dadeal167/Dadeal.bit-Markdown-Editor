@@ -5,6 +5,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { diffArrays } from 'diff'
 import { loadFormulaOcrConfig, type FormulaOcrConfig } from '../math/formulaOcr'
+import { insertMarkdownFragment } from '../editorActions'
 import {
   applyProposal, applyProposals, ASSISTANT_PROVIDER_PRESETS, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
   MAX_ASSISTANT_INPUT, readAssistantSession, readDiagnostics, readProposals, requestAssistant, requestAssistantQuestion, sameSelection, saveAssistantSession,
@@ -601,6 +602,7 @@ export default function AcademicAssistantDrawer({
           {askBusy && <button type="button" className="zh-btn-plain" onClick={stop}>停止生成</button>}
         </div>
         {askError && <p role="alert">{askError}</p>}
+        {notice && <p role="status">{notice}</p>}
         {(askHistory.length > 0 || askPartial) && (
           <div className="zh-ai-ask-thread" data-ai-ask-thread>
             {askHistory.map((msg, idx) => (
@@ -616,6 +618,21 @@ export default function AcademicAssistantDrawer({
                 )}
                 {msg.role === 'assistant' && (
                   <div className="zh-ai-actions">
+                    <button
+                      type="button"
+                      className="zh-btn-solid"
+                      disabled={!editor.isEditable || editor.isDestroyed}
+                      title="将回答（含公式与排版）插入到正文当前位置下方"
+                      onClick={() => {
+                        if (insertMarkdownFragment(editor, msg.content, { afterSelection: true })) {
+                          setNotice('已插入正文（可按 Ctrl+Z 撤销）。')
+                        } else {
+                          setNotice('当前文档不可编辑，无法插入。')
+                        }
+                      }}
+                    >
+                      插入正文
+                    </button>
                     <button
                       type="button"
                       className="zh-btn-plain"

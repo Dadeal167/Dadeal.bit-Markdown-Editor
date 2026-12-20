@@ -1,10 +1,24 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
+import { applyLatexBracketKey } from './math/latexBrackets'
+import type { LatexSuggestion } from './math/latexSuggest'
 import { repairLatex, rendersOk } from './math/latexRepair'
 import type { MathMacros } from './math/documentMacros'
 import { renderKatex } from './tiptap/MathNode'
 import { placeEditorFloat } from './flowInteractions'
 import './flowPanels.css'
+
+type LatexSuggestModule = typeof import('./math/latexSuggest')
+let suggestModCache: LatexSuggestModule | null = null
+let suggestModPromise: Promise<LatexSuggestModule> | null = null
+function loadSuggestModule(): Promise<LatexSuggestModule> {
+  if (suggestModCache) return Promise.resolve(suggestModCache)
+  suggestModPromise ??= import('./math/latexSuggest').then((mod) => {
+    suggestModCache = mod
+    return mod
+  })
+  return suggestModPromise
+}
 
 interface Props {
   anchor: HTMLElement
@@ -20,16 +34,58 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
   const [latex, setLatex] = useState(initialLatex)
   const [display, setDisplay] = useState(initialDisplay)
   const [copied, setCopied] = useState(false)
+  const [suggestMod, setSuggestMod] = useState<LatexSuggestModule | null>(() => suggestModCache)
+  const [caret, setCaret] = useState(initialLatex.length)
+  const [acIndex, setAcIndex] = useState(0)
+  const [acDismissed, setAcDismissed] = useState(true)
   const copyTimer = useRef<number | undefined>(undefined)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
+
+  useEffect(() => {
+    if (suggestMod) return
+    let active = true
+    void loadSuggestModule().then((mod) => { if (active) setSuggestMod(mod) }).catch(() => {})
+    return () => { active = false }
+  }, [suggestMod])
+
+  const suggestions = useMemo(
+    () => (acDismissed || !suggestMod ? [] : suggestMod.suggestFor(latex, caret, 3)),
+    [acDismissed, suggestMod, latex, caret],
+  )
+  const activeAc = suggestions.length ? Math.min(acIndex, suggestions.length - 1) : 0
+
+  const acceptSuggestion = useCallback((s: LatexSuggestion) => {
+    if (!suggestMod) return
+    const start = suggestMod.commandStart(latex, caret)
+    if (start < 0) return
+    const next = latex.slice(0, start) + s.latex + latex.slice(caret)
+    const brace = s.latex.indexOf('{}')
+    const pos = brace >= 0 ? start + brace + 1 : start + s.latex.length
+    flushSync(() => {
+      setLatex(next)
+      setCaret(pos)
+      setAcDismissed(true)
+      setAcIndex(0)
+    })
+    input.current?.focus({ preventScroll: true })
+    input.current?.setSelectionRange(pos, pos)
+  }, [suggestMod, latex, caret])
+
   const repaired = useMemo(() => repairLatex(latex, display, macros), [latex, display, macros])
   const html = useMemo(() => renderKatex(repaired, display, macros), [repaired, display, macros])
   const valid = repaired.trim() && rendersOk(repaired, display, macros)
-  const latest = useRef({ onCommit, onClose, dirty: false, repaired, display })
+  const latest = useRef({
+    onCommit, onClose, dirty: false, repaired, display,
+    hasSuggestions: false, dismissSuggestions: () => {},
+  })
   const dirty = latex !== initialLatex || display !== initialDisplay
-  latest.current = { onCommit, onClose, dirty, repaired, display }
+  latest.current = {
+    onCommit, onClose, dirty, repaired, display,
+    hasSuggestions: suggestions.length > 0,
+    dismissSuggestions: () => setAcDismissed(true),
+  }
 
   useLayoutEffect(() => {
     const element = panel.current
@@ -61,7 +117,8 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || composing.current) return
       event.preventDefault()
       event.stopPropagation()
-      latest.current.onClose(true)
+      if (latest.current.hasSuggestions) latest.current.dismissSuggestions()
+      else latest.current.onClose(true)
     }, capture)
     position()
     input.current?.focus({ preventScroll: true })
@@ -118,16 +175,72 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
       <button type="button" className="zh-btn-plain" aria-label="关闭公式快编" onClick={() => onClose(true)}>×</button>
     </div>
     <textarea ref={input} rows={1} value={latex} aria-label="LaTeX 源码" spellCheck={false} autoCapitalize="off"
-      onChange={(event) => setLatex(event.target.value)}
+      onChange={(event) => {
+        setLatex(event.target.value)
+        setCaret(event.target.selectionStart ?? event.target.value.length)
+        setAcDismissed(false)
+        setAcIndex(0)
+      }}
+      onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? latex.length)}
+      onClick={(event) => setCaret(event.currentTarget.selectionStart ?? latex.length)}
       onCompositionStart={() => { composing.current = true }}
       onCompositionEnd={() => { composing.current = false }}
       onKeyDown={(event) => {
-        if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || composing.current) return
-        if (display ? (event.ctrlKey || event.metaKey) : !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        if (event.nativeEvent.isComposing || event.keyCode === 229) return
+        if (suggestions.length > 0) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            setAcIndex((i) => (i + 1) % suggestions.length)
+            return
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            setAcIndex((i) => (i - 1 + suggestions.length) % suggestions.length)
+            return
+          }
+          if ((event.key === 'Enter' || event.key === 'Tab') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault()
+            acceptSuggestion(suggestions[activeAc])
+            return
+          }
+        }
+        if (event.key === 'Enter') {
+          if (display ? (event.ctrlKey || event.metaKey) : !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+            event.preventDefault()
+            commit()
+            return
+          }
+        }
+        const ta = event.currentTarget
+        const bracket = applyLatexBracketKey(event, latex, ta.selectionStart ?? latex.length, ta.selectionEnd ?? latex.length)
+        if (bracket) {
           event.preventDefault()
-          commit()
+          flushSync(() => {
+            setLatex(bracket.value)
+            setCaret(bracket.selectionStart)
+          })
+          ta.setSelectionRange(bracket.selectionStart, bracket.selectionEnd)
         }
       }} />
+    {suggestions.length > 0 && (
+      <div className="zh-inline-math-ac" role="listbox" aria-label="LaTeX 补全建议">
+        {suggestions.map((s, idx) => (
+          <button
+            key={s.cmd}
+            type="button"
+            role="option"
+            aria-selected={idx === activeAc}
+            className={`zh-inline-math-ac__item${idx === activeAc ? ' zh-inline-math-ac__item--on' : ''}`}
+            onMouseDown={(e) => { e.preventDefault(); acceptSuggestion(s) }}
+            onMouseEnter={() => setAcIndex(idx)}
+          >
+            <span className="zh-inline-math-ac__face" dangerouslySetInnerHTML={{ __html: renderKatex(s.face, false) }} />
+            <code className="zh-inline-math-ac__cmd">\{s.cmd}</code>
+            <span className="zh-inline-math-ac__label">{s.label}</span>
+          </button>
+        ))}
+      </div>
+    )}
     <div className="zh-inline-math-popover__preview" aria-label="公式实时预览">
       {latex.trim() ? <span dangerouslySetInnerHTML={{ __html: html }} /> : '输入 LaTeX 后可预览'}
     </div>

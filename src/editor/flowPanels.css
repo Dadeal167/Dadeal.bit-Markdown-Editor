@@ -75,6 +75,48 @@
 .zh-inline-math-popover__preview { min-height: 30px; max-height: 8em; padding: 5px; overflow: auto; background: var(--zh-bg); border-radius: 6px; }
 .zh-inline-math-popover__preview .katex-display { margin: .25em 0; }
 .zh-inline-math-popover__hint { margin: 0; color: var(--zh-secondary); }
+.zh-inline-math-ac {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  background: var(--zh-bg);
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+}
+.zh-inline-math-ac__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--zh-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.zh-inline-math-ac__item--on {
+  background: var(--zh-blue-soft);
+}
+.zh-inline-math-ac__face {
+  min-width: 28px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--zh-text);
+}
+.zh-inline-math-ac__cmd {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: var(--zh-blue);
+}
+.zh-inline-math-ac__label {
+  margin-inline-start: auto;
+  font-size: 11px;
+  color: var(--zh-secondary);
+}
 
 @media print {
   .zh-editor-float, .zh-editor-context { display: none !important; }
