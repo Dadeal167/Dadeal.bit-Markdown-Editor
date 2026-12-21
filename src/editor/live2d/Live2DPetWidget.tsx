@@ -16,6 +16,7 @@ import {
   type Live2DPetInstance,
   type RememberedLive2DDirectory,
 } from './loadLive2DRuntime'
+import { readDefaultMood, saveDefaultMood, UNLOCK_KEYS, usePetLock } from './petPreferences'
 import { companionRequest } from './companion'
 import {
   CLOUD_TTS_PRESETS,
@@ -407,6 +408,46 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     }
     preTapMoodRef.current = undefined
   }, [])
+
+  const announceUnlock = useCallback(() => showBubble('桌宠已解锁', '', 2200), [showBubble])
+  const { locked, lock } = usePetLock(announceUnlock)
+  const lockDock = () => {
+    drag.current?.abort()
+    setDraggingDock(false)
+    setDragMode('none')
+    lock()
+    showBubble('桌宠已锁定，按 ' + UNLOCK_KEYS + ' 解锁', '', 4200)
+    const target = drawerOpen ? '[data-assistant-tab-btn="pet"]' : '.zh-statusbar__pet'
+    document.querySelector<HTMLButtonElement>(target)?.focus({ preventScroll: true })
+  }
+
+  const [defaultMood, setDefaultMood] = useState<string | null>(null)
+  const previewMood = useRef<string | null | undefined>(undefined)
+  const idleMood = useRef<string | null>(null)
+  const applyDefaultMood = useCallback((value: string | null) => {
+    clearPreTapRestore()
+    previewMood.current = undefined
+    setDefaultMood(value)
+    const pet = petRef.current
+    if (!pet) return
+    if (value === null) {
+      if (!pet.setEmotion('gentle')) pet.setMood(null)
+    } else {
+      pet.setMood(value || null)
+    }
+    idleMood.current = pet.activeMood
+  }, [clearPreTapRestore])
+
+  // Let temporary expressions finish before returning to the user's idle face.
+  useEffect(() => {
+    if (defaultMood === null || activeMood === idleMood.current || activeMood === previewMood.current ||
+        speakingNow || synthesizing || bubble.visible || !modelInfo) return
+    const timer = window.setTimeout(() => {
+      const pet = petRef.current
+      if (pet && !pet.isSpeaking && preTapMoodRef.current === undefined) pet.setMood(idleMood.current)
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [activeMood, bubble.visible, defaultMood, modelInfo, speakingNow, synthesizing])
 
   const capturePreTapMood = useCallback(() => {
     if (tapRestoreTimerRef.current !== null) {
@@ -1119,15 +1160,17 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               petRef.current?.setViewTransform(1.0, 0)
               setScale(1.0)
               setOffsetY(0)
-              petRef.current?.setEmotion('gentle')
+              applyDefaultMood(readDefaultMood(info))
               showBubble(
-                '模型已就绪！选中正文拖到我身上就能向 AI 提问哦～',
+                '模型已就绪！',
                 `已加载 ${info.name}（Cubism ${info.mocVersion} · ${info.maskCount}遮罩/${info.maskBuffers}缓冲 · ${info.moods.length}表情）`,
                 5500,
               )
             },
             onMoodChange(mood) {
-              if (!cancelled) setActiveMood(mood)
+              if (cancelled) return
+              previewMood.current = undefined
+              setActiveMood(mood)
             },
             onAccessoriesChange(list) {
               if (!cancelled) setActiveAccessories(list)
@@ -1176,9 +1219,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               if (preTapMoodRef.current !== undefined) {
                 scheduleRestoreRef.current(700)
               } else {
+                const token = queueTokenRef.current
+                const mood = petRef.current?.activeMood
                 window.setTimeout(() => {
-                  if (petRef.current && !petRef.current.isSpeaking && preTapMoodRef.current === undefined) {
-                    petRef.current.setEmotion('gentle')
+                  const pet = petRef.current
+                  if (!cancelled && token === queueTokenRef.current && pet && !pet.isSpeaking &&
+                      pet.activeMood === mood && preTapMoodRef.current === undefined) {
+                    pet.setMood(idleMood.current)
                   }
                 }, 900)
               }
@@ -1263,7 +1310,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       }
       setModelInfo(null)
     }
-  }, [open, offlineFile, showBubble, stopSpeechAndQueue])
+  }, [open, offlineFile, showBubble, stopSpeechAndQueue, applyDefaultMood])
 
   // Keep Pixi canvas synced when dock size changes
   useEffect(() => {
@@ -1501,6 +1548,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             <button
               type="button"
               className="db-pet-btn"
+              disabled={locked}
               onClick={() => {
                 setDock(DEFAULT_DOCK)
                 petRef.current?.setViewTransform(1.0, 0)
@@ -1557,7 +1605,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           <div className="db-pet-field">
             <label htmlFor="pet-field-2">缩放倍率 ({scale.toFixed(2)}x)</label>
             <input
-              id="pet-field-2"
+              id="pet-field-2" disabled={locked}
               type="range"
               min={0.5}
               max={2.4}
@@ -1574,7 +1622,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         <div className="db-pet-field">
           <label htmlFor="pet-field-3">上下位置微调 ({offsetY}px)</label>
           <input
-            id="pet-field-3"
+            id="pet-field-3" disabled={locked}
             type="range"
             min={-260}
             max={260}
@@ -1586,6 +1634,12 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               petRef.current?.setViewTransform(undefined, v)
             }}
           />
+        </div>
+        <div className="db-pet-toggle-row db-pet-lock-row">
+          <button type="button" className="db-pet-btn" disabled={locked} onClick={lockDock}>
+            {locked ? '桌宠已锁定' : '锁定桌宠'}
+          </button>
+          <span className="db-pet-hint">鼠标穿透浮窗，仅按 <kbd>{UNLOCK_KEYS}</kbd> 解锁</span>
         </div>
         <div className="db-pet-toggle-row">
           <label>
@@ -1615,12 +1669,31 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             type="button"
             className="db-pet-btn"
             onClick={() => {
-              clearPreTapRestore()
-              petRef.current?.setMood(null)
+              applyDefaultMood(defaultMood)
             }}
           >
             还原表情
           </button>
+        </div>
+        <div className="db-pet-field">
+          <label htmlFor="pet-default-mood">默认表情</label>
+          <select
+            id="pet-default-mood"
+            disabled={!modelInfo?.moods.length}
+            value={defaultMood === null ? 'auto' : 'mood:' + defaultMood}
+            onChange={(event) => {
+              if (!modelInfo) return
+              const value = event.target.value
+              const mood = value === 'auto' ? null : value.slice(5)
+              saveDefaultMood(modelInfo, mood)
+              applyDefaultMood(mood)
+            }}
+          >
+            <option value="auto">自动（优先温柔）</option>
+            <option value="mood:">模型原始表情</option>
+            {modelInfo?.moods.map(name => <option key={name} value={'mood:' + name}>{name}</option>)}
+          </select>
+          <span className="db-pet-hint">按模型保存在本机，加载模型和互动结束后使用。</span>
         </div>
         <div className="db-pet-field">
           <label>面部表情</label>
@@ -1634,7 +1707,9 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                   title={name}
                   onClick={() => {
                     clearPreTapRestore()
-                    petRef.current?.setMood(activeMood === name ? null : name)
+                    const next = activeMood === name ? null : name
+                    petRef.current?.setMood(next)
+                    previewMood.current = next
                   }}
                 >
                   {name.replace(/^星愿-|^表情-/, '')}
@@ -2247,6 +2322,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               height: `${dock.height}px`,
             }}
             data-settings={drawerOpen}
+            data-locked={locked}
             aria-label="Live2D 桌宠"
           >
             <div role="status" aria-hidden={!bubble.visible} className={`db-pet-bubble${bubble.visible ? ' is-visible' : ''}`}>
@@ -2255,6 +2331,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             </div>
 
             <div
+              inert={locked}
               className={`db-pet-stage${modelInfo ? ' is-loaded' : ''}${dragMode === 'folder' ? ' is-dragover' : ''}`}
               onDragOver={(e) => {
                 e.preventDefault()
@@ -2275,43 +2352,52 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               }}
               onDrop={(e) => void handleDrop(e)}
             >
-              <div
-                className="db-pet-resize-grip"
-                title="拖拽缩放桌宠窗口大小"
-                onPointerDown={startDockResize}
-              >
-                ⤡
-              </div>
-              <div className={`db-pet-top-actions${!modelInfo || speakingNow || synthesizing ? ' is-pinned' : ''}`}>
-                {voiceEnabled && (speakingNow || synthesizing) && (
+              {!locked && <>
+                <div
+                  className="db-pet-resize-grip"
+                  title="拖拽缩放桌宠窗口大小"
+                  onPointerDown={startDockResize}
+                >
+                  ⤡
+                </div>
+                <div className={`db-pet-top-actions${!modelInfo || speakingNow || synthesizing ? ' is-pinned' : ''}`}>
+                  {voiceEnabled && (speakingNow || synthesizing) && (
+                    <button
+                      type="button"
+                      className="db-pet-top-btn"
+                      title="停止播放并清空队列"
+                      onClick={stopSpeechAndQueue}
+                    >
+                      停
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="db-pet-top-btn"
-                    title="停止播放并清空队列"
-                    onClick={stopSpeechAndQueue}
+                    aria-expanded={drawerOpen}
+                    data-pet-drawer-toggle
+                    title="打开统一 AI 助手与桌宠设置"
+                    onClick={onToggleDrawer}
                   >
-                    停
+                    设置
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="db-pet-top-btn"
-                  aria-expanded={drawerOpen}
-                  data-pet-drawer-toggle
-                  title="打开统一 AI 助手与桌宠设置"
-                  onClick={onToggleDrawer}
-                >
-                  设置
-                </button>
-                <div
-                  className="db-pet-move-handle"
-                  title="拖拽移动桌宠在屏幕上的位置"
-                  onPointerDown={startDockMove}
-                >
-                  ⋮⋮ 移动
+                  <button type="button" className="db-pet-top-btn db-pet-quick-lock"
+                    title={'锁定桌宠，仅按 ' + UNLOCK_KEYS + ' 解锁'} aria-label="锁定桌宠" onClick={lockDock}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <rect x="5" y="10" width="14" height="11" rx="2" />
+                      <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+                    </svg>
+                  </button>
+                  <div
+                    className="db-pet-move-handle"
+                    title="拖拽移动桌宠在屏幕上的位置"
+                    onPointerDown={startDockMove}
+                  >
+                    ⋮⋮ 移动
+                  </div>
                 </div>
-              </div>
-
+              </>}
               {dragMode === 'text' && (
                 <div className="db-pet-drop-pill" data-pet-drop-pill>
                   松开即可向 AI 提问
@@ -2323,7 +2409,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               {!modelInfo && !autoRestoring && (
                 <div className="db-pet-empty">
                   <h3>Live2D 桌宠（本地自备模型）</h3>
-                  {engineError ? (
+                  {locked ? null : engineError ? (
                     <p role="status">{engineError}</p>
                   ) : (
                     <>
@@ -2351,7 +2437,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                     </>
                   )}
                   <p className="db-pet-hint">
-                    {!voiceEnabled
+                    {locked ? '已锁定，按 ' + UNLOCK_KEYS + ' 解锁' : !voiceEnabled
                       ? '语音功能已关闭（静音模式） · 选中正文拖到这里可直接问 AI'
                       : voiceSource === 'cloud'
                         ? cloudReady

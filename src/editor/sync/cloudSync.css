@@ -56,29 +56,7 @@
 }
 .zh-cloud-conflict pre { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 
-.zh-mobile-math-bar { display: none; }
 @media (pointer: coarse), (max-width: 600px) {
-  .zh-mobile-math-bar {
-    position: fixed;
-    z-index: 31;
-    inset-inline: 0;
-    bottom: max(5.5rem, env(safe-area-inset-bottom));
-    display: flex;
-    justify-content: center;
-    gap: .5rem;
-    padding: .25rem .5rem;
-    background: var(--zh-panel-bg, Canvas);
-    border-top: 1px solid var(--zh-line);
-  }
-  .zh-mobile-math-bar button {
-    min-width: 44px;
-    min-height: 44px;
-    border: 1px solid var(--zh-line);
-    border-radius: .375rem;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
   .zh-cloud-actions button { min-height: 44px; }
 }
 .zh-cloud-sharing--focus {

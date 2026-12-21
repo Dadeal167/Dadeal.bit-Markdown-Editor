@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, MouseEvent } from 'react'
+import { useMediaQuery } from '../useMediaQuery'
 import { IconFormula, IconImage, IconLink, IconTable } from '../icons'
 import { resolveTheme, type Theme } from '../theme'
 import type { ToolbarHandlers } from './toolbarItems'
@@ -17,18 +18,6 @@ const LIQUID_ACTIONS = INSERT_ACTIONS.map(({ id, label, Icon }) => ({ id, label,
 
 type InsertHandlers = Pick<ToolbarHandlers, (typeof INSERT_ACTIONS)[number]['command']>
 type Props = { handlers: InsertHandlers; theme: Theme; focusEditor(): void }
-
-function useMediaQuery(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const media = window.matchMedia(query)
-    const update = () => setMatches(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [query])
-  return matches
-}
 
 export default function MobileInsertTools(props: Props) {
   return useMediaQuery('screen and (max-width: 600px)') ? <InsertDock {...props} /> : null

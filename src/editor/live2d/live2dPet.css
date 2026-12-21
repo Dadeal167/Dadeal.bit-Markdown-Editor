@@ -20,6 +20,21 @@
   font-family: var(--zh-font, system-ui, sans-serif);
 }
 
+.db-pet-dock[data-locked='true'] * {
+  pointer-events: none;
+}
+
+.db-pet-top-actions .db-pet-quick-lock {
+  display: inline-grid;
+  place-items: center;
+  padding-inline: 5px;
+}
+
+/* Do not offer keyboard-only locking to touch-only users. */
+@media (hover: none) and (pointer: coarse) {
+  .db-pet-top-actions .db-pet-quick-lock, .db-pet-panel .db-pet-lock-row { display: none; }
+}
+
 .db-pet-dock.is-dragging {
   transition: none;
   user-select: none;

@@ -1,5 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { useEffect, useState } from 'react'
+import { useMediaQuery } from './useMediaQuery'
+import './mobileMathBar.css'
 
 const templates = [
   { label: '分数', latex: '\\frac{}{}' },
@@ -9,9 +11,16 @@ const templates = [
   { label: '括号', latex: '\\left(\\right)', caret: 6 },
 ]
 
-export default function MobileMathBar({ editor, onChoose }: {
+interface Props {
   editor: Editor; onChoose(latex: string, caret: number): void
-}) {
+}
+
+export default function MobileMathBar(props: Props) {
+  const mobile = useMediaQuery('screen and (pointer: coarse) and (hover: none) and (max-width: 900px)')
+  return mobile ? <TouchMathBar {...props} /> : null
+}
+
+function TouchMathBar({ editor, onChoose }: Props) {
   const [focused, setFocused] = useState(editor.isFocused)
   const [keyboardInset, setKeyboardInset] = useState(0)
   useEffect(() => {

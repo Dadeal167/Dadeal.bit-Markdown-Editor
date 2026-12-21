@@ -22,6 +22,7 @@ export interface Live2DPetStorageAPI {
 }
 
 export interface Live2DModelInfo {
+  modelKey: string
   name: string
   mocVersion: number
   textures: number

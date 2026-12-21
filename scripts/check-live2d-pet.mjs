@@ -203,6 +203,7 @@ async function run(online, local = false) {
       ed.commands.setTextSelection({ from: 1, to: 4 })
     })
     await page.keyboard.press('Shift+ArrowRight')
+    await page.waitForFunction(() => window.__EDITOR__.state.selection.to === 5)
     await readButton.waitFor()
     await readable(readButton)
     const beforeCount = await page.evaluate(() => window.spoken.length)
@@ -224,6 +225,27 @@ async function run(online, local = false) {
     assert.ok(!requests.some(url => /live2d|8765/i.test(url)))
     assert.equal(await page.evaluate(() => !!window.Live2DPetController), false)
     await readable(trigger)
+
+    if (online && !local) {
+      // Reproduce the original bug before opening any lazy cloud-sync UI.
+      const mathBar = page.locator('.zh-mobile-math-bar')
+      const cdp = await page.context().newCDPSession(page)
+      for (const width of [1366, 390]) {
+        await page.setViewportSize({ width, height: 840 })
+        await page.evaluate(() => window.__EDITOR__.commands.focus())
+        await page.waitForFunction(() => window.__EDITOR__.view.hasFocus())
+        assert.equal(await mathBar.count(), 0)
+      }
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+      await mathBar.waitFor()
+      assert.equal(await mathBar.getByRole('button').count(), 5)
+      assert.equal(await mathBar.evaluate(el => getComputedStyle(el).position), 'fixed')
+      await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await mathBar.waitFor({ state: 'detached' })
+      await cdp.detach()
+      await page.setViewportSize({ width: 1366, height: 840 })
+      console.log('PASS desktop formula bar absent, touch shortcuts preserved')
+    }
 
     // Opening AI Assistant on Tab 1 must NOT trigger Live2D loading!
     await aiButton.click()
@@ -435,6 +457,75 @@ async function run(online, local = false) {
     await page.keyboard.press('Escape')
     await drawer.waitFor({ state: 'hidden' })
     await page.waitForFunction(() => document.activeElement?.hasAttribute('data-pet-drawer-toggle'))
+
+    if (online && !local) {
+      await dock.locator('.db-pet-quick-lock').click()
+      const lockedDock = page.locator('.db-pet-dock[data-locked="true"]')
+      await lockedDock.waitFor()
+      assert.equal(await settings.count(), 0)
+      assert.equal(await dock.locator('.db-pet-resize-grip, .db-pet-move-handle').count(), 0)
+      assert.ok(await dock.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return !el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      }))
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Alt+u')
+      await page.keyboard.press('Control+Alt+Shift+u')
+      assert.equal(await lockedDock.count(), 1)
+      await trigger.click()
+      await dock.waitFor({ state: 'detached' })
+      // Use the real controller and mock only the model metadata, without bundling user assets.
+      await page.evaluate(() => {
+        const proto = window.Live2DPetController.prototype
+        const remembered = proto.getRememberedDirectory
+        proto.getRememberedDirectory = function () {
+          window.testPet = this
+          window.loadTestModel = (key, moods = ['眨眼', '害羞', '微笑']) => {
+            this.moodNames = moods
+            this.expressionDefs = new Map(moods.map(name => [name, { Parameters: [] }]))
+            this.callbacks.onModelLoaded({
+              name: '同名模型', modelKey: key, moods, activeAccessories: [], accessories: [],
+              mocVersion: 5, textures: 1, maskCount: 1, maskBuffers: 1,
+            })
+          }
+          return remembered.call(this)
+        }
+      })
+      await trigger.click()
+      await lockedDock.waitFor()
+      await page.waitForFunction(() => !!window.testPet)
+      await page.evaluate(() => window.__EDITOR__.commands.focus())
+      await page.keyboard.press('Control+Alt+u')
+      await settings.waitFor()
+      assert.equal(await page.locator('.zh-modal-mask').count(), 0)
+      await settings.click()
+      const face = drawer.getByLabel('默认表情', { exact: true })
+      await page.evaluate(() => window.loadTestModel('first'))
+      await face.selectOption({ label: '眨眼' })
+      assert.equal(await page.evaluate(() => window.testPet.activeMood), '眨眼')
+      await page.evaluate(() => window.loadTestModel('second'))
+      assert.equal(await page.evaluate(() => window.testPet.activeMood), '微笑')
+      await face.selectOption({ label: '模型原始表情' })
+      assert.equal(await page.evaluate(() => window.testPet.activeMood), null)
+      await face.selectOption({ label: '害羞' })
+      await page.evaluate(() => window.loadTestModel('first'))
+      assert.equal(await page.evaluate(() => window.testPet.activeMood), '眨眼')
+      await page.evaluate(() => {
+        window.testPet.setMood('害羞')
+        window.testPet.callbacks.onSpeechEnd()
+      })
+      await page.waitForFunction(() => window.testPet.activeMood === '眨眼')
+      await page.evaluate(() => window.loadTestModel('first', ['害羞']))
+      assert.equal(await page.evaluate(() => window.testPet.activeMood), null)
+      await drawer.getByRole('button', { name: '锁定桌宠', exact: true }).click()
+      await lockedDock.waitFor()
+      assert.ok(await drawer.getByRole('button', { name: '重置位置' }).isDisabled())
+      await page.keyboard.press('Control+Alt+u')
+      await settings.waitFor()
+      await page.keyboard.press('Escape')
+      await drawer.waitFor({ state: 'hidden' })
+      console.log('PASS shortcut-only lock, click-through, reopen, per-model mood and speech reset')
+    }
 
     // Dark theme contrast & mobile narrow widths & print
     await trigger.click()

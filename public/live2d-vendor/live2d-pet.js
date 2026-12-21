@@ -878,6 +878,7 @@
 
       const info = {
         name: modelLabel,
+        modelKey: JSON.stringify([modelLabel, modelJsonKey, mocBlob.size]),
         mocVersion: mocVer,
         textures: texList.length,
         downscaledCount,
