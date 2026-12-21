@@ -79,6 +79,7 @@ async function run(online, local = false) {
   let ready = false
   const page = await browser.newPage({ viewport: { width: 1366, height: 840 }, reducedMotion: 'reduce', offline: !online })
   page.setDefaultTimeout(12000)
+  const imageCalls = []
   const errors = [], vendor = [], requests = [], api = [], sentences = [], ttsCalls = [], cloudCalls = []
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
   page.on('pageerror', err => errors.push(err.message))
@@ -142,12 +143,22 @@ async function run(online, local = false) {
       cloudCalls.push(route.request().postDataJSON())
       return route.fulfill({ headers, contentType: 'audio/wav', body: silence() })
     }
+    if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      imageCalls.push(route.request().postDataJSON())
+      return route.fulfill({ headers, json: { candidates: [{ content: { parts: [{ text: '图中第二步两边同除以二。' }] }, finishReason: 'STOP' }] } })
+    }
     if (url === 'https://academic.example/v1/chat/completions') {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
       const reqBody = route.request().postDataJSON()
       const sysMsg = reqBody?.messages?.[0]?.content ?? ''
       const userMsg = reqBody?.messages?.at(-1)?.content ?? ''
+      if (Array.isArray(userMsg)) {
+        imageCalls.push(reqBody)
+        return route.fulfill({ headers, json: { choices: [{ message: { content: '看图回答：先移项。' }, finish_reason: 'stop' }] } })
+      }
       if (String(sysMsg).includes('口语化日语台词')) {
         return route.fulfill({
           headers,
@@ -200,9 +211,8 @@ async function run(online, local = false) {
     await page.evaluate(() => {
       const ed = window.__EDITOR__
       ed.view.focus()
-      ed.commands.setTextSelection({ from: 1, to: 4 })
+      ed.commands.setTextSelection({ from: 1, to: 5 })
     })
-    await page.keyboard.press('Shift+ArrowRight')
     await page.waitForFunction(() => window.__EDITOR__.state.selection.to === 5)
     await readButton.waitFor()
     await readable(readButton)
@@ -266,11 +276,19 @@ async function run(online, local = false) {
     if (online) {
       await page.waitForFunction(() => window.Live2DPetController && !document.querySelector('.db-pet-loading'))
       assert.deepEqual(vendor, scripts)
-      assert.ok(await dock.getByText('导入本地文件夹').isEnabled(), await dock.innerText())
     } else {
-      assert.ok((await dock.innerText()).includes('离线单文件'))
       assert.ok(!requests.some(url => /live2d-vendor/i.test(url)))
     }
+    const square = dock.locator('[data-pet-square]')
+    await square.waitFor()
+    assert.equal((await square.boundingBox()).width, 64)
+    assert.equal(await dock.locator('.db-pet-empty').count(), 0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.mouse.move(30, 45, { steps: 5 })
+    await page.waitForFunction(() => Number(document.querySelector('[data-pet-square] ellipse').getAttribute('cx')) < 38)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.waitForFunction(() => Number(document.querySelector('[data-pet-square] ellipse').getAttribute('cx')) === 40.5)
     // Preloaded model shortcut and bottom minibar must NEVER exist
     assert.equal(await page.locator('[data-pet-dev-load]').count(), 0)
     assert.equal(await page.locator('.db-pet-minibar').count(), 0)
@@ -284,6 +302,8 @@ async function run(online, local = false) {
     // Must be unified single drawer (no separate .db-pet-drawer)
     assert.equal(await page.locator('.db-pet-drawer').count(), 0)
     await drawer.locator('[data-pet-settings-panel]').waitFor()
+    if (online) assert.ok(await drawer.getByRole('button', { name: '导入模型', exact: true }).isEnabled())
+    else assert.ok((await drawer.innerText()).includes('离线单文件'))
     const after = await dock.boundingBox()
     assert.ok(after.x < before.x && after.x + after.width <= (await drawer.boundingBox()).x)
     assert.equal(await dock.evaluate(n => getComputedStyle(n).transitionDuration), '0s')
@@ -352,6 +372,70 @@ async function run(online, local = false) {
     await page.keyboard.press('Escape')
     await drawer.waitFor({ state: 'hidden' })
     await select(false)
+
+    // A real browser drag must copy just the selected image and wait for explicit consent.
+    const original = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 320
+      canvas.height = 100
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = 'white'
+      ctx.fillRect(0, 0, 320, 100)
+      ctx.fillStyle = 'black'
+      ctx.font = '28px serif'
+      ctx.fillText('2x + 1 = 5', 20, 52)
+      const src = canvas.toDataURL()
+      window.__EDITOR__.commands.setContent('<p>未选正文</p><p><img src="' + src + '" /></p>')
+      return window.__EDITOR__.getHTML()
+    })
+    const picture = page.locator('.zh-editor-body .ProseMirror img').first()
+    await picture.dragTo(square)
+    const preview = drawer.getByAltText('待提问的题目或解析')
+    await preview.waitFor()
+    assert.equal(await page.evaluate(() => window.__EDITOR__.getHTML()), original)
+    assert.equal(await preview.evaluate(el => el.naturalWidth), 320)
+    assert.equal(imageCalls.length, 0)
+    const provider = drawer.getByRole('combobox', { name: '服务商' })
+    const solve = drawer.getByRole('button', { name: '解这道题' })
+    await provider.selectOption('deepseek')
+    await drawer.getByLabel('API Key', { exact: true }).fill('demo-key')
+    assert.ok(await solve.isDisabled())
+    const settingsFold = drawer.locator('.zh-ai-settings-fold')
+    const expandSettings = async () => {
+      if (await settingsFold.getAttribute('open') === null) await settingsFold.locator('summary').click()
+    }
+    await provider.selectOption('custom')
+    await expandSettings()
+    await drawer.getByLabel('接口地址', { exact: true }).fill('https://academic.example/v1/chat/completions')
+    await drawer.getByLabel('模型', { exact: true }).fill('demo-model')
+    await drawer.getByLabel('API Key', { exact: true }).fill('demo-key')
+    assert.equal(imageCalls.length, 0)
+    await solve.click()
+    const thread = drawer.locator('[data-ai-ask-thread]')
+    await thread.filter({ hasText: '看图回答' }).waitFor()
+    const src = await preview.getAttribute('src')
+    assert.deepEqual(imageCalls[0].messages.at(-1).content, [
+      { type: 'text', text: '解这道题' }, { type: 'image_url', image_url: { url: src } },
+    ])
+    assert.ok(!JSON.stringify(imageCalls).includes('未选正文'))
+    await expandSettings()
+    await provider.selectOption('gemini')
+    await expandSettings()
+    await drawer.getByLabel('API Key', { exact: true }).fill('demo-key')
+    await drawer.getByRole('button', { name: '解释这段解析' }).click()
+    await thread.filter({ hasText: '图中第二步' }).waitFor()
+    assert.equal(imageCalls.length, 2)
+    assert.equal(imageCalls[1].contents.flatMap(m => m.parts).filter(p => p.inlineData).length, 1)
+    assert.deepEqual(imageCalls[1].contents.at(-1).parts, [
+      { text: '解释这段解析' }, { inlineData: { mimeType: 'image/png', data: src.split(',')[1] } },
+    ])
+    await drawer.locator('[data-ai-ask-panel]').getByRole('button', { name: '清空' }).click()
+    assert.equal(await preview.count(), 0)
+    assert.ok(await drawer.locator('[data-ai-ask-send]').isDisabled())
+    await expandSettings()
+    await drawer.getByLabel('API Key', { exact: true }).fill('')
+    await page.keyboard.press('Escape')
+    await drawer.waitFor({ state: 'hidden' })
     await settings.click()
     await drawer.waitFor()
 
@@ -459,6 +543,7 @@ async function run(online, local = false) {
     await page.waitForFunction(() => document.activeElement?.hasAttribute('data-pet-drawer-toggle'))
 
     if (online && !local) {
+      await square.hover()
       await dock.locator('.db-pet-quick-lock').click()
       const lockedDock = page.locator('.db-pet-dock[data-locked="true"]')
       await lockedDock.waitFor()
@@ -502,6 +587,7 @@ async function run(online, local = false) {
       const face = drawer.getByLabel('默认表情', { exact: true })
       await page.evaluate(() => window.loadTestModel('first'))
       await face.selectOption({ label: '眨眼' })
+      assert.equal(await square.count(), 0)
       assert.equal(await page.evaluate(() => window.testPet.activeMood), '眨眼')
       await page.evaluate(() => window.loadTestModel('second'))
       assert.equal(await page.evaluate(() => window.testPet.activeMood), '微笑')

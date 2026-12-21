@@ -25,7 +25,7 @@ interface Props {
   onTabChange?(tab: AssistantTab): void
   petOpen?: boolean
   reading?: boolean
-  droppedAsk?: { id: number; text: string } | null
+  droppedAsk?: { id: number; text: string; image?: string } | null
   onClearDroppedAsk?(): void
   onSpeakAnswer?(text: string): void
   onPetPanelHost?(el: HTMLDivElement | null): void
@@ -97,6 +97,9 @@ export default function AcademicAssistantDrawer({
   const [notice, setNotice] = useState('')
   const [review, setReview] = useState<Review>()
   const [askExcerpt, setAskExcerpt] = useState('')
+  const [askImage, setAskImage] = useState('')
+  const hasSource = Boolean(askImage || askExcerpt.trim())
+  const textOnly = /^deepseek-(chat|reasoner)$/i.test(config.model.trim())
   const [askQuestion, setAskQuestion] = useState('')
   const [askHistory, setAskHistory] = useState<AskMessage[]>([])
   const [askPartial, setAskPartial] = useState('')
@@ -179,10 +182,22 @@ export default function AcademicAssistantDrawer({
     return () => { onPetPanelHost?.(null) }
   }, [onPetPanelHost])
 
-  // When user drags selected text onto the Live2D pet, switch to "拖入提问" mode with the quote loaded
+  useLayoutEffect(() => {
+    setAskImage('')
+    setAskExcerpt('')
+    setAskQuestion('')
+    setAskHistory([])
+    setAskPartial('')
+    setAskError('')
+    setAskBusy(false)
+    return abort
+  }, [documentId, abort])
+
   useEffect(() => {
-    if (!droppedAsk?.text) return
+    if (!droppedAsk?.text && !droppedAsk?.image) return
     abort()
+    publish(undefined)
+    setAskImage(droppedAsk.image ?? '')
     setAskBusy(false)
     setMode('ask')
     setAskExcerpt(droppedAsk.text.slice(0, MAX_ASSISTANT_INPUT))
@@ -190,7 +205,10 @@ export default function AcademicAssistantDrawer({
     setAskHistory([])
     setAskPartial('')
     setAskError('')
-    if (!isConfigured(config)) {
+    if (droppedAsk.image && textOnly) {
+      setSettingsOpen(true)
+      setNotice('图片已载入，请先切换到支持图片的模型。')
+    } else if (!isConfigured(config)) {
       setSettingsOpen(true)
       setNotice('已收到拖入的内容！请先填写上方 API Key（或从公式 OCR 导入），填好后就能直接提问。')
     } else {
@@ -199,7 +217,7 @@ export default function AcademicAssistantDrawer({
       requestAnimationFrame(() => askInputRef.current?.focus({ preventScroll: true }))
     }
     onClearDroppedAsk?.()
-  }, [abort, config, droppedAsk, onClearDroppedAsk])
+  }, [abort, config, droppedAsk, onClearDroppedAsk, publish, textOnly])
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
@@ -298,8 +316,8 @@ export default function AcademicAssistantDrawer({
   async function sendAsk(customQuestion?: string) {
     const target = destination.value
     const excerpt = askExcerpt.trim()
-    if (!excerpt || !target || request.current) return
-    const questionText = (customQuestion ?? askQuestion).trim() || '请简要解释这段内容的核心含义与要点。'
+    if (!canAsk || !target || request.current) return
+    const questionText = (customQuestion ?? askQuestion).trim() || (askImage ? '请解答图中的题目并写出关键步骤。' : '请简要解释这段内容的核心含义与要点。')
     const controller = new AbortController()
     request.current = controller
     foldSettings()
@@ -321,6 +339,7 @@ export default function AcademicAssistantDrawer({
         (partial) => {
           if (request.current === controller) setAskPartial(partial)
         },
+        askImage,
       )
       if (request.current !== controller) return
       setAskHistory((prev) => [...prev, { role: 'assistant', content: answer }])
@@ -429,6 +448,8 @@ export default function AcademicAssistantDrawer({
   const busy = review?.status === 'generating' || askBusy
   const hasText = selected?.hasText && selected.text.length <= MAX_ASSISTANT_INPUT
   const needsKey = destination.value && !['127.0.0.1', 'localhost'].includes(destination.value.endpoint.hostname) && !config.apiKey.trim()
+  const unsupportedImage = Boolean(askImage && textOnly)
+  const canAsk = hasSource && !busy && !!destination.value && !needsKey && !unsupportedImage
   const provider = destination.value?.preset.label ?? ASSISTANT_PROVIDER_PRESETS.find((item) => item.id === config.provider)?.label
   const settingsLabel = config.provider === 'custom' && destination.value
     ? destination.value.endpoint.host : provider
@@ -523,6 +544,8 @@ export default function AcademicAssistantDrawer({
                 onClick={() => {
                   const text = editor.state.doc.textBetween(selected.from, selected.to, '\n', ' ').trim()
                   if (text) {
+                    setAskImage('')
+                    setAskPartial('')
                     setAskExcerpt(text.slice(0, MAX_ASSISTANT_INPUT))
                     setAskHistory([])
                     setAskError('')
@@ -532,12 +555,15 @@ export default function AcademicAssistantDrawer({
                 载入当前选区
               </button>
             )}
-            {askExcerpt && (
+            {hasSource && (
               <button
                 type="button"
                 className="zh-btn-plain"
                 disabled={busy}
                 onClick={() => {
+                  setAskImage('')
+                  setNotice('')
+                  setAskQuestion('')
                   setAskExcerpt('')
                   setAskHistory([])
                   setAskPartial('')
@@ -549,38 +575,45 @@ export default function AcademicAssistantDrawer({
             )}
           </div>
         </div>
-        {askExcerpt ? (
+        {askImage ? (
+          <figure className="zh-ai-ask-image">
+            <img src={askImage} alt="待提问的题目或解析" draggable={false} />
+            <figcaption>{unsupportedImage
+              ? '当前模型仅支持文字，请在上方选择支持图片的视觉模型。'
+              : destination.value && `每次发送时，图片、提问和近期对话将发往 ${destination.value.endpoint.host} · ${destination.value.model}。请确认图片中没有隐私信息。`}</figcaption>
+          </figure>
+        ) : askExcerpt ? (
           <blockquote className="zh-ai-ask-quote" data-ai-ask-quote>
             <AssistantRichText text={askExcerpt} />
           </blockquote>
         ) : (
-          <p>在正文选中任意内容，直接拖到 Live2D 桌宠身上即可提问；也可以先选中正文再点上方「载入当前选区」。</p>
+          <p>把正文图片或选中的文字拖到桌宠上即可提问；也可以先选中正文再点上方「载入当前选区」。</p>
         )}
         <textarea
           ref={askInputRef}
           className="zh-ai-ask-input"
           data-ai-ask-input
-          placeholder="输入你想问的问题（留空直接发送则默认讲解要点），按 Enter 发送，Shift+Enter 换行…"
+          placeholder={askImage ? '例如，第二步为什么能这样变形？按 Enter 发送' : '输入你想问的问题（留空默认讲解要点），按 Enter 发送，Shift+Enter 换行…'}
           value={askQuestion}
           disabled={busy}
           onChange={(e) => setAskQuestion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              if (!busy && askExcerpt.trim() && destination.value && !needsKey) {
+              if (canAsk) {
                 void sendAsk()
               }
             }
           }}
         />
-        {askExcerpt && (
+        {hasSource && (
           <div className="zh-ai-actions">
-            {['讲解一下', '总结要点', '举个例子', '翻译成中文'].map((presetQ) => (
+            {(askImage ? ['解这道题', '解释这段解析', '只给提示'] : ['讲解一下', '总结要点', '举个例子', '翻译成中文']).map((presetQ) => (
               <button
                 key={presetQ}
                 type="button"
                 className="zh-btn-plain"
-                disabled={busy || !destination.value || Boolean(needsKey)}
+                disabled={!canAsk}
                 onClick={() => void sendAsk(presetQ)}
               >
                 {presetQ}
@@ -594,7 +627,7 @@ export default function AcademicAssistantDrawer({
             type="button"
             className="zh-btn-solid"
             data-ai-ask-send
-            disabled={busy || !askExcerpt.trim() || !destination.value || Boolean(needsKey)}
+            disabled={!canAsk}
             onClick={() => void sendAsk()}
           >
             发送提问

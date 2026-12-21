@@ -130,6 +130,17 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.zh-ai-ask-image { margin: 0; overflow-wrap: anywhere; }
+.zh-ai-ask-image img {
+  display: block;
+  width: 100%;
+  max-height: min(24vh, 220px);
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--zh-line);
+  border-radius: 10px;
+}
+.zh-ai-ask-image figcaption { margin-top: 6px; font-size: 12px; line-height: 1.6; }
 .zh-ai-ask-input {
   width: 100%;
   min-height: 58px;

@@ -30,7 +30,25 @@ import {
   type CloudTtsProviderId,
 } from './cloudTts'
 import { isAssistantConfigured, translateTextToSpokenJapanese } from '../ai/academicAssistant'
+import { SquarePet } from './SquarePet'
 import './live2dPet.css'
+
+// Use decoded pixels only. Never follow URLs or trust HTML supplied by a drag.
+function snapshotQuestion(image: HTMLImageElement) {
+  if (!image.isConnected || !image.complete || !image.naturalWidth || !image.naturalHeight) throw new Error()
+  const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error()
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+  const png = canvas.toDataURL('image/png')
+  if (!png.startsWith('data:image/')) throw new Error()
+  return png.length > 4_000_000 ? canvas.toDataURL('image/jpeg', 0.91) : png
+}
 
 export type PetVoiceSource = 'local' | 'cloud' | 'browser'
 
@@ -79,7 +97,7 @@ interface Props {
   drawerPortalHost: HTMLElement | null
   onToggleDrawer(): void
   onCloseDrawer(): void
-  onDropTextToAsk?(text: string): void
+  onDropToAsk?(text: string, image?: string): void
   onClose(): void
 }
 
@@ -253,7 +271,7 @@ async function collectDroppedEntries(entry: FileSystemEntry, prefix = ''): Promi
 }
 
 const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWidget(
-  { open, drawerOpen, drawerPortalHost, onToggleDrawer, onCloseDrawer, onDropTextToAsk, onClose },
+  { open, drawerOpen, drawerPortalHost, onToggleDrawer, onCloseDrawer, onDropToAsk, onClose },
   ref,
 ) {
   const [initialPrefs] = useState(loadPrefs)
@@ -279,7 +297,29 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
   const [dock, setDock] = useState<DockLayout>(() => loadDockLayout())
   const [draggingDock, setDraggingDock] = useState(false)
-  const [dragMode, setDragMode] = useState<'none' | 'folder' | 'text'>('none')
+  const [dragMode, setDragMode] = useState<'none' | 'folder' | 'text' | 'image'>('none')
+  const draggedImage = useRef<HTMLImageElement | null>(null)
+  useEffect(() => {
+    if (!open || !onDropToAsk) return
+    const start = (event: globalThis.DragEvent) => {
+      const target = event.target
+      draggedImage.current = target instanceof HTMLImageElement && target.closest('.zh-editor-body .ProseMirror')
+        ? target : null
+    }
+    const clear = () => {
+      draggedImage.current = null
+      setDragMode('none')
+    }
+    document.addEventListener('dragstart', start, true)
+    document.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', clear)
+    return () => {
+      document.removeEventListener('dragstart', start, true)
+      document.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', clear)
+      draggedImage.current = null
+    }
+  }, [open, onDropToAsk])
   const [loadingMsg, setLoadingMsg] = useState('')
   const [autoRestoring, setAutoRestoring] = useState(() => sessionModelSource !== null)
   const [modelInfo, setModelInfo] = useState<Live2DModelInfo | null>(null)
@@ -1317,7 +1357,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
     if (!petRef.current) return
     const id = requestAnimationFrame(() => petRef.current?.resize())
     return () => cancelAnimationFrame(id)
-  }, [dock.width, dock.height])
+  }, [dock.width, dock.height, modelInfo])
 
   const loadLocalFolder = useCallback(
     async (files: FileList | File[], texCap = maxTex) => {
@@ -1393,6 +1433,20 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       e.stopPropagation()
       setDragMode('none')
 
+      const image = draggedImage.current
+      draggedImage.current = null
+      if (locked) return
+      if (image && onDropToAsk) {
+        try {
+          onDropToAsk('', snapshotQuestion(image))
+          petRef.current?.setEmotion('excited')
+          showBubble('图片已放到提问区，确认后再发送。', '看图提问', 3000)
+        } catch {
+          showBubble('图片未加载或不允许读取，请等图片加载完成，或保存后重新插入。', '无法读取图片', 5000)
+        }
+        return
+      }
+
       // Check for dropped file/folder entries first (Local Live2D model folder import)
       const items = Array.from(e.dataTransfer.items || [])
       const hasFileItem = items.some((item) => item.kind === 'file')
@@ -1412,13 +1466,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
       // Otherwise treat dragged selected text from the editor as a Drag-to-Ask AI question!
       const droppedText = (e.dataTransfer.getData('text/plain') || '').trim()
-      if (droppedText && onDropTextToAsk) {
+      if (droppedText && onDropToAsk) {
         petRef.current?.setEmotion('excited')
         showBubble('收到选中内容啦！请在右侧输入想问的问题～', '拖入提问', 4500)
-        onDropTextToAsk(droppedText)
+        onDropToAsk(droppedText)
       }
     },
-    [loadLocalFolder, onDropTextToAsk, showBubble],
+    [loadLocalFolder, locked, onDropToAsk, showBubble],
   )
 
   // Whole-dock drag-to-move handler
@@ -1491,6 +1545,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
   if (!open) return null
 
+  const { width, height } = modelInfo ? dock : { width: 64, height: 64 }
   const effectiveRight = drawerOpen ? Math.max(dock.right, 464) : dock.right
 
   const activeCloudPreset = cloudTtsPresetFor(cloudConfig.provider)
@@ -1580,7 +1635,16 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           </div>
         ) : (
           <div className="db-pet-hint">
-            支持导入任意含 <code>model3.json</code> 的本地文件夹（Cubism 4/5），文件仅在浏览器本地读取。
+            默认使用小方块。把正文图片或选中文字拖给它即可提问，点击发送才会提交给 AI。
+            {engineError ? <p role="status">{engineError}</p> : (
+              <p>也可导入含 <code>model3.json</code> 的本地文件夹（Cubism 4/5），仅在本机读取。</p>
+            )}
+            {rememberedDir && !engineError && (
+              <button type="button" className="db-pet-btn" data-pet-restore-dir
+                disabled={!engineReady || autoRestoring} onClick={() => void restoreRememberedFolder()}>
+                恢复上次 ({rememberedDir.name})
+              </button>
+            )}
           </div>
         )}
         <div className="db-pet-row">
@@ -2316,11 +2380,12 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           <aside
             className={`db-pet-dock${draggingDock ? ' is-dragging' : ''}`}
             style={{
-              right: `clamp(${drawerOpen ? 464 : 8}px, ${effectiveRight}px, 100vw - ${dock.width + 8}px)`,
-              bottom: `clamp(54px, ${dock.bottom}px, 100dvh - ${dock.height + 8}px)`,
-              width: `${dock.width}px`,
-              height: `${dock.height}px`,
+              right: `clamp(${drawerOpen ? 464 : 8}px, ${effectiveRight}px, 100vw - ${width + 8}px)`,
+              bottom: `clamp(54px, ${dock.bottom}px, 100dvh - ${height + 8}px)`,
+              width: `${width}px`,
+              height: `${height}px`,
             }}
+            data-square={!modelInfo}
             data-settings={drawerOpen}
             data-locked={locked}
             aria-label="Live2D 桌宠"
@@ -2338,7 +2403,10 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                 e.stopPropagation()
                 const types = Array.from(e.dataTransfer.types || [])
                 const isFiles = types.includes('Files')
-                if (isFiles) {
+                if (draggedImage.current) {
+                  e.dataTransfer.dropEffect = 'copy'
+                  setDragMode('image')
+                } else if (isFiles) {
                   setDragMode('folder')
                 } else if (types.includes('text/plain') || types.includes('text/html')) {
                   e.dataTransfer.dropEffect = 'copy'
@@ -2353,14 +2421,14 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               onDrop={(e) => void handleDrop(e)}
             >
               {!locked && <>
-                <div
+                {modelInfo && <div
                   className="db-pet-resize-grip"
                   title="拖拽缩放桌宠窗口大小"
                   onPointerDown={startDockResize}
                 >
                   ⤡
-                </div>
-                <div className={`db-pet-top-actions${!modelInfo || speakingNow || synthesizing ? ' is-pinned' : ''}`}>
+                </div>}
+                <div className={`db-pet-top-actions${speakingNow || synthesizing ? ' is-pinned' : ''}`}>
                   {voiceEnabled && (speakingNow || synthesizing) && (
                     <button
                       type="button"
@@ -2371,7 +2439,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                       停
                     </button>
                   )}
-                  <button
+                  {modelInfo && <button
                     type="button"
                     className="db-pet-top-btn"
                     aria-expanded={drawerOpen}
@@ -2380,7 +2448,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                     onClick={onToggleDrawer}
                   >
                     设置
-                  </button>
+                  </button>}
                   <button type="button" className="db-pet-top-btn db-pet-quick-lock"
                     title={'锁定桌宠，仅按 ' + UNLOCK_KEYS + ' 解锁'} aria-label="锁定桌宠" onClick={lockDock}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -2398,56 +2466,20 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                   </div>
                 </div>
               </>}
-              {dragMode === 'text' && (
+              {(dragMode === 'text' || dragMode === 'image') && (
                 <div className="db-pet-drop-pill" data-pet-drop-pill>
-                  松开即可向 AI 提问
+                  {dragMode === 'image' ? '松开图片，向 AI 提问' : '松开即可向 AI 提问'}
                 </div>
               )}
 
               <canvas ref={canvasRef} className="db-pet-canvas" />
 
-              {!modelInfo && !autoRestoring && (
-                <div className="db-pet-empty">
-                  <h3>Live2D 桌宠（本地自备模型）</h3>
-                  {locked ? null : engineError ? (
-                    <p role="status">{engineError}</p>
-                  ) : (
-                    <>
-                      <p>请拖入或选择你自己的 Live2D 模型文件夹（含 model3.json）。模型仅在本机读取。</p>
-                      <div className="db-pet-empty__actions">
-                        {rememberedDir && (
-                          <button
-                            type="button"
-                            className="db-pet-btn db-pet-btn--primary"
-                            data-pet-restore-dir
-                            onClick={() => void restoreRememberedFolder()}
-                          >
-                            恢复上次 ({rememberedDir.name})
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={`db-pet-btn${rememberedDir ? '' : ' db-pet-btn--primary'}`}
-                          disabled={!engineReady}
-                          onClick={() => void pickPersistentFolder()}
-                        >
-                          导入本地文件夹
-                        </button>
-                      </div>
-                    </>
-                  )}
-                  <p className="db-pet-hint">
-                    {locked ? '已锁定，按 ' + UNLOCK_KEYS + ' 解锁' : !voiceEnabled
-                      ? '语音功能已关闭（静音模式） · 选中正文拖到这里可直接问 AI'
-                      : voiceSource === 'cloud'
-                        ? cloudReady
-                          ? `云端语音已就绪（${activeCloudPreset.shortLabel}） · 选中正文拖到这里可直接问 AI`
-                          : '已选云端语音 · 在设置填入 API Key 即可直接发声'
-                        : companionOnline
-                          ? '本地语音伴侣已连接 · 选中正文拖到这里可直接问 AI'
-                          : '选中正文拖到这里可直接问 AI，可在设置里切换云端语音或连接本地伴侣。'}
-                  </p>
-                </div>
+              {!modelInfo && (
+                <button type="button" className="db-pet-square" disabled={locked} data-pet-drawer-toggle={locked ? undefined : true}
+                  title="拖入正文图片或选中文字提问，点击打开设置" aria-label="小方块桌宠设置"
+                  aria-expanded={drawerOpen} onClick={onToggleDrawer}>
+                  <SquarePet />
+                </button>
               )}
 
               {loadingMsg && <div className="db-pet-loading">{loadingMsg}</div>}

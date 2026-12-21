@@ -235,7 +235,7 @@ export default function DadealbitEditor() {
   const [petOpen, setPetOpen] = useState(false)
   const [assistantTab, setAssistantTab] = useState<AssistantTab>('ai')
   const [petPanelHost, setPetPanelHost] = useState<HTMLDivElement | null>(null)
-  const [droppedAsk, setDroppedAsk] = useState<{ id: number; text: string } | null>(null)
+  const [droppedAsk, setDroppedAsk] = useState<{ id: number; text: string; image?: string } | null>(null)
   const petRef = useRef<Live2DPetHandle | null>(null)
   const pendingPetSpeak = useRef<string | null>(null)
   const attachPet = useCallback((handle: Live2DPetHandle | null) => {
@@ -258,10 +258,10 @@ export default function DadealbitEditor() {
     petRef.current?.onAssistantStatus(status, mode)
   }, [])
   const clearDroppedAsk = useCallback(() => setDroppedAsk(null), [])
-  const handleDropTextToAsk = useCallback((text: string) => {
+  const handleDropToAsk = useCallback((text: string, image?: string) => {
     let clean = text.trim()
     const currentEditor = editorRef.current
-    if (currentEditor && !currentEditor.isDestroyed && !currentEditor.state.selection.empty) {
+    if (!image && currentEditor && !currentEditor.isDestroyed && !currentEditor.state.selection.empty) {
       const { from, to } = currentEditor.state.selection
       const plainSel = currentEditor.state.doc.textBetween(from, to, '\n', ' ').replace(/\s+/g, ' ').trim()
       const draggedNorm = clean.replace(/\s+/g, ' ')
@@ -276,9 +276,9 @@ export default function DadealbitEditor() {
         if (withMath) clean = withMath
       }
     }
-    if (!clean) return
+    if (!clean && !image) return
     if (sidebarDrawer()) setSidebarTab(undefined)
-    setDroppedAsk({ id: Date.now(), text: clean })
+    setDroppedAsk({ id: Date.now(), text: clean, image })
     setAssistantTab('ai')
     setAcademicAssistantOpen(true)
   }, [])
@@ -3532,7 +3532,7 @@ export default function DadealbitEditor() {
             drawerPortalHost={assistantTab === 'pet' ? petPanelHost : null}
             onToggleDrawer={togglePetDrawer}
             onCloseDrawer={closeAcademicAssistant}
-            onDropTextToAsk={handleDropTextToAsk}
+            onDropToAsk={handleDropToAsk}
             onClose={closePet}
           />
         )}

@@ -223,41 +223,51 @@
   opacity: 0.92;
 }
 
-.db-pet-empty {
+
+.db-pet-dock[data-square='true'] .db-pet-stage {
+  overflow: visible;
+  background: transparent;
+  border: none;
+}
+.db-pet-dock[data-square='true'] .db-pet-canvas { position: absolute; visibility: hidden; }
+.db-pet-square {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 25%;
+  background: transparent;
+  color: #343b8a;
+  cursor: pointer;
+  filter: drop-shadow(0 4px 8px rgb(45 34 88 / 16%));
+}
+.db-pet-square svg { display: block; width: 100%; height: 100%; }
+[data-theme='dark'] .db-pet-square { color: #cbc7ff; }
+.db-pet-dock[data-square='true'] .db-pet-top-actions {
+  top: auto;
+  bottom: 100%;
+  right: 0;
+  width: max-content;
+  padding-bottom: 2px;
+}
+@media (hover: hover) {
+  .db-pet-dock[data-square='true']:not(.is-dragging) .db-pet-stage:not(:hover, :focus-within) .db-pet-top-actions:not(.is-pinned) {
+    visibility: hidden;
+  }
+}
+.db-pet-dock[data-square='true'] :is(.db-pet-bubble, .db-pet-drop-pill, .db-pet-loading) {
   position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 36px 16px 20px;
-  overflow-y: auto;
-  justify-content: safe center;
-  gap: 10px;
-  background: var(--pet-surface);
-  opacity: 1;
-}
-
-.db-pet-empty h3 {
+  inset: auto 0 calc(100% + 28px) auto;
+  width: max-content;
+  max-width: min(260px, 80vw);
+  max-height: 25vh;
   margin: 0;
-  font-size: 14px;
-  color: var(--pet-text);
+  white-space: normal;
+  pointer-events: none;
 }
-
-.db-pet-empty p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--pet-muted);
-  line-height: 1.5;
-}
-
-.db-pet-empty__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  justify-content: center;
-}
+.db-pet-dock[data-square='true'] .db-pet-drop-pill { transform: none; }
+.db-pet-dock[data-square='true']:has(.db-pet-drop-pill, .db-pet-loading) .db-pet-bubble { visibility: hidden; }
 
 .db-pet-loading {
   position: absolute;
