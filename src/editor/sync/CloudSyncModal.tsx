@@ -11,6 +11,7 @@ import type { AuthMode, AuthPhase } from './CloudAuthForm'
 import './cloudSync.css'
 
 const CloudAuthForm = lazy(() => import('./CloudAuthForm'))
+const ZhihuAccount = lazy(() => import('./ZhihuAccount'))
 
 interface Props {
   onClose(): void
@@ -252,7 +253,8 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             setMode={setMode} setPhase={setAuthPhase} setError={setError} setFeedback={setFeedback} onDone={finishAuth} />
         </Suspense> : <>
           <div className="zh-cloud-account">
-            <span>{session.user.email}</span>
+            <span>{session.user.email?.endsWith('@login.dadealbit.invalid')
+              ? session.user.user_metadata.full_name || '知乎账号' : session.user.email}</span>
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(async () => {
               const { error } = await client.auth.signOut({ scope: 'local' })
               if (error) throw new Error('无法退出登录，请稍后重试。')
@@ -291,6 +293,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               </div>
             </li>)}
           </ul> : <p className="zh-cloud-note">{items ? '云端还没有保存的文档。' : error ? '云端列表暂不可用。' : '正在读取云端列表…'}</p>}
+          <Suspense fallback={null}><ZhihuAccount key={session.user.id} config={config} token={session.access_token} /></Suspense>
           <section ref={shareSectionRef} className={`zh-cloud-sharing${focusShare ? ' zh-cloud-sharing--focus' : ''}`} aria-label="公开只读分享">
             <h3>公开只读分享链接</h3>
             <p className="zh-cloud-note">生成公开只读链接发给他人，对方免登录即可查看完整公式与排版，也可一键复制到自己的编辑器继续修改。</p>

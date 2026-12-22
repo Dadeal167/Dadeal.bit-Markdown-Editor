@@ -3,6 +3,7 @@ import { isAuthError, type SupabaseClient } from '@supabase/supabase-js'
 import type { CloudSyncConfig } from './cloudClient'
 import { GitHubCat } from '../github/GitHubCat'
 import { attachSteam } from './passwordSteam'
+import { openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
 import './cloudAuth.css'
 
 const RETURN_URL = 'https://dadealbit.xyz/editor/'
@@ -128,7 +129,20 @@ export default function CloudAuthForm({ client, config, mode, phase, focusShare,
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const github = useGitHubEnabled(config, mode === 'login')
-  const disabled = phase !== 'idle'
+  const zhihu = useZhihuAvailable(config, mode === 'login')
+  const [zhihuBusy, setZhihuBusy] = useState(false)
+  const disabled = phase !== 'idle' || zhihuBusy
+
+  const signInWithZhihu = async () => {
+    setZhihuBusy(true)
+    setError('')
+    setFeedback('')
+    try { await openZhihuAuthorization(config) }
+    catch {
+      setError('无法启动知乎登录，请稍后重试。')
+      setZhihuBusy(false)
+    }
+  }
 
   const changeMode = (next: AuthMode) => {
     setMode(next)
@@ -195,6 +209,11 @@ export default function CloudAuthForm({ client, config, mode, phase, focusShare,
     {github && mode === 'login' && <GitHubCat onClick={signInWithGitHub} disabled={disabled}>
       {phase === 'github' ? '正在前往 GitHub…' : '使用 GitHub 登录'}
     </GitHubCat>}
+    {zhihu && <div className="zh-cloud-actions">
+      <button type="button" className="zh-btn-plain" disabled={disabled}
+        onClick={() => void signInWithZhihu()}>{zhihuBusy ? '正在前往知乎…' : '使用知乎登录'}</button>
+      <span className="zh-cloud-note">已有云端草稿时，先登录原账号，再绑定知乎。</span>
+    </div>}
     {mode !== 'recovery' && <div className="zh-cloud-actions">
       {mode === 'login' ? <>
         <button type="button" className="zh-btn-plain" disabled={disabled} onClick={() => changeMode('register')}>注册账号</button>

@@ -227,7 +227,8 @@ export default function DadealbitEditor() {
   const [localFiles, setLocalFiles] = useState(() => new Map<string, LocalMarkdownFile>())
   const [localFilesReady, setLocalFilesReady] = useState(!LOCAL_FILE_EDITING)
   const [zhihuImport, setZhihuImport] = useState<{ address?: string; title?: string; pasteLink?(): void }>()
-  const [cloudOpen, setCloudOpen] = useState(() => Boolean(cloudConfig && new URLSearchParams(location.search).has('code')))
+  const [cloudOpen, setCloudOpen] = useState(() => Boolean(cloudConfig &&
+    ['code', 'zhihu'].some(param => new URLSearchParams(location.search).has(param))))
   const [cloudSaveStatus, setCloudSaveStatus] = useState<{ id: string; value: 'saving' | 'failed' | 'saved' }>()
   const [retryCloudId, setRetryCloudId] = useState<string>()
   const [localConflict, setLocalConflict] = useState<string | null>(null)

@@ -1,0 +1,4 @@
+project_id = "dadealbit-sync"
+
+[functions.zhihu-auth]
+verify_jwt = false

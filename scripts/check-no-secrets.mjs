@@ -178,6 +178,7 @@ const allowed = new Map(Object.entries({
   'remoteImages.ts': ['url'],
   'sync/CloudAuthForm.tsx': ['config.url.replace(/\\/$/'],
   'sync/SharedDocument.tsx': ["cloudConfig.url + '/rest/v1/rpc/read_markdown_share'"],
+  'sync/zhihuClient.ts': ['endpoint(config', 'endpoint(config'],
   'zhihuDesktop.ts': ["'http://127.0.0.1:' + desktop.port + '/' + path"],
   'live2d/companion.ts': ['target.href'],
   'live2d/cloudTts.ts': ['endpoint.href'],
