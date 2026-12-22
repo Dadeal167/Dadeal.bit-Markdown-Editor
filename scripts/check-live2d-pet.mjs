@@ -80,12 +80,14 @@ async function run(online, local = false) {
   const page = await browser.newPage({ viewport: { width: 1366, height: 840 }, reducedMotion: 'reduce', offline: !online })
   page.setDefaultTimeout(12000)
   const imageCalls = []
+  const translations = []
   const errors = [], vendor = [], requests = [], api = [], sentences = [], ttsCalls = [], cloudCalls = []
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
   page.on('pageerror', err => errors.push(err.message))
   page.on('request', req => requests.push(req.url()))
   await page.addInitScript(paper => {
     if (paper) localStorage.setItem('md-editor-bg-v1', JSON.stringify({ color: '#f1f8f2' }))
+    localStorage.setItem('dadealbit-pet-dock-layout-v2', JSON.stringify({ bottom: 99 }))
     window.spoken = []
     Object.defineProperty(window, 'speechSynthesis', { value: {
       getVoices: () => [{ localService: true, lang: 'zh-CN' }],
@@ -135,7 +137,7 @@ async function run(online, local = false) {
       // Even when companion claims dev_live2d_available=true, the editor must NEVER expose a preloaded model button!
       return route.fulfill({ json: { ok: true, dev_live2d_available: true, models: [], samples: [], presets: [] } })
     }
-    if (url === 'https://tts.example/v1/audio/speech') {
+    if (url === 'https://tts.example/v1/audio/speech' || url === 'https://api.fish.audio/v1/tts') {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
       const auth = route.request().headers()['authorization'] || ''
@@ -160,6 +162,10 @@ async function run(online, local = false) {
         return route.fulfill({ headers, json: { choices: [{ message: { content: '看图回答：先移项。' }, finish_reason: 'stop' }] } })
       }
       if (String(sysMsg).includes('口语化日语台词')) {
+        translations.push(userMsg)
+        if (userMsg === '翻译失败测试') return route.fulfill({
+          headers, json: { choices: [{ message: { content: '无法翻译。' }, finish_reason: 'stop' }] },
+        })
         return route.fulfill({
           headers,
           json: {
@@ -527,6 +533,47 @@ async function run(online, local = false) {
       assert.match(cloudCalls[0].input, /こんにちは/)
       await dock.locator('.db-pet-bubble').filter({ hasText: '你好呀，云端语音已经准备就绪' }).waitFor()
 
+      const synthStatus = drawer.locator('[data-pet-synth-status]')
+      const jaToggle = drawer.locator('[data-pet-auto-ja-toggle]')
+      const translated = 'ねえ、エネルギーと質量の関係だよ！すごく大事なんだよっ。'
+      const mixed = '请解释「ありがとう」这句话。'
+      await input.fill(mixed)
+      await start.click()
+      await synthStatus.filter({ hasText: '完成（日语朗读 · 自定义兼容' }).waitFor()
+      assert.equal(translations.at(-1), mixed)
+      assert.equal(cloudCalls.at(-1).input, translated)
+      await dock.locator('.db-pet-bubble').filter({ hasText: mixed }).waitFor()
+
+      await cloudSelect.selectOption('fish')
+      await drawer.locator('[data-pet-cloud-key]').fill('demo-tts-key')
+      const long = '这是一段很长的解答。'.repeat(125) + '结尾不能丢失。'
+      const previous = translations.length
+      await input.fill(long)
+      await start.click()
+      await synthStatus.filter({ hasText: '完成（日语朗读 · Fish Audio' }).waitFor()
+      assert.equal(translations.slice(previous).join(''), long)
+      assert.equal(translations.length - previous, 2)
+      assert.equal(cloudCalls.slice(2).map(call => call.text).join(''), translated.repeat(2))
+      const countBefore = cloudCalls.length
+      await input.fill('翻译失败测试')
+      await start.click()
+      await synthStatus.filter({ hasText: '日语转换失败' }).waitFor()
+      assert.equal(cloudCalls.length, countBefore)
+      await aiTab.click()
+      await expandSettings()
+      await drawer.getByLabel('API Key', { exact: true }).fill('')
+      await petTab.click()
+      await input.fill('本次只朗读中文原文。')
+      await start.click()
+      await synthStatus.filter({ hasText: '配置翻译模型' }).waitFor()
+      assert.equal(cloudCalls.length, countBefore)
+      await jaToggle.uncheck()
+      await start.click()
+      await synthStatus.filter({ hasText: '完成（Fish Audio' }).waitFor()
+      assert.equal(cloudCalls.at(-1).text, '本次只朗读中文原文。')
+      await jaToggle.check()
+      console.log('PASS Japanese before cloud speech, mixed language, long text, Fish, no fallback and manual opt-out')
+
       // Switch back to Local Companion mode for dark-theme contrast checks
       await localBtn.click()
       await status.waitFor()
@@ -588,6 +635,30 @@ async function run(online, local = false) {
       await page.evaluate(() => window.loadTestModel('first'))
       await face.selectOption({ label: '眨眼' })
       assert.equal(await square.count(), 0)
+      const pin = drawer.locator('[data-pet-pin-bottom]')
+      assert.ok(await pin.isChecked())
+      const expectDocked = async () => page.waitForFunction(() => {
+        const top = document.querySelector('.zh-statusbar').getBoundingClientRect().top
+        return ['.db-pet-dock','.db-pet-stage','.db-pet-canvas'].every(s =>
+          Math.abs(document.querySelector(s).getBoundingClientRect().bottom - top) <= 1)
+      })
+      await expectDocked()
+      const canvas = dock.locator('.db-pet-canvas')
+      const height = (await canvas.boundingBox()).height
+      await page.evaluate(() => {
+        document.querySelector('.zh-statusbar').style.height = '72px'
+        document.querySelector('.db-pet-bubble span').textContent = '气泡换行'.repeat(90)
+      })
+      await expectDocked()
+      assert.equal((await canvas.boundingBox()).height, height)
+      await page.setViewportSize({ width: 1210, height: 690 })
+      await expectDocked()
+      await pin.uncheck()
+      await page.evaluate(() => document.querySelector('.zh-statusbar').style.removeProperty('height'))
+      await pin.check()
+      await page.setViewportSize({ width: 1366, height: 840 })
+      await expectDocked()
+      console.log('PASS real Live2D canvas aligned across status bar resize, speech and pin toggles')
       assert.equal(await page.evaluate(() => window.testPet.activeMood), '眨眼')
       await page.evaluate(() => window.loadTestModel('second'))
       assert.equal(await page.evaluate(() => window.testPet.activeMood), '微笑')

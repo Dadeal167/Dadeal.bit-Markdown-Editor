@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type DragEvent,
@@ -29,7 +30,7 @@ import {
   type CloudTtsConfig,
   type CloudTtsProviderId,
 } from './cloudTts'
-import { isAssistantConfigured, translateTextToSpokenJapanese } from '../ai/academicAssistant'
+import { isAssistantConfigured, readAssistantSession, translateTextToSpokenJapanese } from '../ai/academicAssistant'
 import { SquarePet } from './SquarePet'
 import './live2dPet.css'
 
@@ -85,6 +86,7 @@ interface RvcModelItem {
 }
 
 interface DockLayout {
+  pinned: boolean
   right: number
   bottom: number
   width: number
@@ -105,7 +107,7 @@ const DEFAULT_COMPANION_URL = 'http://127.0.0.1:8765'
 const LAYOUT_STORAGE_KEY = 'dadealbit-pet-dock-layout-v2'
 const PREFS_STORAGE_KEY = 'dadealbit-pet-prefs-v2'
 
-const DEFAULT_DOCK: DockLayout = { right: 18, bottom: 62, width: 340, height: 455 }
+const DEFAULT_DOCK: DockLayout = { pinned: true, right: 18, bottom: 62, width: 340, height: 455 }
 
 // Remember user's imported Live2D model within the current page session so closing
 // and reopening "桌宠" brings the character back directly without a second click.
@@ -208,6 +210,30 @@ function sampleBubbleText(sample: SampleItem, overrideZh?: string): string {
   return SAMPLE_ZH_TEXT[sample.id] || SAMPLE_ZH_TEXT[sample.preset] || sample.title || '正在播放日语语音…'
 }
 
+const hasKana = (value: string) => /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(value)
+
+// Keep the same translation provider for all chunks in one playback.
+async function prepareCloudJapanese(text: string, signal: AbortSignal) {
+  const config = readAssistantSession()
+  const translated: string[] = []
+  let rest = text
+  while (rest) {
+    signal.throwIfAborted()
+    let end = Math.min(1200, rest.length)
+    if (end < rest.length) {
+      const boundary = Math.max(...['。', '！', '？', '\n'].map(mark => rest.lastIndexOf(mark, end - 1)))
+      if (boundary >= 600) end = boundary + 1
+      else if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--
+    }
+    const part = rest.slice(0, end)
+    rest = rest.slice(end).trimStart()
+    const ja = await translateTextToSpokenJapanese(part, signal, config)
+    if (!hasKana(ja) || ja === part.trim()) throw new Error('未得到可朗读的日语译文')
+    translated.push(ja)
+  }
+  return translated.join('\n')
+}
+
 function splitChineseSentences(text: string): string[] {
   const parts = text
     .split(/(?<=[。！？!?；;\n])/)
@@ -222,6 +248,8 @@ function loadDockLayout(): DockLayout {
     if (!raw) return DEFAULT_DOCK
     const parsed = JSON.parse(raw) as Partial<DockLayout>
     return {
+      // Keep deliberately floating layouts, but migrate old near-bottom gaps.
+      pinned: parsed.pinned ?? Number(parsed.bottom ?? DEFAULT_DOCK.bottom) <= 150,
       right: Math.max(8, Math.min(window.innerWidth - 240, Number(parsed.right ?? DEFAULT_DOCK.right))),
       bottom: Math.max(54, Math.min(window.innerHeight - 240, Number(parsed.bottom ?? DEFAULT_DOCK.bottom))),
       width: Math.max(240, Math.min(560, Number(parsed.width ?? DEFAULT_DOCK.width))),
@@ -296,6 +324,16 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   const queueTokenRef = useRef(0)
 
   const [dock, setDock] = useState<DockLayout>(() => loadDockLayout())
+  const [footerHeight, setFooterHeight] = useState(53)
+  useLayoutEffect(() => {
+    if (!open) return
+    const footer = document.querySelector('.zh-statusbar')
+    const measure = () => setFooterHeight(footer?.getBoundingClientRect().height ?? 0)
+    measure()
+    const observer = new ResizeObserver(measure)
+    if (footer) observer.observe(footer)
+    return () => observer.disconnect()
+  }, [open])
   const [draggingDock, setDraggingDock] = useState(false)
   const [dragMode, setDragMode] = useState<'none' | 'folder' | 'text' | 'image'>('none')
   const draggedImage = useRef<HTMLImageElement | null>(null)
@@ -661,10 +699,31 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       speechAbort.current = new AbortController()
       const { signal } = speechAbort.current
 
+      const activeSource = voiceSourceRef.current
+      const useCloud = activeSource === 'cloud'
+      const useLocalCompanion = activeSource === 'local' && companionOnline === true
+
+      const cfg = cloudConfigRef.current
+      if (useCloud && !isCloudTtsReady(cfg)) {
+        setSynthesizing(false)
+        setSynthStatus('请先填入云端语音 API Key（或在上方切换为「浏览器语音」）。')
+        petRef.current?.setEmotion(fallbackEmotion)
+        showBubble(bubbleFull, '云端语音未填 Key', 4200)
+        if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
+        return
+      }
+
       let spokenText = rawText
       let effectivePreset = preset
       let translatedTag = ''
-      const alreadyJapanese = /[\u3040-\u30ff]/.test(rawText)
+      // A kana character in a Chinese passage (e.g. a quoted title) is not a language check.
+      const alreadyJapanese = hasKana(rawText) && (!useCloud || !/\p{Script=Han}/u.test(rawText))
+      const stopTranslation = (reason: string) => {
+        setSynthesizing(false)
+        setSynthStatus(reason)
+        showBubble(reason, '未发送到云端语音', 7000)
+        if (override?.keepPreTapMood) schedulePreTapMoodRestore(1200)
+      }
       if (!override?.skipAutoTranslate && autoTranslateJaRef.current && !alreadyJapanese) {
         if (isAssistantConfigured()) {
           setSynthesizing(true)
@@ -672,7 +731,9 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
           petRef.current?.setEmotion('gentle')
           showBubble(bubbleFull, '正在准备日语语音…', 0)
           try {
-            const jaText = await translateTextToSpokenJapanese(rawText, signal)
+            const jaText = useCloud
+              ? await prepareCloudJapanese(rawText, signal)
+              : await translateTextToSpokenJapanese(rawText, signal)
             if (queueTokenRef.current !== token || signal.aborted) return
             if (jaText) {
               spokenText = jaText
@@ -681,31 +742,19 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             }
           } catch {
             if (queueTokenRef.current !== token || signal.aborted) return
+            if (useCloud) return stopTranslation('日语转换失败，已停止朗读。请检查 AI 助手的模型与凭证后重试。')
             setSynthStatus('自动转日语失败，已改用原文朗读…')
           }
         } else {
+          if (useCloud) return stopTranslation('请先在「润色与检查 → 服务商与凭证」配置翻译模型，或关闭自动转日语后朗读原文。')
           setSynthStatus('未填写 AI Key，按原文朗读（填入 DeepSeek 等 Key 后自动转日语）')
         }
-      } else if (alreadyJapanese && override?.displayText) {
+      } else if (alreadyJapanese || (override?.skipAutoTranslate && hasKana(rawText))) {
         translatedTag = '日语朗读 · '
       }
 
-      const activeSource = voiceSourceRef.current
-      const useCloud = activeSource === 'cloud'
-      const useLocalCompanion = activeSource === 'local' && companionOnline === true
-
       if (useCloud) {
-        const cfg = cloudConfigRef.current
         const presetInfo = cloudTtsPresetFor(cfg.provider)
-        if (!isCloudTtsReady(cfg)) {
-          setSynthesizing(false)
-          setSynthStatus('请先填入云端语音 API Key（或在上方切换为「浏览器语音」）。')
-          petRef.current?.setEmotion(fallbackEmotion)
-          showBubble(bubbleFull, '云端语音未填 Key', 4200)
-          if (override?.keepPreTapMood) schedulePreTapMoodRestore(3600)
-          return
-        }
-
         setSynthesizing(true)
         setSynthStatus(`${translatedTag}正在调用 ${presetInfo.shortLabel} 合成语音…`)
         petRef.current?.setEmotion(fallbackEmotion)
@@ -1353,11 +1402,17 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
   }, [open, offlineFile, showBubble, stopSpeechAndQueue, applyDefaultMood])
 
   // Keep Pixi canvas synced when dock size changes
-  useEffect(() => {
-    if (!petRef.current) return
-    const id = requestAnimationFrame(() => petRef.current?.resize())
-    return () => cancelAnimationFrame(id)
-  }, [dock.width, dock.height, modelInfo])
+  useLayoutEffect(() => {
+    const stage = canvasRef.current?.parentElement
+    if (!stage || !modelInfo) return
+    const resize = () => {
+      if (stage.clientWidth && stage.clientHeight) petRef.current?.resize()
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [modelInfo])
 
   const loadLocalFolder = useCallback(
     async (files: FileList | File[], texCap = maxTex) => {
@@ -1492,7 +1547,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         setDock((prev) => ({
           ...prev,
           right: Math.max(8, Math.min(window.innerWidth - prev.width - 8, startRight - dx)),
-          bottom: Math.max(54, Math.min(window.innerHeight - prev.height - 50, startBottom - dy)),
+          bottom: prev.pinned ? prev.bottom : Math.max(footerHeight, Math.min(window.innerHeight - prev.height - 50, startBottom - dy)),
         }))
       }
       const onUp = () => {
@@ -1506,7 +1561,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
       window.addEventListener('pointerup', onUp, { signal })
       window.addEventListener('pointercancel', onUp, { signal })
     },
-    [dock.bottom, dock.right],
+    [dock.bottom, dock.right, footerHeight],
   )
 
   // Top-left corner resize handler
@@ -1553,6 +1608,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
 
   const handleVoiceSourceChange = useCallback(
     (next: PetVoiceSource) => {
+      stopSpeechAndQueue()
       setVoiceSource(next)
       if (next === 'cloud') {
         const presetInfo = cloudTtsPresetFor(cloudConfigRef.current.provider)
@@ -1571,7 +1627,7 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
         )
       }
     },
-    [],
+    [stopSpeechAndQueue],
   )
 
   const handleCloudProviderChange = useCallback((nextProvider: CloudTtsProviderId) => {
@@ -1698,6 +1754,17 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
               petRef.current?.setViewTransform(undefined, v)
             }}
           />
+        </div>
+        <div className="db-pet-toggle-row">
+          <label>
+            <input type="checkbox" data-pet-pin-bottom disabled={locked} checked={dock.pinned}
+              onChange={event => {
+                const pinned = event.target.checked
+                setDock(prev => ({ ...prev, pinned, bottom: footerHeight }))
+              }} />
+            紧贴底部状态栏
+          </label>
+          <span className="db-pet-hint">关闭后可上下移动</span>
         </div>
         <div className="db-pet-toggle-row db-pet-lock-row">
           <button type="button" className="db-pet-btn" disabled={locked} onClick={lockDock}>
@@ -1895,9 +1962,13 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                   type="checkbox"
                   data-pet-auto-ja-toggle
                   checked={autoTranslateJa}
-                  onChange={(e) => setAutoTranslateJa(e.target.checked)}
+                  onChange={(e) => {
+                    stopSpeechAndQueue()
+                    setAutoTranslateJa(e.target.checked)
+                    setSynthStatus(e.target.checked ? '已开启自动转日语。' : '已切换为原文朗读。')
+                  }}
                 />
-                朗读前自动转为自然日语（气泡仍显示中文）
+                朗读前自动转为自然日语（气泡保留原文）
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
                 <div className="db-pet-lip" title="实时语音口型电平">
@@ -1913,6 +1984,11 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
                 </button>
               </div>
             </div>
+            {voiceSource === 'cloud' && autoTranslateJa && (
+              <p className="db-pet-hint">
+                台词先发给「润色与检查」中配置的 AI 翻译，再把日文发给语音服务。翻译失败时停止朗读。试听使用预设日语台词。
+              </p>
+            )}
           </>
         )}
       </div>
@@ -2381,7 +2457,8 @@ const Live2DPetWidget = forwardRef<Live2DPetHandle, Props>(function Live2DPetWid
             className={`db-pet-dock${draggingDock ? ' is-dragging' : ''}`}
             style={{
               right: `clamp(${drawerOpen ? 464 : 8}px, ${effectiveRight}px, 100vw - ${width + 8}px)`,
-              bottom: `clamp(54px, ${dock.bottom}px, 100dvh - ${height + 8}px)`,
+              bottom: dock.pinned ? footerHeight : `clamp(${footerHeight}px, ${dock.bottom}px, 100dvh - ${height + 8}px)`,
+              maxHeight: `calc(100dvh - ${footerHeight + 8}px)`,
               width: `${width}px`,
               height: `${height}px`,
             }}

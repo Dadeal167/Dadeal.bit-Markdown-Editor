@@ -87,10 +87,26 @@
 }
 
 .db-pet-stage.is-loaded {
+  /* Keep the canvas size independent of the number of lines in the speech bubble. */
+  flex: none;
+  height: calc(100% - 58px);
+  margin-top: auto;
+  border-radius: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
   outline: none;
+}
+
+.db-pet-dock[data-square='false'] .db-pet-bubble {
+  position: absolute;
+  bottom: calc(100% - 58px);
+  z-index: 1;
+}
+.db-pet-stage.is-loaded .db-pet-canvas {
+  position: absolute;
+  bottom: 0;
+  left: 0;
 }
 
 .db-pet-stage.is-loaded:hover,
