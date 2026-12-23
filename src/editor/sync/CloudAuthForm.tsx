@@ -3,6 +3,7 @@ import { isAuthError, type SupabaseClient } from '@supabase/supabase-js'
 import type { CloudSyncConfig } from './cloudClient'
 import { GitHubCat } from '../github/GitHubCat'
 import { attachSteam } from './passwordSteam'
+import { ZhihuButton } from './ZhihuButton'
 import { openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
 import './cloudAuth.css'
 
@@ -209,9 +210,8 @@ export default function CloudAuthForm({ client, config, mode, phase, focusShare,
     {github && mode === 'login' && <GitHubCat onClick={signInWithGitHub} disabled={disabled}>
       {phase === 'github' ? '正在前往 GitHub…' : '使用 GitHub 登录'}
     </GitHubCat>}
-    {zhihu && <div className="zh-cloud-actions">
-      <button type="button" className="zh-btn-plain" disabled={disabled}
-        onClick={() => void signInWithZhihu()}>{zhihuBusy ? '正在前往知乎…' : '使用知乎登录'}</button>
+    {zhihu && <div className="zh-cloud-zhihu-wrap">
+      <ZhihuButton disabled={disabled} busy={zhihuBusy} onClick={() => void signInWithZhihu()} />
       <span className="zh-cloud-note">已有云端草稿时，先登录原账号，再绑定知乎。</span>
     </div>}
     {mode !== 'recovery' && <div className="zh-cloud-actions">

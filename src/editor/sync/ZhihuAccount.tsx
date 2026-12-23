@@ -8,7 +8,15 @@ const tabs = [
   { key: 'favlists', label: '公开收藏夹' },
 ] as const
 type ListKind = (typeof tabs)[number]['key']
-type Info = { connected: boolean; displayName: string; expired: boolean; dataAvailable: boolean }
+type Info = {
+  connected: boolean
+  displayName: string
+  avatarUrl?: string
+  headline?: string
+  profileUrl?: string
+  expired: boolean
+  dataAvailable: boolean
+}
 type ListPage = { items: { Title?: string; Fullname?: string; Url?: string }[]; nextOffset: string | null }
 
 function zhihuLink(value: string | undefined) {
@@ -24,6 +32,7 @@ function zhihuLink(value: string | undefined) {
 export default function ZhihuAccount({ config, token }: { config: CloudSyncConfig; token: string }) {
   const available = useZhihuAvailable(config)
   const [info, setInfo] = useState<Info>()
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const [kind, setKind] = useState<ListKind>()
   const [result, setResult] = useState<ListPage>()
   const [busy, setBusy] = useState(false)
@@ -62,9 +71,31 @@ export default function ZhihuAccount({ config, token }: { config: CloudSyncConfi
   }
 
   if (!available) return null
+  const profileHref = zhihuLink(info?.profileUrl)
   return <section className="zh-cloud-sharing" aria-label="知乎账号">
     <h3>知乎账号</h3>
-    {info?.connected && <p className="zh-cloud-note">{info.displayName || '已关联知乎账号'}{info.expired && ' · 授权已过期'}</p>}
+    {info?.connected && <div className="zh-zhihu-profile">
+      <div className="zh-cloud-avatar-wrap zh-cloud-avatar-wrap--zhihu zh-cloud-avatar-wrap--sm">
+        {info.avatarUrl && !avatarFailed ? (
+          <img className="zh-cloud-avatar" src={info.avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />
+        ) : (
+          <span className="zh-cloud-avatar-fallback" aria-hidden="true">知</span>
+        )}
+      </div>
+      <div className="zh-cloud-profile-meta">
+        <div className="zh-cloud-profile-row">
+          {profileHref ? (
+            <a className="zh-cloud-profile-name" href={profileHref} target="_blank" rel="noopener noreferrer">{info.displayName || '已关联知乎账号'}</a>
+          ) : (
+            <strong className="zh-cloud-profile-name">{info.displayName || '已关联知乎账号'}</strong>
+          )}
+          <span className={`zh-cloud-provider-pill${info.expired ? ' zh-cloud-provider-pill--warn' : ' zh-cloud-provider-pill--zhihu'}`}>
+            {info.expired ? '授权已过期' : '已关联知乎'}
+          </span>
+        </div>
+        {info.headline && <p className="zh-cloud-profile-sub">{info.headline}</p>}
+      </div>
+    </div>}
     <div className="zh-cloud-actions">
       <button type="button" className="zh-btn-plain" disabled={!info || busy} onClick={() => void link()}>
         {info?.connected ? '重新授权知乎' : '绑定知乎'}

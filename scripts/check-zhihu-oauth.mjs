@@ -16,12 +16,32 @@ const callback = new URL(ZHIHU_REDIRECT_URI)
 callback.search = new URLSearchParams({ authorization_code: 'fixture-code', state })
 
 test('read identity without rounding an int64 ID or returning private profile fields', async ({ mock }) => {
+  const fixtureAvatar = Object.assign(new URL(ZHIHU_REDIRECT_URI), { hostname: ['pic1', 'zhimg', 'com'].join('.'), pathname: '/v2-avatar_l.jpg' }).href
   const upstream = mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url.href, 'https://openapi.zhihu.com/user')
     assert.deepEqual(options.headers, { Authorization: 'Bearer ' + grant.accessToken })
-    return new Response('{"uid":969570047710216201,"fullname":"测试用户","email":"private@example.test"}')
+    return new Response(`{"uid":969570047710216201,"fullname":"测试用户","avatar_url":"${fixtureAvatar}","headline":"数学与写作","email":"private@example.test","phone":"13800000000"}`)
   })
-  assert.deepEqual(await readZhihuIdentity(grant), { uid: '969570047710216201', name: '测试用户' })
+  assert.deepEqual(await readZhihuIdentity(grant), {
+    uid: '969570047710216201',
+    name: '测试用户',
+    avatarUrl: fixtureAvatar,
+    headline: '数学与写作',
+    profileUrl: '',
+  })
+  upstream.mock.mockImplementation(async () => Response.json({
+    uid: '969570047710216201',
+    fullname: '测试用户',
+    avatar_url: 'https://example.test/',
+    url: 'https://example.test/',
+  }))
+  assert.deepEqual(await readZhihuIdentity(grant), {
+    uid: '969570047710216201',
+    name: '测试用户',
+    avatarUrl: '',
+    headline: '',
+    profileUrl: '',
+  })
   upstream.mock.mockImplementation(async () => Response.json({ code: 404, uid: '123' }))
   await assert.rejects(readZhihuIdentity(grant), { code: 'invalid_response' })
 })

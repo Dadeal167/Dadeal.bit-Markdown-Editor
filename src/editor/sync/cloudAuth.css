@@ -130,3 +130,134 @@
   .zh-cloud-submit[data-phase='done'] .zh-cloud-tick,
   .zh-cloud-submit[data-phase='busy'] .zh-cloud-spinner { animation: none; stroke-dashoffset: 0; }
 }
+
+/* Bespoke Zhihu login button */
+.zh-cloud-zhihu-wrap {
+  display: grid;
+  gap: 8px;
+}
+.zh-cloud-zhihu-wrap .zh-cloud-note {
+  font-size: 12px;
+  text-align: center;
+}
+.zh-zhihu-btn {
+  --zh-btn-x: 50%;
+  --zh-btn-y: 50%;
+  --zh-brand: #0066ff;
+  --zh-brand-deep: #0050cc;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid rgb(0 102 255 / 26%);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgb(0 102 255 / 7%), rgb(5 109 232 / 14%));
+  color: #0050cc;
+  font: 600 15px var(--zh-font);
+  letter-spacing: .01em;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 72%), 0 2px 10px -4px rgb(0 102 255 / 22%);
+  transition: border-color .22s ease, background .22s ease, box-shadow .28s ease, transform .42s cubic-bezier(.34, 1.56, .64, 1);
+}
+[data-theme='dark'] .zh-zhihu-btn {
+  border-color: rgb(96 165 250 / 32%);
+  background: linear-gradient(135deg, rgb(23 114 246 / 18%), rgb(0 82 217 / 24%));
+  color: #dbeafe;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 4px 14px -6px rgb(0 102 255 / 45%);
+}
+.zh-zhihu-btn__glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: 0;
+  background: radial-gradient(140px circle at var(--zh-btn-x) var(--zh-btn-y), rgb(0 102 255 / 18%), transparent 70%);
+  transition: opacity .26s ease;
+  pointer-events: none;
+}
+[data-theme='dark'] .zh-zhihu-btn__glow {
+  background: radial-gradient(140px circle at var(--zh-btn-x) var(--zh-btn-y), rgb(96 165 250 / 26%), transparent 70%);
+}
+.zh-zhihu-btn__sheen {
+  position: absolute;
+  inset: -40% auto -40% -35%;
+  width: 32%;
+  z-index: -1;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 42%), transparent);
+  transform: skewX(-22deg) translateX(0);
+  opacity: 0;
+  pointer-events: none;
+}
+[data-theme='dark'] .zh-zhihu-btn__sheen {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 16%), transparent);
+}
+.zh-zhihu-btn__badge {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #1b78ff, #0052d9);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 8px -2px rgb(0 102 255 / 48%);
+  transition: transform .36s cubic-bezier(.34, 1.56, .64, 1), box-shadow .26s ease;
+}
+.zh-zhihu-btn__label {
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zh-zhihu-btn__trail {
+  display: grid;
+  place-items: center;
+  opacity: .72;
+  transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .22s ease;
+}
+.zh-zhihu-btn:enabled:hover {
+  border-color: rgb(0 102 255 / 48%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 8px 20px -8px rgb(0 102 255 / 38%);
+}
+[data-theme='dark'] .zh-zhihu-btn:enabled:hover {
+  border-color: rgb(125 186 255 / 54%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 10px 24px -10px rgb(23 114 246 / 65%);
+}
+.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__glow { opacity: 1; }
+.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__sheen {
+  opacity: 1;
+  animation: zh-zhihu-sheen .75s cubic-bezier(.2, .8, .2, 1) forwards;
+}
+.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__badge {
+  transform: translateY(-1px) rotate(-5deg) scale(1.06);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 42%), 0 5px 12px -2px rgb(0 102 255 / 58%);
+}
+.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__trail {
+  opacity: 1;
+  transform: translateX(3px);
+}
+.zh-zhihu-btn:enabled:active {
+  transform: scale(.975);
+  transition-duration: .12s;
+}
+.zh-zhihu-btn:focus-visible {
+  outline: 2px solid var(--zh-brand);
+  outline-offset: 2px;
+}
+.zh-zhihu-btn:disabled {
+  cursor: default;
+  opacity: .72;
+}
+.zh-zhihu-btn__spinner { animation: zh-cloud-spin .8s linear infinite; }
+@keyframes zh-zhihu-sheen {
+  from { transform: skewX(-22deg) translateX(0); }
+  to { transform: skewX(-22deg) translateX(460%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zh-zhihu-btn, .zh-zhihu-btn__badge, .zh-zhihu-btn__trail, .zh-zhihu-btn__glow { transition: none; transform: none; }
+  .zh-zhihu-btn:enabled:hover .zh-zhihu-btn__sheen, .zh-zhihu-btn__spinner { animation: none; opacity: 0; }
+}

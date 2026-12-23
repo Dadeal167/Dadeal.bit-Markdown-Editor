@@ -253,8 +253,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             setMode={setMode} setPhase={setAuthPhase} setError={setError} setFeedback={setFeedback} onDone={finishAuth} />
         </Suspense> : <>
           <div className="zh-cloud-account">
-            <span>{session.user.email?.endsWith('@login.dadealbit.invalid')
-              ? session.user.user_metadata.full_name || '知乎账号' : session.user.email}</span>
+            <AccountProfile user={session.user} />
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(async () => {
               const { error } = await client.auth.signOut({ scope: 'local' })
               if (error) throw new Error('无法退出登录，请稍后重试。')
@@ -322,6 +321,67 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
       {error && <p className="zh-cloud-error" role="alert">{error}</p>}
     </div>
   </dialog>
+}
+
+function safeHttpsUrl(value: unknown, allowedHostSuffix?: string): string {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  try {
+    const parsed = new URL(value.trim())
+    if (parsed.protocol !== 'https:') return ''
+    if (allowedHostSuffix) {
+      const host = parsed.hostname.toLowerCase()
+      if (host !== allowedHostSuffix && !host.endsWith('.' + allowedHostSuffix)) return ''
+    }
+    return parsed.href
+  } catch {
+    return ''
+  }
+}
+
+function AccountProfile({ user }: { user: Session['user'] }) {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>
+  const isZhihu = Boolean(user.email?.endsWith('@login.dadealbit.invalid')) || meta.provider === 'zhihu'
+  const isGitHub = user.app_metadata?.provider === 'github' || (typeof meta.user_name === 'string' && !isZhihu)
+  const avatarUrl = isZhihu
+    ? safeHttpsUrl(meta.zhihu_avatar_url) || safeHttpsUrl(meta.avatar_url)
+    : safeHttpsUrl(meta.avatar_url) || safeHttpsUrl(meta.zhihu_avatar_url)
+  const [avatarFailed, setAvatarFailed] = useState(false)
+  useEffect(() => { setAvatarFailed(false) }, [avatarUrl])
+
+  const displayName = isZhihu
+    ? (typeof meta.zhihu_name === 'string' && meta.zhihu_name.trim()) ||
+      (typeof meta.full_name === 'string' && meta.full_name.trim()) || '知乎用户'
+    : (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
+      (typeof meta.user_name === 'string' && meta.user_name.trim()) ||
+      user.email || '已登录'
+  const headline = typeof meta.zhihu_headline === 'string' ? meta.zhihu_headline.trim() : ''
+  const profileUrl = isZhihu ? safeHttpsUrl(meta.zhihu_url, 'zhihu.com') : ''
+  const subline = isZhihu
+    ? (headline || '已通过知乎授权登录')
+    : (user.email && user.email !== displayName ? user.email : isGitHub ? 'GitHub 账号已登录' : '邮箱账号已登录')
+  const providerLabel = isZhihu ? '知乎登录' : isGitHub ? 'GitHub' : '邮箱登录'
+  const monogram = isZhihu ? '知' : (displayName.trim().slice(0, 1).toUpperCase() || '账')
+
+  return <div className="zh-cloud-profile">
+    <div className={`zh-cloud-avatar-wrap${isZhihu ? ' zh-cloud-avatar-wrap--zhihu' : ''}`}>
+      {avatarUrl && !avatarFailed ? (
+        <img className="zh-cloud-avatar" src={avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />
+      ) : (
+        <span className="zh-cloud-avatar-fallback" aria-hidden="true">{monogram}</span>
+      )}
+      {isZhihu && <span className="zh-cloud-avatar-badge" title="知乎登录" aria-hidden="true">知</span>}
+    </div>
+    <div className="zh-cloud-profile-meta">
+      <div className="zh-cloud-profile-row">
+        <strong className="zh-cloud-profile-name">{displayName}</strong>
+        <span className={`zh-cloud-provider-pill${isZhihu ? ' zh-cloud-provider-pill--zhihu' : ''}`}>{providerLabel}</span>
+      </div>
+      <div className="zh-cloud-profile-sub">
+        <span>{subline}</span>
+        {profileUrl && <a href={profileUrl} target="_blank" rel="noopener noreferrer">知乎主页</a>}
+      </div>
+    </div>
+  </div>
 }
 
 function ConflictPreview({ conflict, busy, useCloud, keepLocal, saveCopy }: {

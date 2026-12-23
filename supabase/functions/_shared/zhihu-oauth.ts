@@ -125,15 +125,65 @@ const listUrls: Record<ListKind, string> = {
 const validOffset = (offset: unknown): offset is string =>
   typeof offset === 'string' && /^\d{1,19}$/.test(offset) && BigInt(offset) <= 9223372036854775807n
 
-export async function readZhihuIdentity(grant: UserGrant) {
+export type ZhihuIdentity = {
+  uid: string
+  name: string
+  avatarUrl: string
+  headline: string
+  profileUrl: string
+}
+
+function normalizeZhihuAvatar(profile: Record<string, unknown>): string {
+  const candidates = [profile.avatar_url, profile.avatar_path, profile.avatar]
+  for (const raw of candidates) {
+    if (typeof raw !== 'string') continue
+    const value = raw.trim()
+    if (!value || !/^https?:\/\//i.test(value)) continue
+    try {
+      const parsed = new URL(value)
+      const host = parsed.hostname.toLowerCase()
+      if (host === 'zhimg.com' || host.endsWith('.zhimg.com')) {
+        parsed.protocol = 'https:'
+        return parsed.href
+      }
+    } catch {
+      continue
+    }
+  }
+  return ''
+}
+
+function normalizeZhihuProfileUrl(profile: Record<string, unknown>): string {
+  for (const raw of [profile.profile_url, profile.url]) {
+    if (typeof raw !== 'string') continue
+    try {
+      const parsed = new URL(raw.trim())
+      const host = parsed.hostname.toLowerCase()
+      if (parsed.protocol === 'https:' && (host === 'zhihu.com' || host.endsWith('.zhihu.com'))) {
+        return parsed.href
+      }
+    } catch {
+      continue
+    }
+  }
+  return ''
+}
+
+export async function readZhihuIdentity(grant: UserGrant): Promise<ZhihuIdentity> {
   const profile = await requestZhihu(new URL('https://openapi.zhihu.com/user'), {
     headers: { Authorization: 'Bearer ' + grant.accessToken },
   })
   if ((profile.code !== undefined && profile.code !== 20000) ||
       !validOffset(profile.uid) || BigInt(profile.uid) === 0n) throw new ZhihuOAuthError('invalid_response')
+  const rawName = typeof profile.fullname === 'string' && profile.fullname.trim()
+    ? profile.fullname
+    : typeof profile.name === 'string' ? profile.name : ''
   return {
     uid: BigInt(profile.uid).toString(),
-    name: typeof profile.fullname === 'string' ? profile.fullname.trim().slice(0, 150) : '',
+    name: rawName.trim().slice(0, 150),
+    avatarUrl: normalizeZhihuAvatar(profile),
+    headline: typeof profile.headline === 'string' ? profile.headline.trim().slice(0, 200) : '',
+    profileUrl: normalizeZhihuProfileUrl(profile),
   }
 }
 

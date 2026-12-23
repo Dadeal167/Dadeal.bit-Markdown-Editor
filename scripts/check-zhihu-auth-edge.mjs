@@ -52,12 +52,17 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
         return users.has(id) ? Response.json(users.get(id)) : Response.json({}, { status: 401 })
       }
       if (url.pathname === '/auth/v1/admin/users' && method === 'POST') {
-        const record = { id: newUser, email: body.email, email_confirmed_at: '2026-01-01' }
+        const record = { id: newUser, email: body.email, email_confirmed_at: '2026-01-01', user_metadata: body.user_metadata ?? {} }
         users.set(record.id, record)
         return Response.json(record)
       }
       if (url.pathname.startsWith('/auth/v1/admin/users/') && method === 'GET') {
         return Response.json(users.get(url.pathname.split('/').pop()))
+      }
+      if (url.pathname.startsWith('/auth/v1/admin/users/') && method === 'PUT') {
+        const record = users.get(url.pathname.split('/').pop())
+        if (record && body?.user_metadata) record.user_metadata = { ...(record.user_metadata ?? {}), ...body.user_metadata }
+        return Response.json(record ?? {})
       }
       if (url.pathname === '/auth/v1/admin/generate_link') {
         receivedLink = [...users.values()].find(user => user.email === body.email)
@@ -86,7 +91,8 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
     }
     if (url.href === 'https://openapi.zhihu.com/user') {
       const uid = fixtureUsers.get(header.get('Authorization')?.slice(7))
-      return new Response('{"uid":' + uid + ',"fullname":"知友测试","hash_id":"fixture-id"}')
+      const fixtureAvatar = Object.assign(new URL(domain), { hostname: ['pic1', 'zhimg', 'com'].join('.'), pathname: '/v2-fixture_l.jpg' }).href
+      return new Response('{"uid":' + uid + ',"fullname":"知友测试","avatar_url":"' + fixtureAvatar + '","headline":"知乎创作者","hash_id":"fixture-id"}')
     }
     if (url.href.startsWith('https://developer.zhihu.com/api/v1/user/')) {
       assert.equal(header.get('Authorization'), 'Bearer fixture-access-secret')
@@ -117,10 +123,16 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
     assert.equal((await post({ ...link, proof: '2'.repeat(64) }, 'a')).status, 400)
     assert.equal((await post(link, 'b')).status, 400)
     assert.equal(upstreamExchanges, 0)
+    const expectedAvatar = Object.assign(new URL(domain), { hostname: ['pic1', 'zhimg', 'com'].join('.'), pathname: '/v2-fixture_l.jpg' }).href
     assert.deepEqual(await (await post(link, 'a')).json(), { linked: true })
     assert.equal((await post(link, 'a')).status, 400)
     assert.equal(upstreamExchanges, 1)
     assert.equal(accounts[0].uid, '969570047710216201')
+    assert.equal(users.get(userA).user_metadata.zhihu_avatar_url, expectedAvatar)
+    const statusA = await (await post({ action: 'status' }, 'a')).json()
+    assert.equal(statusA.connected, true)
+    assert.equal(statusA.avatarUrl, expectedAvatar)
+    assert.equal(statusA.headline, '知乎创作者')
 
     assert.equal((await post({ action: 'list', kind: 'contents' }, 'b')).status, 401)
     assert.equal((await post({ action: 'list', kind: 'contents' })).status, 401)
@@ -136,6 +148,8 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
     const firstLogin = await (await post({ ...link, state: newStart.state, code: 'proof-for-new' })).json()
     assert.deepEqual(firstLogin, { tokenHash: 'single-use-login-hash' })
     assert.equal(receivedLink.id, newUser)
+    assert.equal(users.get(newUser).user_metadata.provider, 'zhihu')
+    assert.equal(users.get(newUser).user_metadata.avatar_url, expectedAvatar)
     assert.equal(accounts[1].uid, '969570047710216202')
     assert.equal(accounts.length, 2)
     assert.equal(upstreamExchanges, 3)

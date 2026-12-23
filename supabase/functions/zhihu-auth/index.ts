@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.2'
 import {
   exchangeZhihuAuthorization, readZhihuIdentity, readZhihuPublicPage,
   ZHIHU_REDIRECT_URI, ZhihuOAuthError, zhihuAuthorizationUrl,
-  type ListKind, type UserGrant,
+  type ListKind, type UserGrant, type ZhihuIdentity,
 } from '../_shared/zhihu-oauth.ts'
 
 const origin = new URL(ZHIHU_REDIRECT_URI).origin
@@ -79,8 +79,40 @@ async function findAccount(admin: Admin, uid: string) {
   return row?.user_id as string | undefined
 }
 
+function buildZhihuMetadata(
+  profile: ZhihuIdentity,
+  existing?: Record<string, unknown>,
+  isZhihuPrimary = false,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...(existing ?? {}), zhihu_uid: profile.uid }
+  if (profile.name) next.zhihu_name = profile.name
+  if (profile.avatarUrl) next.zhihu_avatar_url = profile.avatarUrl
+  if (profile.headline) next.zhihu_headline = profile.headline
+  if (profile.profileUrl) next.zhihu_url = profile.profileUrl
+  if (isZhihuPrimary) {
+    next.provider = 'zhihu'
+    if (profile.name) {
+      next.full_name = profile.name
+      next.name = profile.name
+    }
+    if (profile.avatarUrl) next.avatar_url = profile.avatarUrl
+  } else {
+    if (!next.avatar_url && profile.avatarUrl) next.avatar_url = profile.avatarUrl
+    if (!next.full_name && profile.name) next.full_name = profile.name
+  }
+  return next
+}
+
+async function syncZhihuUserMetadata(admin: Admin, userId: string, profile: ZhihuIdentity) {
+  const { data, error } = await admin.auth.admin.getUserById(userId)
+  if (error || !data.user) return
+  const isPrimary = Boolean(data.user.email?.endsWith('@login.dadealbit.invalid'))
+  const nextMetadata = buildZhihuMetadata(profile, data.user.user_metadata, isPrimary)
+  await admin.auth.admin.updateUserById(userId, { user_metadata: nextMetadata })
+}
+
 async function saveAccount(
-  admin: Admin, profile: { uid: string; name: string }, grant: UserGrant, linkUserId: string | null,
+  admin: Admin, profile: ZhihuIdentity, grant: UserGrant, linkUserId: string | null,
 ) {
   const fields = {
     display_name: profile.name,
@@ -99,13 +131,16 @@ async function saveAccount(
       const { data, error } = await admin.auth.admin.createUser({
         email: 'zhihu-' + crypto.randomUUID() + '@login.dadealbit.invalid',
         email_confirm: true,
-        user_metadata: { full_name: profile.name, name: profile.name },
+        user_metadata: buildZhihuMetadata(profile, undefined, true),
       })
       if (error || !data.user) throw new RequestError('upstream_error')
       userId = createdUserId = data.user.id
     }
     const insert = await admin.from(accounts).insert({ uid: profile.uid, user_id: userId, ...fields })
-    if (!insert.error) return userId
+    if (!insert.error) {
+      if (linkUserId) await syncZhihuUserMetadata(admin, userId, profile)
+      return userId
+    }
     if (insert.error.code !== '23505') throw new RequestError('upstream_error')
     const winner = await findAccount(admin, profile.uid)
     if (createdUserId && winner && winner !== createdUserId) {
@@ -118,6 +153,7 @@ async function saveAccount(
   const updated = checked(await admin.from(accounts).update(fields)
     .eq('uid', profile.uid).eq('user_id', userId).select('user_id').maybeSingle())
   if (!updated) throw new RequestError('account_conflict')
+  await syncZhihuUserMetadata(admin, userId, profile)
   return userId
 }
 
@@ -160,9 +196,13 @@ async function accountData(admin: Admin, request: Request, data: Record<string, 
   const account = checked(await admin.from(accounts).select('display_name,expires_at')
     .eq('user_id', user.id).maybeSingle())
   if (data.action === 'status') {
+    const meta = (user.user_metadata ?? {}) as Record<string, unknown>
     return reply({
       connected: Boolean(account),
-      displayName: account?.display_name ?? '',
+      displayName: account?.display_name || (typeof meta.zhihu_name === 'string' ? meta.zhihu_name : ''),
+      avatarUrl: typeof meta.zhihu_avatar_url === 'string' ? meta.zhihu_avatar_url : '',
+      headline: typeof meta.zhihu_headline === 'string' ? meta.zhihu_headline : '',
+      profileUrl: typeof meta.zhihu_url === 'string' ? meta.zhihu_url : '',
       expired: Boolean(account && Date.parse(account.expires_at) <= Date.now()),
       dataAvailable: Boolean(Deno.env.get('ZHIHU_ACCESS_SECRET')?.trim()),
     })
