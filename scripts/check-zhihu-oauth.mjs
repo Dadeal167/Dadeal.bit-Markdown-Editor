@@ -106,6 +106,52 @@ test('read authorized public data with both credentials and documented paginatio
     { items: [{ Title: '公开收藏夹', IsPublic: true }], nextOffset: null })
 })
 
+test('read favlist contents, recent collections, and content filters with int64 UrlToken preservation', async ({ mock }) => {
+  mock.method(globalThis, 'fetch', async (url) => {
+    if (url.pathname.endsWith('/favlists')) {
+      return new Response('{"Code":0,"Data":{"Items":[{"UrlToken":969570047710216209,"Title":"数理笔记","IsPublic":true}]}}')
+    }
+    if (url.pathname.endsWith('/favlist_contents')) {
+      assert.equal(url.searchParams.get('FavlistUrlToken'), '969570047710216209')
+      assert.equal(url.searchParams.get('Offset'), '10')
+      return Response.json({ Code: 0, Data: { Items: [{ Title: '傅里叶分析', ContentType: 'article' }], Paging: { IsEnd: true } } })
+    }
+    if (url.pathname.endsWith('/collections')) {
+      assert.equal(url.searchParams.has('Offset'), false)
+      return Response.json({ Code: 0, Data: { Items: [{ Title: '最近收藏', ContentType: 'answer' }] } })
+    }
+    if (url.pathname.endsWith('/contents')) {
+      assert.equal(url.searchParams.get('ContentType'), 'article')
+      assert.equal(url.searchParams.get('SortField'), 'like_count')
+      assert.equal(url.searchParams.get('SortOrder'), 'desc')
+      return Response.json({ Code: 0, Data: { Items: [{ Title: '高赞专栏' }], Paging: { IsEnd: true } } })
+    }
+    assert.fail('unexpected path ' + url.pathname)
+  })
+  const favs = await readZhihuPublicPage('favlists', grant, accessSecret)
+  assert.equal(favs.items[0].UrlToken, '969570047710216209')
+  assert.deepEqual(
+    await readZhihuPublicPage('favlist_contents', grant, accessSecret, { favlistUrlToken: '969570047710216209', offset: '10' }),
+    { items: [{ Title: '傅里叶分析', ContentType: 'article' }], nextOffset: null },
+  )
+  assert.deepEqual(
+    await readZhihuPublicPage('collections', grant, accessSecret),
+    { items: [{ Title: '最近收藏', ContentType: 'answer' }], nextOffset: null },
+  )
+  assert.deepEqual(
+    await readZhihuPublicPage('contents', grant, accessSecret, { contentType: 'article', sortField: 'like_count', sortOrder: 'desc' }),
+    { items: [{ Title: '高赞专栏' }], nextOffset: null },
+  )
+  await assert.rejects(
+    readZhihuPublicPage('favlist_contents', grant, accessSecret, {}),
+    { code: 'invalid_pagination' },
+  )
+  await assert.rejects(
+    readZhihuPublicPage('collections', grant, accessSecret, { offset: '0' }),
+    { code: 'invalid_pagination' },
+  )
+})
+
 test('reject missing or expired consent and quota errors without switching accounts', async ({ mock }) => {
   const upstream = mock.method(globalThis, 'fetch', async () => Response.json({ Code: 30002, Message: accessSecret }))
   await assert.rejects(readZhihuPublicPage('followees', { ...grant, accessToken: '' }, accessSecret),

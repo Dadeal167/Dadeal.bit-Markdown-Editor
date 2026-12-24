@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.119.2'
 import {
   exchangeZhihuAuthorization, readZhihuIdentity, readZhihuPublicPage,
   ZHIHU_REDIRECT_URI, ZhihuOAuthError, zhihuAuthorizationUrl,
+  type ContentSortField, type ContentSortOrder, type ContentTypeFilter,
   type ListKind, type UserGrant, type ZhihuIdentity,
 } from '../_shared/zhihu-oauth.ts'
 
@@ -190,7 +191,10 @@ async function exchange(admin: Admin, credentials: { appId: string; appKey: stri
   return reply({ tokenHash: generated.properties.hashed_token })
 }
 
-const lists = new Set<ListKind>(['contents', 'followees', 'favlists'])
+const lists = new Set<ListKind>(['contents', 'followees', 'favlists', 'favlist_contents', 'collections'])
+const contentTypes = new Set<ContentTypeFilter>(['all', 'answer', 'article', 'pin', 'question', 'zvideo'])
+const sortFields = new Set<ContentSortField>(['ts', 'like_count'])
+const sortOrders = new Set<ContentSortOrder>(['desc', 'asc'])
 async function accountData(admin: Admin, request: Request, data: Record<string, unknown>) {
   const user = await signedInUser(admin, request)
   const account = checked(await admin.from(accounts).select('display_name,expires_at')
@@ -212,6 +216,19 @@ async function accountData(admin: Admin, request: Request, data: Record<string, 
   if (!lists.has(kind) || (data.offset !== undefined && typeof data.offset !== 'string')) {
     throw new RequestError('invalid_request')
   }
+  if (data.contentType !== undefined && (typeof data.contentType !== 'string' || !contentTypes.has(data.contentType as ContentTypeFilter))) {
+    throw new RequestError('invalid_request')
+  }
+  if (data.sortField !== undefined && (typeof data.sortField !== 'string' || !sortFields.has(data.sortField as ContentSortField))) {
+    throw new RequestError('invalid_request')
+  }
+  if (data.sortOrder !== undefined && (typeof data.sortOrder !== 'string' || !sortOrders.has(data.sortOrder as ContentSortOrder))) {
+    throw new RequestError('invalid_request')
+  }
+  const favlistUrlToken = data.favlistUrlToken === undefined ? undefined : String(data.favlistUrlToken)
+  if (kind === 'favlist_contents' && (!favlistUrlToken || !/^\d{1,19}$/.test(favlistUrlToken))) {
+    throw new RequestError('invalid_request')
+  }
   const secret = Deno.env.get('ZHIHU_ACCESS_SECRET')?.trim()
   if (!secret) throw new RequestError('configuration_required')
   const now = Date.now()
@@ -223,7 +240,13 @@ async function accountData(admin: Admin, request: Request, data: Record<string, 
   if (!row) throw new RequestError('upstream_limit')
   return reply(await readZhihuPublicPage(kind, {
     accessToken: row.access_token, expiresAt: Date.parse(row.expires_at),
-  }, secret, { offset: data.offset }))
+  }, secret, {
+    offset: data.offset,
+    contentType: data.contentType as ContentTypeFilter | undefined,
+    sortField: data.sortField as ContentSortField | undefined,
+    sortOrder: data.sortOrder as ContentSortOrder | undefined,
+    favlistUrlToken,
+  }))
 }
 
 Deno.serve(async request => {

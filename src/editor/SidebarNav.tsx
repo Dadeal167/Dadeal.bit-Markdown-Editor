@@ -1,14 +1,14 @@
 import { useEffect, type ReactNode } from 'react'
 import './sidebarNav.css'
 
-export type SidebarTab = 'library' | 'outline' | 'workspace'
+export type SidebarTab = 'library' | 'outline' | 'workspace' | 'zhihu'
 const KEY = 'dadealbit-sidebar-nav-v1'
 export const sidebarDrawer = () => matchMedia('(max-width: 1023px)').matches
 
 export function loadSidebar(): SidebarTab | undefined {
   try {
     const tab = localStorage.getItem(KEY)
-    if (tab === 'library' || tab === 'outline' || tab === 'workspace') return tab
+    if (tab === 'library' || tab === 'outline' || tab === 'workspace' || tab === 'zhihu') return tab
   } catch { /* Start with the sidebar closed. */ }
 }
 
@@ -16,12 +16,13 @@ export function saveSidebar(tab?: SidebarTab) {
   try { localStorage.setItem(KEY, tab ?? '') } catch { /* Keep the setting in this tab. */ }
 }
 
-export default function SidebarNav({ tab, local, onTab, onClose, children }: {
-  tab: SidebarTab; local: boolean; onTab(tab: SidebarTab): void; onClose(): void; children: ReactNode
+export default function SidebarNav({ tab, local, zhihu = false, onTab, onClose, children }: {
+  tab: SidebarTab; local: boolean; zhihu?: boolean; onTab(tab: SidebarTab): void; onClose(): void; children: ReactNode
 }) {
   const tabs: { id: SidebarTab; label: string }[] = [
     { id: 'library', label: '文档库' }, { id: 'outline', label: '大纲' },
     ...(local ? [{ id: 'workspace', label: '本地目录' } as const] : []),
+    ...(zhihu ? [{ id: 'zhihu', label: '知乎' } as const] : []),
   ]
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {

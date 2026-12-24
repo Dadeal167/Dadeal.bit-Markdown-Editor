@@ -183,14 +183,23 @@ a.zh-cloud-profile-name:hover { text-decoration: underline; }
   border-top: 1px solid var(--zh-line);
 }
 .zh-cloud-sharing h3 { margin: 0; font-size: 1rem; }
-.zh-cloud-link { display: grid; gap: .25rem; }
-.zh-cloud-link input {
+.zh-cloud-link { display: grid; gap: .35rem; }
+.zh-cloud-link__label { font-size: .84rem; color: var(--zh-secondary); }
+.zh-cloud-list--shares li.zh-cloud-share-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem;
+}
+.zh-cloud-share-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.zh-cloud-share-head strong {
   min-width: 0;
-  padding: .5rem;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--zh-line);
-  border-radius: .375rem;
+  overflow-wrap: anywhere;
 }
 .zh-cloud-conflict pre { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 

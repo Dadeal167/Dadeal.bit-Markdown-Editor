@@ -8,6 +8,7 @@ import { listCloudDocuments, readCloudDocument, writeCloudDocument,
 import { listShares, publishShare, revokeShare, shareUrl, type DocumentShare } from './cloudShares'
 import { versionChanges } from '../workspace/versionChanges'
 import type { AuthMode, AuthPhase } from './CloudAuthForm'
+import { ShareLinkBar } from './CopyButton'
 import './cloudSync.css'
 
 const CloudAuthForm = lazy(() => import('./CloudAuthForm'))
@@ -199,12 +200,6 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     })
   }
 
-  const copyShare = (token: string) => {
-    const link = shareUrl(token)
-    setCopiedLink(link)
-    void navigator.clipboard?.writeText(link).then(() => setFeedback('已复制分享链接。')).catch(() => {})
-  }
-
   const revoke = (token: string) => {
     if (!userId || !window.confirm('撤销这个分享链接？已发出的链接也会失效。')) return
     void runCloudTask(async () => {
@@ -301,18 +296,47 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               {copiedLink && <a className="zh-btn-plain" href={copiedLink} target="_blank" rel="noopener noreferrer">新窗口预览</a>}
             </div>
             {shareError && <p className="zh-cloud-note">{shareError}</p>}
-            {copiedLink && <label className="zh-cloud-link">分享链接
-              <input value={copiedLink} readOnly onFocus={(event) => event.target.select()} />
-            </label>}
-            {Boolean(shares?.length) && <ul className="zh-cloud-list" aria-label="分享列表">
-              {shares?.map((share) => <li key={share.token}>
-                <strong>{share.title || '未命名讲义'}</strong>
-                <div className="zh-cloud-actions">
-                  <a className="zh-btn-plain" href={shareUrl(share.token)} target="_blank" rel="noopener noreferrer">打开</a>
-                  <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => copyShare(share.token)}>复制链接</button>
-                  <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>
-                </div>
-              </li>)}
+            {copiedLink && !shares?.some((share) => shareUrl(share.token) === copiedLink) && (
+              <div className="zh-cloud-link">
+                <span className="zh-cloud-link__label">分享链接</span>
+                <ShareLinkBar
+                  value={copiedLink}
+                  ariaLabel="分享链接"
+                  label="复制链接"
+                  copiedLabel="已复制"
+                  failedLabel="复制失败"
+                  disabled={busy}
+                  onCopy={() => setFeedback('已复制分享链接。')}
+                />
+              </div>
+            )}
+            {Boolean(shares?.length) && <ul className="zh-cloud-list zh-cloud-list--shares" aria-label="分享列表">
+              {shares?.map((share) => {
+                const link = shareUrl(share.token)
+                return (
+                  <li key={share.token} className="zh-cloud-share-item">
+                    <div className="zh-cloud-share-head">
+                      <strong>{share.title || '未命名讲义'}</strong>
+                      <div className="zh-cloud-actions">
+                        <a className="zh-btn-plain" href={link} target="_blank" rel="noopener noreferrer">打开</a>
+                        <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>
+                      </div>
+                    </div>
+                    <ShareLinkBar
+                      value={link}
+                      ariaLabel={`${share.title || '未命名讲义'}分享链接`}
+                      label="复制链接"
+                      copiedLabel="已复制"
+                      failedLabel="复制失败"
+                      disabled={busy}
+                      onCopy={() => {
+                        setCopiedLink(link)
+                        setFeedback('已复制分享链接。')
+                      }}
+                    />
+                  </li>
+                )
+              })}
             </ul>}
           </section>
         </>}

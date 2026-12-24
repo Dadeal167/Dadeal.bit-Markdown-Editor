@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import { cloudConfig } from './cloudConfig'
+import { CopyButton } from './CopyButton'
 import './cloudSync.css'
 
 const SHARE_THEME_KEY = 'dadealbit-share-theme'
@@ -270,7 +271,6 @@ export default function SharedDocument({ token }: { token: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>()
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [copied, setCopied] = useState(false)
   const [dark, setDark] = useState(loadInitialShareDark)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const renderedHtml = useMemo(
@@ -338,18 +338,13 @@ export default function SharedDocument({ token }: { token: string }) {
         </button>
         {snapshot && (
           <>
-            <button
-              type="button"
-              className="zh-shared-btn"
-              onClick={() => {
-                void navigator.clipboard?.writeText(location.href).then(() => {
-                  setCopied(true)
-                  window.setTimeout(() => setCopied(false), 2000)
-                }).catch(() => {})
-              }}
-            >
-              {copied ? '已复制链接 ✓' : '复制链接'}
-            </button>
+            <CopyButton
+              value={location.href}
+              label="复制链接"
+              copiedLabel="已复制"
+              failedLabel="复制失败"
+              compact
+            />
             <button type="button" className="zh-shared-btn" onClick={downloadMd}>
               下载 .md
             </button>

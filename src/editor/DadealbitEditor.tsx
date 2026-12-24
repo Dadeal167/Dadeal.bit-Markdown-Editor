@@ -134,6 +134,7 @@ const ArtworkDialog = lazy(() => import('./artwork/ArtworkDialog').then(module =
 const ArtworkPreview = lazy(() => import('./artwork/ArtworkDialog').then(module => ({ default: module.ArtworkPreview })))
 const WorkspaceRenameModal = lazy(() => import('./workspace/WorkspacePanel').then(module => ({ default: module.WorkspaceRenameModal })))
 const ZhihuImportModal = lazy(() => import('./ZhihuImportModal'))
+const ZhihuSidebarPanel = lazy(() => import('./sync/ZhihuSidebarPanel'))
 const MathModal = lazy(() => import('./MathModal'))
 const MathInlinePopover = lazy(() => import('./MathInlinePopover'))
 const TableModal = lazy(() => import('./TableModal'))
@@ -373,7 +374,9 @@ export default function DadealbitEditor() {
   const [wordCount, setWordCount] = useState(0)
   const [sidebarTab, setSidebarTab] = useState<SidebarTab | undefined>(() => {
     const tab = loadSidebar()
-    return tab === 'workspace' && !LOCAL_FILE_EDITING ? undefined : tab
+    if (tab === 'workspace' && !LOCAL_FILE_EDITING) return undefined
+    if (tab === 'zhihu' && !cloudConfig) return undefined
+    return tab
   })
   const outlineOpen = sidebarTab === 'outline'
   const [libraryTemplates, setLibraryTemplates] = useState(false)
@@ -3180,7 +3183,7 @@ export default function DadealbitEditor() {
       )}
 
       <div className="editor-shell">
-        {!reading && sidebarTab && <SidebarNav tab={sidebarTab} local={LOCAL_FILE_EDITING} onTab={chooseSidebarTab} onClose={closeSidebar}>
+        {!reading && sidebarTab && <SidebarNav tab={sidebarTab} local={LOCAL_FILE_EDITING} zhihu={Boolean(cloudConfig)} onTab={chooseSidebarTab} onClose={closeSidebar}>
           <Suspense fallback={null}>
             {sidebarTab === 'library' && <DocumentLibrary key={String(libraryTemplates)} docs={activeDocs}
               trashed={docs.filter((doc) => doc.trashedAt)} currentId={currentId} currentTitle={title}
@@ -3217,6 +3220,14 @@ export default function DadealbitEditor() {
                 <p>选择磁盘上的 Markdown 文件夹，浏览文件、搜索正文与公式。</p>
                 <button type="button" className="zh-btn-plain" onClick={workspace.choose}>选择文件夹</button>
               </div>)}
+            {sidebarTab === 'zhihu' && cloudConfig && <ZhihuSidebarPanel
+              config={cloudConfig}
+              editor={editor}
+              onOpenAuth={() => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) }}
+              onImportUrl={(url, itemTitle) => { setZhihuImport({ address: url, title: itemTitle }); afterSidebarNavigate() }}
+              onQuoted={() => { scheduleSave(); flash('已插入知乎引用。'); afterSidebarNavigate() }}
+              onOpenPublish={() => { setZhihuOpen(true); afterSidebarNavigate() }}
+            />}
           </Suspense>
         </SidebarNav>}
         <div className="zh-split-layout" style={splitOpen

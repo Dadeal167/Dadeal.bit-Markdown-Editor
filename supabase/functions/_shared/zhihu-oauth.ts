@@ -3,7 +3,18 @@ export const ZHIHU_REDIRECT_URI = 'https://dadealbit.xyz/auth/zhihu/'
 
 type AppCredentials = { appId: string; appKey: string }
 export type UserGrant = { accessToken: string; expiresAt: number }
-export type ListKind = 'contents' | 'followees' | 'favlists'
+export type ListKind = 'contents' | 'followees' | 'favlists' | 'favlist_contents' | 'collections'
+export type ContentTypeFilter = 'all' | 'answer' | 'article' | 'pin' | 'question' | 'zvideo'
+export type ContentSortField = 'ts' | 'like_count'
+export type ContentSortOrder = 'desc' | 'asc'
+export type PublicPageOptions = {
+  limit?: number
+  offset?: string
+  contentType?: ContentTypeFilter
+  sortField?: ContentSortField
+  sortOrder?: ContentSortOrder
+  favlistUrlToken?: string
+}
 type PublicPage = { items: Record<string, unknown>[]; nextOffset: string | null }
 type Failure =
   | 'invalid_state'
@@ -76,7 +87,7 @@ async function requestZhihu(url: URL, options: RequestInit): Promise<Record<stri
   if (!response.ok) throw new ZhihuOAuthError('upstream_error')
   const data: unknown = await response.text().then(text => JSON.parse(text,
     (key, value, context?: { source?: string }) => {
-      if (key === 'uid' && typeof value === 'number' && context?.source && /^\d+$/.test(context.source)) {
+      if ((key === 'uid' || key === 'UrlToken') && typeof value === 'number' && context?.source && /^\d+$/.test(context.source)) {
         return context.source
       }
       return value
@@ -121,9 +132,16 @@ const listUrls: Record<ListKind, string> = {
   contents: 'https://developer.zhihu.com/api/v1/user/contents',
   followees: 'https://developer.zhihu.com/api/v1/user/followees',
   favlists: 'https://developer.zhihu.com/api/v1/user/favlists',
+  favlist_contents: 'https://developer.zhihu.com/api/v1/user/favlist_contents',
+  collections: 'https://developer.zhihu.com/api/v1/user/collections',
 }
+const allowedContentTypes = new Set<ContentTypeFilter>(['all', 'answer', 'article', 'pin', 'question', 'zvideo'])
+const allowedSortFields = new Set<ContentSortField>(['ts', 'like_count'])
+const allowedSortOrders = new Set<ContentSortOrder>(['desc', 'asc'])
 const validOffset = (offset: unknown): offset is string =>
   typeof offset === 'string' && /^\d{1,19}$/.test(offset) && BigInt(offset) <= 9223372036854775807n
+const validPositiveInt64 = (value: unknown): value is string =>
+  validOffset(value) && BigInt(value) > 0n
 
 export type ZhihuIdentity = {
   uid: string
@@ -192,20 +210,36 @@ export async function readZhihuPublicPage(
   kind: ListKind,
   grant: UserGrant,
   accessSecret: string,
-  { limit = 20, offset }: { limit?: number; offset?: string } = {},
+  { limit = 20, offset, contentType = 'all', sortField, sortOrder, favlistUrlToken }: PublicPageOptions = {},
 ): Promise<PublicPage> {
   if (!grant.accessToken.trim() || !Number.isFinite(grant.expiresAt) || grant.expiresAt <= Date.now()) {
     throw new ZhihuOAuthError('authorization_required')
   }
   if (!accessSecret.trim()) throw new ZhihuOAuthError('configuration_required')
+  const unpaged = kind === 'favlists' || kind === 'collections'
   if (!Number.isInteger(limit) || limit < 1 || limit > 50 ||
-      (offset !== undefined && (kind === 'favlists' || !validOffset(offset)))) {
+      (offset !== undefined && (unpaged || !validOffset(offset)))) {
     throw new ZhihuOAuthError('invalid_pagination')
+  }
+  if (kind === 'favlist_contents' && !validPositiveInt64(favlistUrlToken)) {
+    throw new ZhihuOAuthError('invalid_pagination')
+  }
+  if (kind === 'contents') {
+    if (!allowedContentTypes.has(contentType)) throw new ZhihuOAuthError('invalid_pagination')
+    if (sortField !== undefined && !allowedSortFields.has(sortField)) throw new ZhihuOAuthError('invalid_pagination')
+    if (sortOrder !== undefined && !allowedSortOrders.has(sortOrder)) throw new ZhihuOAuthError('invalid_pagination')
   }
   const url = new URL(listUrls[kind])
   url.searchParams.set('Limit', String(limit))
   if (offset !== undefined) url.searchParams.set('Offset', offset)
-  if (kind === 'contents') url.searchParams.set('ContentType', 'all')
+  if (kind === 'contents') {
+    url.searchParams.set('ContentType', contentType)
+    if (sortField) url.searchParams.set('SortField', sortField)
+    if (sortOrder) url.searchParams.set('SortOrder', sortOrder)
+  }
+  if (kind === 'favlist_contents' && favlistUrlToken) {
+    url.searchParams.set('FavlistUrlToken', favlistUrlToken)
+  }
   const result = await requestZhihu(url, {
     headers: {
       Authorization: 'Bearer ' + accessSecret,
@@ -223,6 +257,9 @@ export async function readZhihuPublicPage(
   }
   if (kind === 'favlists') {
     return { items: data.Items.filter(item => item.IsPublic === true), nextOffset: null }
+  }
+  if (kind === 'collections') {
+    return { items: data.Items, nextOffset: null }
   }
   const paging = data.Paging
   if (!isRecord(paging) || typeof paging.IsEnd !== 'boolean') {
