@@ -87,7 +87,7 @@ async function requestZhihu(url: URL, options: RequestInit): Promise<Record<stri
   if (!response.ok) throw new ZhihuOAuthError('upstream_error')
   const data: unknown = await response.text().then(text => JSON.parse(text,
     (key, value, context?: { source?: string }) => {
-      if ((key === 'uid' || key === 'UrlToken') && typeof value === 'number' && context?.source && /^\d+$/.test(context.source)) {
+      if ((key === 'uid' || key === 'UrlToken' || key === 'NextOffset') && typeof value === 'number' && context?.source && /^\d+$/.test(context.source)) {
         return context.source
       }
       return value
@@ -140,6 +140,14 @@ const allowedSortFields = new Set<ContentSortField>(['ts', 'like_count'])
 const allowedSortOrders = new Set<ContentSortOrder>(['desc', 'asc'])
 const validOffset = (offset: unknown): offset is string =>
   typeof offset === 'string' && /^\d{1,19}$/.test(offset) && BigInt(offset) <= 9223372036854775807n
+const normalizeNextOffset = (offset: unknown): string | null => {
+  if (typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0) return String(offset)
+  if (typeof offset === 'string') {
+    const trimmed = offset.trim()
+    if (validOffset(trimmed)) return trimmed
+  }
+  return null
+}
 const validPositiveInt64 = (value: unknown): value is string =>
   validOffset(value) && BigInt(value) > 0n
 
@@ -262,12 +270,19 @@ export async function readZhihuPublicPage(
     return { items: data.Items, nextOffset: null }
   }
   const paging = data.Paging
-  if (!isRecord(paging) || typeof paging.IsEnd !== 'boolean') {
+  if (!isRecord(paging)) {
+    if (data.Items.length === 0) return { items: [], nextOffset: null }
+    throw new ZhihuOAuthError('invalid_response')
+  }
+  if (typeof paging.IsEnd !== 'boolean') {
     throw new ZhihuOAuthError('invalid_response')
   }
   if (paging.IsEnd) return { items: data.Items, nextOffset: null }
-  if (!validOffset(paging.NextOffset) || BigInt(paging.NextOffset) <= BigInt(offset ?? '0')) {
-    throw new ZhihuOAuthError('invalid_response')
+  const next = normalizeNextOffset(paging.NextOffset)
+  const current = offset ?? '0'
+  // Guard against Zhihu returning IsEnd:false on an empty/final page or repeating the same offset.
+  if (!next || next === '0' || next === current || data.Items.length === 0) {
+    return { items: data.Items, nextOffset: null }
   }
-  return { items: data.Items, nextOffset: paging.NextOffset }
+  return { items: data.Items, nextOffset: next }
 }

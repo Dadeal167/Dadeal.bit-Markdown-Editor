@@ -167,3 +167,43 @@ test('reject missing or expired consent and quota errors without switching accou
     { code: 'upstream_limit', message: 'upstream_limit' })
   assert.equal(upstream.mock.callCount(), 1)
 })
+
+test('accept numeric NextOffset, descending cursors, and end cleanly on non-advancing final pages', async ({ mock }) => {
+  mock.method(globalThis, 'fetch', async (url) => {
+    const offset = url.searchParams.get('Offset')
+    assert.equal(url.searchParams.get('Limit'), '50')
+    if (!offset) {
+      return new Response('{"Code":0,"Data":{"Items":[{"Title":"第1页"}],"Paging":{"IsEnd":false,"NextOffset":50}}}')
+    }
+    if (offset === '50') {
+      return new Response('{"Code":0,"Data":{"Items":[{"Title":"第2页"}],"Paging":{"IsEnd":false,"NextOffset":1730000000}}}')
+    }
+    if (offset === '1730000000') {
+      return new Response('{"Code":0,"Data":{"Items":[{"Title":"第3页(倒序时间戳)"}],"Paging":{"IsEnd":false,"NextOffset":1720000000}}}')
+    }
+    if (offset === '1720000000') {
+      return new Response('{"Code":0,"Data":{"Items":[{"Title":"末页重复游标"}],"Paging":{"IsEnd":false,"NextOffset":1720000000}}}')
+    }
+    return new Response('{"Code":0,"Data":{"Items":[],"Paging":{"IsEnd":false,"NextOffset":999}}}')
+  })
+  assert.deepEqual(await readZhihuPublicPage('contents', grant, accessSecret, { limit: 50 }), {
+    items: [{ Title: '第1页' }],
+    nextOffset: '50',
+  })
+  assert.deepEqual(await readZhihuPublicPage('contents', grant, accessSecret, { limit: 50, offset: '50' }), {
+    items: [{ Title: '第2页' }],
+    nextOffset: '1730000000',
+  })
+  assert.deepEqual(await readZhihuPublicPage('contents', grant, accessSecret, { limit: 50, offset: '1730000000' }), {
+    items: [{ Title: '第3页(倒序时间戳)' }],
+    nextOffset: '1720000000',
+  })
+  assert.deepEqual(await readZhihuPublicPage('contents', grant, accessSecret, { limit: 50, offset: '1720000000' }), {
+    items: [{ Title: '末页重复游标' }],
+    nextOffset: null,
+  })
+  assert.deepEqual(await readZhihuPublicPage('contents', grant, accessSecret, { limit: 50, offset: '99' }), {
+    items: [],
+    nextOffset: null,
+  })
+})

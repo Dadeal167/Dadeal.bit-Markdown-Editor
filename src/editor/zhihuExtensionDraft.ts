@@ -3,9 +3,9 @@ const HANDOFF_CHANNEL = 'dadealbit.ext-handoff.v1'
 const DRAFT_LINKS_KEY = 'md-editor-zhihu-draft-links-v1'
 const ZHIHU_DRAFT_EDIT_RE = /^https:\/\/zhuanlan\.zhihu\.com\/p\/(\d+)\/edit\/?$/
 
-export const ZHIHU_EXT_VERSION = '2.3.0'
+export const ZHIHU_EXT_VERSION = '2.3.1'
 export const ZHIHU_EXT_EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail/jcgmcflilmpcgjbnnachbjioadmnmidc'
-export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.3.0.zip'
+export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.3.1.zip'
 export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose'
 
 export interface SavedZhihuDraft {
@@ -223,28 +223,221 @@ export function pushZhihuDraftViaExtension(
   })
 }
 
-/** 把编辑器导出的 [data-latex] 节点转成知乎 Draft.js 原生识别的 <img eeimg="1|2" alt="..."> 公式节点 */
+function unwrapElement(el: Element): void {
+  const parent = el.parentNode
+  if (!parent) return
+  while (el.firstChild) parent.insertBefore(el.firstChild, el)
+  el.remove()
+}
+
+function flattenCellBlocks(doc: Document, cell: Element): void {
+  const blockTags = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE'])
+  const children = [...cell.childNodes]
+  const hasBlocks = children.some((child) => child.nodeType === 1 && blockTags.has((child as Element).tagName))
+  if (!hasBlocks) return
+  const frag = doc.createDocumentFragment()
+  let added = false
+  for (const child of children) {
+    if (child.nodeType === 1 && blockTags.has((child as Element).tagName)) {
+      const el = child as Element
+      const hasContent = Boolean(el.querySelector('img, br') || (el.textContent ?? '').trim())
+      if (!hasContent) continue
+      if (added) frag.append(doc.createElement('br'))
+      while (el.firstChild) frag.append(el.firstChild)
+      added = true
+    } else if (child.nodeType === 3) {
+      if (!(child.textContent ?? '').trim()) continue
+      if (added) frag.append(doc.createElement('br'))
+      frag.append(child)
+      added = true
+    } else {
+      if (added) frag.append(doc.createElement('br'))
+      frag.append(child)
+      added = true
+    }
+  }
+  cell.replaceChildren(frag)
+}
+
+/** 把编辑器导出的 HTML 规整为知乎 Draft.js 高保真粘贴形态（公式、图表、标题层级、代码块、列表与视频） */
 export function toZhihuPasteHtml(rawHtml: string): { html: string; formulas: number } {
   const tpl = document.createElement('template')
   tpl.innerHTML = rawHtml
+  const doc = tpl.content.ownerDocument
+  const root = tpl.content
+
+  // 1. 移除隐藏的 FrontMatter 与危险/无效标签
+  for (const dead of [...root.querySelectorAll('[data-markdown-front-matter], script, style')]) {
+    dead.remove()
+  }
+
+  // 2. 公式节点 → 知乎原生识别的 <img class="ee_img tr_noresize" eeimg="1|2" alt="...">
   let formulas = 0
-  for (const node of [...tpl.content.querySelectorAll('[data-latex]')]) {
-    const latex = (node.getAttribute('data-latex') ?? node.textContent ?? '').trim()
-    if (!latex) continue
+  for (const node of [...root.querySelectorAll('[data-latex]')]) {
+    const rawLatex = node.getAttribute('data-latex') ?? node.textContent ?? ''
+    const latex = rawLatex.replace(/[\u200b\u200c\u200d\ufeff]/g, '').trim()
+    if (!latex) {
+      node.remove()
+      continue
+    }
     formulas++
     const display = node.hasAttribute('data-math-block') || node.tagName === 'DIV'
-    const img = document.createElement('img')
+    const img = doc.createElement('img')
+    img.setAttribute('class', 'ee_img tr_noresize')
     img.setAttribute('eeimg', display ? '2' : '1')
     img.setAttribute('src', `https://www.zhihu.com/equation?tex=${encodeURIComponent(latex)}`)
     img.setAttribute('alt', latex)
-    if (display) {
-      const p = document.createElement('p')
+    if (display && node.parentElement?.tagName !== 'P') {
+      const p = doc.createElement('p')
       p.appendChild(img)
       node.replaceWith(p)
     } else {
       node.replaceWith(img)
     }
   }
+
+  // 3. 拆开 <figure>（保留 <figcaption> 为紧随图片之后的独立图注段落，防止正则切分截断或丢图注）
+  for (const fig of [...root.querySelectorAll('figure')]) {
+    const img = fig.querySelector('img')
+    if (!img) continue
+    const captionText = (fig.querySelector('figcaption')?.textContent ?? '').trim()
+    const imgP = doc.createElement('p')
+    imgP.appendChild(img)
+    const nodes: Node[] = [imgP]
+    if (captionText) {
+      const capP = doc.createElement('p')
+      capP.textContent = captionText
+      nodes.push(capP)
+    }
+    fig.replaceWith(...nodes)
+  }
+
+  // 4. 清理嵌套容器（定理声明 → 引用块；脚注/参考文献 → 分割线+顶层段落；提醒内容容器拆壳）
+  for (const contentBox of [...root.querySelectorAll('[data-alert-content]')]) {
+    unwrapElement(contentBox)
+  }
+  for (const stmt of [...root.querySelectorAll('[data-scholar-statement]')]) {
+    const quote = doc.createElement('blockquote')
+    while (stmt.firstChild) quote.appendChild(stmt.firstChild)
+    stmt.replaceWith(quote)
+  }
+  for (const sec of [...root.querySelectorAll('.document-footnotes, .document-bibliography')]) {
+    const hr = doc.createElement('hr')
+    sec.before(hr)
+    unwrapElement(sec)
+  }
+
+  // 5. 标题层级适配知乎专栏（知乎正文仅支持 h2/h3；h4-h6 转为加粗段落避免退化成普通无样式文本）
+  const hasH1 = Boolean(root.querySelector('h1'))
+  const hasH2 = Boolean(root.querySelector('h2'))
+  for (const heading of [...root.querySelectorAll('h1, h2, h3, h4, h5, h6')]) {
+    const level = Number(heading.tagName.slice(1))
+    let targetTag: 'h2' | 'h3' | 'p' = 'p'
+    if (hasH1 && hasH2) {
+      if (level === 1) targetTag = 'h2'
+      else if (level === 2) targetTag = 'h3'
+    } else if (hasH1) {
+      if (level === 1) targetTag = 'h2'
+      else if (level === 3) targetTag = 'h3'
+    } else {
+      if (level === 2) targetTag = 'h2'
+      else if (level === 3) targetTag = 'h3'
+    }
+    if (targetTag === heading.tagName.toLowerCase()) continue
+    const next = doc.createElement(targetTag)
+    if (targetTag === 'p') {
+      const strong = doc.createElement('strong')
+      while (heading.firstChild) strong.appendChild(heading.firstChild)
+      next.appendChild(strong)
+    } else {
+      while (heading.firstChild) next.appendChild(heading.firstChild)
+    }
+    heading.replaceWith(next)
+  }
+
+  // 6. 表格清理：去 <colgroup>、去冗余 colspan/rowspan="1"、拆单元格内 <p> 防知乎破表/多空行
+  for (const table of [...root.querySelectorAll('table')]) {
+    const caption = table.querySelector(':scope > caption')
+    if (caption) {
+      const text = (caption.textContent ?? '').trim()
+      if (text) {
+        const capP = doc.createElement('p')
+        const strong = doc.createElement('strong')
+        strong.textContent = text
+        capP.appendChild(strong)
+        table.before(capP)
+      }
+      caption.remove()
+    }
+    for (const col of [...table.querySelectorAll('colgroup, col')]) col.remove()
+    table.removeAttribute('style')
+    table.removeAttribute('class')
+    for (const cell of [...table.querySelectorAll('th, td')]) {
+      if (cell.getAttribute('colspan') === '1') cell.removeAttribute('colspan')
+      if (cell.getAttribute('rowspan') === '1') cell.removeAttribute('rowspan')
+      cell.removeAttribute('colwidth')
+      cell.removeAttribute('style')
+      cell.removeAttribute('class')
+      flattenCellBlocks(doc, cell)
+    }
+  }
+
+  // 7. 代码块规整：拍平语法高亮 <span>，保真缩进、换行与语言标注
+  for (const pre of [...root.querySelectorAll('pre')]) {
+    const code = pre.querySelector('code')
+    const langMatch =
+      /\blanguage-([a-z0-9_+#.-]+)/i.exec(code?.className ?? '') ??
+      /\blanguage-([a-z0-9_+#.-]+)/i.exec(pre.className ?? '')
+    const lang = langMatch?.[1] ?? ''
+    const rawText = (code?.textContent ?? pre.textContent ?? '').replace(/\r\n?/g, '\n').replace(/\n$/, '')
+    const cleanCode = doc.createElement('code')
+    if (lang) {
+      cleanCode.className = `language-${lang}`
+      pre.setAttribute('data-lang', lang)
+    }
+    cleanCode.textContent = rawText
+    pre.removeAttribute('style')
+    pre.replaceChildren(cleanCode)
+  }
+
+  // 8. 列表项去单层 <p> 壳，防止知乎 Draft.js 粘贴出多余空行或拆分列表
+  for (const li of [...root.querySelectorAll('li')]) {
+    const meaningful = [...li.childNodes].filter((n) => n.nodeType !== 3 || Boolean((n.textContent ?? '').trim()))
+    if (meaningful.length === 1 && meaningful[0].nodeType === 1 && (meaningful[0] as Element).tagName === 'P') {
+      unwrapElement(meaningful[0] as Element)
+    }
+  }
+
+  // 9. 荧光笔高亮在知乎会被剥离标签：转为加粗保留视觉强调
+  for (const mark of [...root.querySelectorAll('mark')]) {
+    if (mark.closest('strong, b')) {
+      unwrapElement(mark)
+    } else {
+      const strong = doc.createElement('strong')
+      while (mark.firstChild) strong.appendChild(mark.firstChild)
+      mark.replaceWith(strong)
+    }
+  }
+
+  // 10. 兜底清理尚未转换的空视频占位节点
+  for (const vid of [...root.querySelectorAll('[data-video-src]')]) {
+    if (vid.tagName === 'P' && vid.querySelector('a[href]')) {
+      vid.removeAttribute('data-video-src')
+      continue
+    }
+    const rawSrc = (vid.getAttribute('data-video-src') ?? '').trim()
+    if (!rawSrc) {
+      vid.remove()
+      continue
+    }
+    const p = doc.createElement('p')
+    const a = doc.createElement('a')
+    a.href = rawSrc
+    a.textContent = rawSrc
+    p.append(doc.createTextNode('嵌入视频：'), a)
+    vid.replaceWith(p)
+  }
+
   return { html: tpl.innerHTML, formulas }
 }
 

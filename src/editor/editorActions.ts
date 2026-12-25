@@ -1100,7 +1100,27 @@ export function buildExportBody(editor: Editor, format: 'document' | 'zhihu' | '
     el.replaceWith(holder)
   })
   if (__BUILD_MODE__ === 'effect') projectScholarHtml(root, content, format === 'zhihu')
-  if (format === 'zhihu') return root.innerHTML
+  if (format === 'zhihu') {
+    root.querySelectorAll('[data-video-src]').forEach((el) => {
+      const rawSrc = el.getAttribute('data-video-src') ?? ''
+      const src = sanitizeEmbedSrc(rawSrc)
+      const kind = el.getAttribute('data-video-kind') === 'youtube' ? 'YouTube 视频' : 'B 站视频'
+      const pageUrl = src ? videoPageUrl(src) : null
+      if (!pageUrl) {
+        el.remove()
+        return
+      }
+      const p = doc.createElement('p')
+      p.setAttribute('data-video-src', src)
+      p.append(doc.createTextNode(`${kind}：`))
+      const link = doc.createElement('a')
+      link.href = pageUrl
+      link.textContent = pageUrl
+      p.append(link)
+      el.replaceWith(p)
+    })
+    return root.innerHTML
+  }
   root.querySelectorAll('[data-video-src]').forEach((el) => {
     const rawSrc = el.getAttribute('data-video-src') ?? ''
     const src = sanitizeEmbedSrc(rawSrc)

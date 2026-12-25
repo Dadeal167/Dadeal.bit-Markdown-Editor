@@ -1,7 +1,7 @@
 import type { ZhihuImportedArticle } from '../zhihuImport'
 
 const CHANNEL = 'dadealbit.zhihu-import.v1'
-export const MAX_ZHIHU_BATCH_URLS = 30
+export const MAX_ZHIHU_BATCH_URLS = 50
 
 export function supportsZhihuBatchImport(version?: string): boolean {
   if (!version) return false

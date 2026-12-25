@@ -97,6 +97,11 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
     if (url.href.startsWith('https://developer.zhihu.com/api/v1/user/')) {
       assert.equal(header.get('Authorization'), 'Bearer fixture-access-secret')
       tokenChecks.push(header.get('X-OAuth-Token'))
+      const lim = url.searchParams.get('Limit')
+      if (url.pathname.endsWith('/contents') && !url.searchParams.get('Offset')) {
+        assert.equal(lim, '50')
+        return new Response('{"Code":0,"Data":{"Items":[{"Title":"第一页"}],"Paging":{"IsEnd":false,"NextOffset":50}}}')
+      }
       return Response.json({ Code: 0, Data: { Items: [], Paging: { IsEnd: true } } })
     }
     assert.fail('unexpected origin in fixture')
@@ -136,7 +141,14 @@ test('Edge Function binds and signs in by verified UID, keeps credentials server
 
     assert.equal((await post({ action: 'list', kind: 'contents' }, 'b')).status, 401)
     assert.equal((await post({ action: 'list', kind: 'contents' })).status, 401)
-    assert.deepEqual(await (await post({ action: 'list', kind: 'contents' }, 'a')).json(), { items: [], nextOffset: null })
+    assert.deepEqual(await (await post({ action: 'list', kind: 'contents' }, 'a')).json(), {
+      items: [{ Title: '第一页' }],
+      nextOffset: '50',
+    })
+    const throttled = await post({ action: 'list', kind: 'contents', offset: '50' }, 'a')
+    assert.equal(throttled.status, 429)
+    assert.equal((await throttled.json()).error, 'upstream_limit')
+    assert.equal((await post({ action: 'list', kind: 'contents', limit: 99 }, 'a')).status, 400)
     assert.deepEqual(tokenChecks, ['proof-for-a'])
 
     const existingStart = await (await post({ action: 'begin', mode: 'login', proof })).json()

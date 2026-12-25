@@ -5,7 +5,7 @@ import { createDoc, type Doc, type DocFolder, type FolderColor, type ZhihuSource
 import { folderNameKey } from '../docFolders'
 import { getMarkdown, setMarkdown } from '../editorActions'
 import { getCloudSyncClient, type CloudSyncConfig } from './cloudClient'
-import { callZhihu, openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
+import { callZhihu, fetchZhihuListPages, openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
 import { requestZhihuArticle, zhihuImportUrl } from '../zhihuImport'
 import { ShareLinkBar } from './CopyButton'
 import { publishFolderSeries } from './seriesShare'
@@ -292,12 +292,15 @@ export default function ZhihuSidebarPanel({ host }: Props) {
   const [copyFeedback, setCopyFeedback] = useState('')
   const [batch, setBatch] = useState<BatchProgress | null>(null)
   const [collectingAll, setCollectingAll] = useState(false)
+  const [loadProgress, setLoadProgress] = useState('')
   const [busy, setBusy] = useState(false)
   const [toolBusy, setToolBusy] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [error, setError] = useState('')
   const [loadedKey, setLoadedKey] = useState('')
   const [storeTick, setStoreTick] = useState(0)
+  const itemsRef = useRef<Record<string, unknown>[]>([])
+  itemsRef.current = items
 
   // Cross-favlist global search state
   const [globalFavMode, setGlobalFavMode] = useState(false)
@@ -412,6 +415,7 @@ export default function ZhihuSidebarPanel({ host }: Props) {
       reqAbort.current = abort
       setBusy(true)
       if (opts.collectAll) setCollectingAll(true)
+      setLoadProgress('')
       setError('')
 
       const kind = opts.tab === 'favlists' && opts.favlist ? 'favlist_contents' : opts.tab
@@ -420,58 +424,56 @@ export default function ZhihuSidebarPanel({ host }: Props) {
         : kind === 'collections'
           ? '近期收藏'
           : '我的创作'
-      const makePayload = (cursor?: string) => {
-        const payload: Record<string, unknown> = { action: 'list', kind }
-        if (cursor) payload.offset = cursor
-        if (kind === 'contents') {
-          payload.contentType = opts.filter ?? contentFilter
-          payload.sortField = opts.sort ?? sortField
-          payload.sortOrder = 'desc'
-        }
-        if (kind === 'favlist_contents' && opts.favlist) {
-          payload.favlistUrlToken = opts.favlist.token
-        }
-        return payload
+      const baseInput: Record<string, unknown> = { kind }
+      if (kind === 'contents') {
+        baseInput.contentType = opts.filter ?? contentFilter
+        baseInput.sortField = opts.sort ?? sortField
+        baseInput.sortOrder = 'desc'
+      }
+      if (kind === 'favlist_contents' && opts.favlist) {
+        baseInput.favlistUrlToken = opts.favlist.token
       }
 
+      const initialItems = opts.offset ? itemsRef.current : []
       if (!opts.offset) {
         setItems([])
+        itemsRef.current = []
         setNextOffset(null)
         setSelectedUrls(new Set())
       }
 
+      const maxPages = opts.collectAll ? 40 : opts.offset ? 1 : 10
       try {
-        let cursor = opts.offset
-        let pages = 0
-        const maxPages = opts.collectAll ? 10 : 1
-        let accumulatedFirst = !opts.offset
-        let finalOffset: string | null = null
-
-        while (pages < maxPages) {
-          const page = await callZhihu<ListPage<Record<string, unknown>>>(
-            config,
-            makePayload(cursor),
-            accessToken,
-            abort.signal,
-          )
-          if (abort.signal.aborted) return
-          const batchItems = page.items
-          if (kind === 'contents' || kind === 'favlist_contents' || kind === 'collections') {
-            rememberZhihuKnowledge(sourceLabel, batchItems)
-          }
-          if (accumulatedFirst) {
-            setItems(batchItems)
-            accumulatedFirst = false
-          } else {
-            setItems((prev) => [...prev, ...batchItems])
-          }
-          finalOffset = page.nextOffset
-          setNextOffset(finalOffset)
-          pages++
-          if (!opts.collectAll || !finalOffset) break
-          cursor = finalOffset
+        const res = await fetchZhihuListPages<Record<string, unknown>>(
+          config,
+          baseInput,
+          accessToken,
+          {
+            signal: abort.signal,
+            startOffset: opts.offset,
+            initialItems,
+            maxPages,
+            limit: 50,
+            onPage: (acc, info) => {
+              if (abort.signal.aborted) return
+              if (kind === 'contents' || kind === 'favlist_contents' || kind === 'collections') {
+                rememberZhihuKnowledge(sourceLabel, info.batch)
+              }
+              itemsRef.current = acc
+              setItems(acc)
+              setNextOffset(info.nextOffset)
+              if (info.nextOffset && info.page < maxPages) {
+                setLoadProgress(`已读取 ${acc.length} 条，正在继续读取后续分页…`)
+              } else {
+                setLoadProgress('')
+              }
+            },
+          },
+        )
+        if (abort.signal.aborted) return
+        if (res.truncatedByError) {
+          setError(`已读取 ${res.items.length} 条，后续分页读取中断：${res.truncatedByError}`)
         }
-
         setLoadedKey(`${kind}:${opts.filter ?? ''}:${opts.sort ?? ''}:${opts.favlist?.token ?? ''}`)
       } catch (cause) {
         if (!abort.signal.aborted) {
@@ -481,6 +483,7 @@ export default function ZhihuSidebarPanel({ host }: Props) {
         if (!abort.signal.aborted) {
           setBusy(false)
           setCollectingAll(false)
+          setLoadProgress('')
         }
       }
     },
@@ -742,14 +745,25 @@ export default function ZhihuSidebarPanel({ host }: Props) {
     setGlobalFavMode(true)
     setBusy(true)
     setError('')
-    setGlobalFavProgress(`正在索引 0/${Math.min(favs.length, 18)} 个公开收藏夹…`)
+    setGlobalFavProgress(`正在索引 0/${Math.min(favs.length, 50)} 个公开收藏夹…`)
     try {
-      const hits = await indexAllPublicFavlists(config, accessToken, favs, abort.signal, (done, total) => {
-        if (!abort.signal.aborted) setGlobalFavProgress(`正在索引 ${done}/${total} 个公开收藏夹…`)
-      })
+      const { hits, failedFavlists } = await indexAllPublicFavlists(
+        config,
+        accessToken,
+        favs,
+        abort.signal,
+        (done, total, itemCount) => {
+          if (!abort.signal.aborted) {
+            setGlobalFavProgress(`正在索引 ${done}/${total} 个公开收藏夹（已读取 ${itemCount} 条）…`)
+          }
+        },
+      )
       if (abort.signal.aborted) return
       setGlobalFavHits(hits)
-      setGlobalFavProgress(`已索引 ${Math.min(favs.length, 18)} 个收藏夹，共 ${hits.length} 条内容`)
+      setGlobalFavProgress(
+        `已索引 ${Math.min(favs.length, 50)} 个收藏夹，共 ${hits.length} 条内容` +
+          (failedFavlists > 0 ? `（${failedFavlists} 个收藏夹未能完全读取）` : ''),
+      )
     } catch (cause) {
       if (!abort.signal.aborted) {
         setError(cause instanceof Error ? cause.message : '跨收藏夹索引失败。')
@@ -765,15 +779,16 @@ export default function ZhihuSidebarPanel({ host }: Props) {
     setToolBusy('poster')
     setError('')
     try {
-      let sourceItems = subTab === 'contents' && contentFilter === 'all' && sortField === 'like_count' && items.length
+      let sourceItems = subTab === 'contents' && contentFilter === 'all' && items.length && !nextOffset
         ? (items as ContentItem[])
         : null
-      let hasMore = Boolean(nextOffset)
+      let hasMore = false
       if (!sourceItems) {
-        const page = await callZhihu<ListPage<ContentItem>>(
+        const page = await fetchZhihuListPages<ContentItem & Record<string, unknown>>(
           config,
-          { action: 'list', kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
+          { kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
           accessToken,
+          { maxPages: 10, limit: 50 },
         )
         sourceItems = page.items
         hasMore = Boolean(page.nextOffset)
@@ -865,18 +880,23 @@ export default function ZhihuSidebarPanel({ host }: Props) {
     setToolBusy('portfolio')
     setError('')
     try {
-      const [contentsPage, favlistsPage] = await Promise.all([
-        callZhihu<ListPage<ContentItem>>(
-          config,
-          { action: 'list', kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
-          accessToken,
-        ),
-        callZhihu<ListPage<FavlistItem>>(config, { action: 'list', kind: 'favlists' }, accessToken).catch(() => ({
-          items: [],
-          nextOffset: null,
-        })),
-      ])
-      const creations = contentsPage.items
+      const contentsItems = subTab === 'contents' && contentFilter === 'all' && items.length && !nextOffset
+        ? (items as ContentItem[])
+        : (await fetchZhihuListPages<ContentItem & Record<string, unknown>>(
+            config,
+            { kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
+            accessToken,
+            { maxPages: 10, limit: 50 },
+          )).items
+      const favlistsPage = await callZhihu<ListPage<FavlistItem>>(
+        config,
+        { action: 'list', kind: 'favlists', limit: 50 },
+        accessToken,
+      ).catch(() => ({
+        items: [],
+        nextOffset: null,
+      }))
+      const creations = contentsItems
         .map((item) => {
           const url = safeZhihuUrl(item.Url)
           if (!url) return null
@@ -1346,6 +1366,10 @@ export default function ZhihuSidebarPanel({ host }: Props) {
               账号管理
             </button>
           </div>
+          {loadProgress && !globalFavMode && (
+            <p className="zh-zhihu-side__batch-note" role="status" data-zhihu-load-progress>{loadProgress}</p>
+          )}
+
           {error && <p className="zh-zhihu-side__error" role="alert">{error}</p>}
         </div>
       </div>
@@ -1490,6 +1514,10 @@ export default function ZhihuSidebarPanel({ host }: Props) {
           <button type="button" className="zh-btn-solid" disabled={authBusy} onClick={() => void authorize()}>
             {status.expired ? '重新授权知乎' : '授权绑定知乎'}
           </button>
+          {loadProgress && !globalFavMode && (
+            <p className="zh-zhihu-side__batch-note" role="status" data-zhihu-load-progress>{loadProgress}</p>
+          )}
+
           {error && <p className="zh-zhihu-side__error" role="alert">{error}</p>}
         </div>
       ) : !status.dataAvailable ? (
@@ -1855,6 +1883,10 @@ export default function ZhihuSidebarPanel({ host }: Props) {
             </div>
           )}
 
+          {loadProgress && !globalFavMode && (
+            <p className="zh-zhihu-side__batch-note" role="status" data-zhihu-load-progress>{loadProgress}</p>
+          )}
+
           {error && <p className="zh-zhihu-side__error" role="alert">{error}</p>}
 
           {busy && !items.length && !globalFavMode ? (
@@ -1957,22 +1989,42 @@ export default function ZhihuSidebarPanel({ host }: Props) {
           )}
 
           {nextOffset && !globalFavMode && (
-            <button
-              type="button"
-              className="zh-btn-plain zh-zhihu-side__more"
-              disabled={busy || Boolean(batch?.running)}
-              onClick={() =>
-                void loadList({
-                  tab: subTab,
-                  filter: contentFilter,
-                  sort: sortField,
-                  favlist: activeFavlist,
-                  offset: nextOffset,
-                })
-              }
-            >
-              {busy ? '加载中…' : '加载更多'}
-            </button>
+            <div className="zh-zhihu-side__btn-row">
+              <button
+                type="button"
+                className="zh-btn-plain zh-zhihu-side__more"
+                disabled={busy || Boolean(batch?.running)}
+                onClick={() =>
+                  void loadList({
+                    tab: subTab,
+                    filter: contentFilter,
+                    sort: sortField,
+                    favlist: activeFavlist,
+                    offset: nextOffset,
+                  })
+                }
+              >
+                {busy && !collectingAll ? '加载中…' : '加载更多'}
+              </button>
+              <button
+                type="button"
+                className="zh-btn-plain zh-zhihu-side__more"
+                data-zhihu-load-all
+                disabled={busy || Boolean(batch?.running)}
+                onClick={() =>
+                  void loadList({
+                    tab: subTab,
+                    filter: contentFilter,
+                    sort: sortField,
+                    favlist: activeFavlist,
+                    offset: nextOffset,
+                    collectAll: true,
+                  })
+                }
+              >
+                {collectingAll ? '读取全部中…' : '加载全部'}
+              </button>
+            </div>
           )}
         </>
       )}

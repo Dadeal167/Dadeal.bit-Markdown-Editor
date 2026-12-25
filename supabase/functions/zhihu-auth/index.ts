@@ -229,18 +229,27 @@ async function accountData(admin: Admin, request: Request, data: Record<string, 
   if (kind === 'favlist_contents' && (!favlistUrlToken || !/^\d{1,19}$/.test(favlistUrlToken))) {
     throw new RequestError('invalid_request')
   }
+  let limit = 50
+  if (data.limit !== undefined) {
+    if (typeof data.limit !== 'number' || !Number.isInteger(data.limit) || data.limit < 1 || data.limit > 50) {
+      throw new RequestError('invalid_request')
+    }
+    limit = data.limit
+  }
   const secret = Deno.env.get('ZHIHU_ACCESS_SECRET')?.trim()
   if (!secret) throw new RequestError('configuration_required')
+  const cooldownMs = 450
   const now = Date.now()
-  const cutoff = new Date(now - 2000).toISOString()
+  const cutoff = new Date(now - cooldownMs).toISOString()
   const row = checked(await admin.from(accounts).update({ last_data_read_at: new Date(now).toISOString() })
     .eq('user_id', user.id).gt('expires_at', new Date(now).toISOString())
     .or('last_data_read_at.is.null,last_data_read_at.lt.' + cutoff)
     .select('access_token,expires_at').maybeSingle())
-  if (!row) throw new RequestError('upstream_limit')
+  if (!row) return reply({ error: 'upstream_limit', retryAfterMs: cooldownMs + 150 }, 429)
   return reply(await readZhihuPublicPage(kind, {
     accessToken: row.access_token, expiresAt: Date.parse(row.expires_at),
   }, secret, {
+    limit,
     offset: data.offset,
     contentType: data.contentType as ContentTypeFilter | undefined,
     sortField: data.sortField as ContentSortField | undefined,

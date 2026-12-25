@@ -1,6 +1,6 @@
 import { docLabel, type Doc } from '../documents'
 import { getCloudSyncClient, type CloudSyncConfig } from './cloudClient'
-import { callZhihu } from './zhihuClient'
+import { callZhihu, fetchZhihuListPages } from './zhihuClient'
 
 export interface ZhihuKnowledgeEntry {
   url: string
@@ -89,22 +89,20 @@ export async function loadZhihuKnowledgeOnDemand(
       error: status.expired ? '知乎授权已过期，请在左侧「知乎」栏重新授权。' : '尚未绑定知乎账号，请先在左侧「知乎」栏授权登录。',
     }
   }
-  const [contentsRes, collectionsRes] = await Promise.all([
-    callZhihu<{ items: Record<string, unknown>[] }>(
-      config,
-      { action: 'list', kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
-      token,
-      signal,
-    ).catch(() => ({ items: [] })),
-    callZhihu<{ items: Record<string, unknown>[] }>(
-      config,
-      { action: 'list', kind: 'collections' },
-      token,
-      signal,
-    ).catch(() => ({ items: [] })),
-  ])
+  const contentsRes = await fetchZhihuListPages<Record<string, unknown>>(
+    config,
+    { kind: 'contents', contentType: 'all', sortField: 'like_count', sortOrder: 'desc' },
+    token,
+    { signal, maxPages: 6, limit: 50 },
+  ).catch(() => ({ items: [] as Record<string, unknown>[] }))
+  const collectionsRes = await callZhihu<{ items?: Record<string, unknown>[] }>(
+    config,
+    { action: 'list', kind: 'collections', limit: 50 },
+    token,
+    signal,
+  ).catch(() => ({ items: [] as Record<string, unknown>[] }))
   rememberZhihuKnowledge('我的创作', contentsRes.items)
-  rememberZhihuKnowledge('近期收藏', collectionsRes.items)
+  rememberZhihuKnowledge('近期收藏', Array.isArray(collectionsRes.items) ? collectionsRes.items : [])
   return { entries: getCachedZhihuKnowledge(), connected: true }
 }
 
@@ -367,43 +365,45 @@ export interface CrossFavlistHit {
   item: Record<string, unknown>
 }
 
+export interface CrossFavlistIndexResult {
+  hits: CrossFavlistHit[]
+  failedFavlists: number
+}
+
 export async function indexAllPublicFavlists(
   config: CloudSyncConfig,
   accessToken: string,
   favlists: readonly { token: string; title: string; url?: string }[],
   signal: AbortSignal,
-  onProgress?: (done: number, total: number) => void,
-): Promise<CrossFavlistHit[]> {
-  const queue = favlists.slice(0, 18)
+  onProgress?: (done: number, total: number, itemCount: number) => void,
+): Promise<CrossFavlistIndexResult> {
+  const queue = favlists.slice(0, 50)
   const hits: CrossFavlistHit[] = []
-  let cursor = 0
   let finished = 0
-  const workers = Math.min(3, queue.length)
-  await Promise.all(
-    Array.from({ length: workers }, async () => {
-      while (cursor < queue.length) {
-        if (signal.aborted) return
-        const fav = queue[cursor++]
-        try {
-          const page = await callZhihu<{ items: Record<string, unknown>[] }>(
-            config,
-            { action: 'list', kind: 'favlist_contents', favlistUrlToken: fav.token },
-            accessToken,
-            signal,
-          )
-          if (signal.aborted) return
-          const items = Array.isArray(page.items) ? page.items : []
-          rememberZhihuKnowledge(`收藏夹 · ${fav.title}`, items)
-          for (const item of items) {
-            hits.push({ favlistToken: fav.token, favlistTitle: fav.title, favlistUrl: fav.url, item })
-          }
-        } catch { /* skip single favlist failure gracefully */ }
-        finished++
-        onProgress?.(finished, queue.length)
+  let failedFavlists = 0
+  for (const fav of queue) {
+    if (signal.aborted) break
+    try {
+      const page = await fetchZhihuListPages<Record<string, unknown>>(
+        config,
+        { kind: 'favlist_contents', favlistUrlToken: fav.token },
+        accessToken,
+        { signal, maxPages: 10, limit: 50 },
+      )
+      if (signal.aborted) break
+      rememberZhihuKnowledge(`收藏夹 · ${fav.title}`, page.items)
+      for (const item of page.items) {
+        hits.push({ favlistToken: fav.token, favlistTitle: fav.title, favlistUrl: fav.url, item })
       }
-    }),
-  )
-  return hits
+      if (page.truncatedByError) failedFavlists++
+    } catch {
+      if (signal.aborted) break
+      failedFavlists++
+    }
+    finished++
+    onProgress?.(finished, queue.length, hits.length)
+  }
+  return { hits, failedFavlists }
 }
 
 export type ReviewPeriod = 'all' | 'year' | '90d'
