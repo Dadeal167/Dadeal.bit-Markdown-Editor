@@ -1,6 +1,6 @@
 .zh-ai-drawer {
   position: fixed;
-  z-index: 80;
+  z-index: 39;
   inset: 58px 12px 58px auto;
   width: min(440px, calc(100vw - 24px));
   overflow: auto;

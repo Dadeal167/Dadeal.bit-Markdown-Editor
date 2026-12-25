@@ -1107,6 +1107,27 @@ export default function DadealbitEditor() {
     [scanIssues, withCurrentContent, writeStore],
   )
 
+  const unlinkCloudDocument = useCallback((remoteDocId: string, userId: string) => {
+    const snapshot = snapshotDocuments()
+    let changed = false
+    const next = snapshot.map((doc) => {
+      if (doc.cloudSync?.userId === userId && doc.cloudSync.documentId === remoteDocId) {
+        changed = true
+        const copy = { ...doc }
+        delete copy.cloudSync
+        return copy
+      }
+      return doc
+    })
+    if (changed) writeStore(next, currentIdRef.current)
+    setCloudSaveStatus((prev) => {
+      if (!prev) return prev
+      const affected = snapshot.some((doc) =>
+        doc.id === prev.id && doc.cloudSync?.userId === userId && doc.cloudSync.documentId === remoteDocId)
+      return affected ? undefined : prev
+    })
+  }, [snapshotDocuments, writeStore])
+
   const openCloudDocument = useCallback(({ folder, ...remote }: RemoteDocument) => {
     const snapshot = snapshotDocuments()
     const link = remote.cloudSync
@@ -1267,6 +1288,25 @@ export default function DadealbitEditor() {
       folderId: foldersRef.current.some((folder) => folder.id === doc.folderId) ? doc.folderId : undefined } : doc)
     const ok = writeStore(next, currentIdRef.current)
     return { ok, text: ok ? '文档已恢复。' : '恢复失败。请检查浏览器存储。' }
+  }, [snapshotDocuments, writeStore])
+
+  const purgeTrashedDocument = useCallback((id: string) => {
+    if (isDocStoreLoading()) return { ok: false, text: '文档库正在加载。请稍后重试。' }
+    const snapshot = snapshotDocuments()
+    if (!snapshot.some((doc) => doc.id === id && doc.trashedAt)) return { ok: false, text: '回收站里没有这篇文档。' }
+    const next = snapshot.filter((doc) => doc.id !== id)
+    const ok = writeStore(next, currentIdRef.current)
+    return { ok, text: ok ? '已彻底删除文档。' : '彻底删除失败。请检查浏览器存储。' }
+  }, [snapshotDocuments, writeStore])
+
+  const emptyTrashDocuments = useCallback(() => {
+    if (isDocStoreLoading()) return { ok: false, text: '文档库正在加载。请稍后重试。' }
+    const snapshot = snapshotDocuments()
+    const count = snapshot.filter((doc) => doc.trashedAt).length
+    if (!count) return { ok: true, text: '回收站已为空。' }
+    const next = snapshot.filter((doc) => !doc.trashedAt)
+    const ok = writeStore(next, currentIdRef.current)
+    return { ok, text: ok ? `已清空回收站（共 ${count} 篇）。` : '清空回收站失败。请检查浏览器存储。' }
   }, [snapshotDocuments, writeStore])
 
   const saveVersion = useCallback(() => {
@@ -3219,7 +3259,8 @@ export default function DadealbitEditor() {
               onSwitch={switchDoc} onCreate={createDocument} onDuplicate={duplicateDocument}
               onCreateFromTemplate={(template, extra) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder, extra)}
               showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
-              onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}
+              onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument}
+              onPurgeTrashed={purgeTrashedDocument} onEmptyTrash={emptyTrashDocuments} onSaveVersion={saveVersion}
               onRestoreVersion={restoreVersion} onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
               onBackup={backupDocuments} onRestore={restoreDocuments}
               onCloudSync={cloudConfig ? () => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) } : undefined} />}
@@ -3484,6 +3525,7 @@ export default function DadealbitEditor() {
           prepareDocument={prepareCloudDocument}
           prepareShare={prepareShare}
           onLinked={linkCloudDocument}
+          onUnlinked={unlinkCloudDocument}
           onOpenDoc={openCloudDocument}
           onSaveStatus={(id, value) => setCloudSaveStatus({ id, value })}
           retryDocumentId={retryCloudId}

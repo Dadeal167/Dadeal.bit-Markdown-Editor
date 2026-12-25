@@ -517,7 +517,7 @@ mark[data-highlight] { border-radius: .15em; box-decoration-break: clone; }
 .zh-command-empty { padding: 12px 10px; margin: 0; color: var(--zh-secondary); font-size: 13px; }
 [data-effect-ui] :is(.zh-menu, .zh-docmenu, .zh-typomenu) { box-sizing: border-box; overflow-y: auto; }
 [data-effect-ui] .zh-menu--save { min-width: min(300px, calc(100vw - 16px)); }
-[data-effect-ui] .zh-toolbar-dock--bar { z-index: 40; }
+[data-effect-ui] .zh-toolbar-dock--bar { z-index: 45; }
 [data-toolbar-mode='bar'] [data-effect-ui] .zh-statusbar__save { display: none; }
 
 .zh-toolbar-dock--bar [data-toolbar-show-on] { display: none; }
@@ -564,7 +564,7 @@ mark[data-highlight] { border-radius: .15em; box-decoration-break: clone; }
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   left: max(12px, env(safe-area-inset-left));
-  z-index: 42;
+  z-index: 46;
   width: 46px;
   height: 46px;
   display: grid;
@@ -586,7 +586,7 @@ mark[data-highlight] { border-radius: .15em; box-decoration-break: clone; }
 }
 .zh-toolbar-orb[data-dragging='true'] { cursor: grabbing; }
 /* 拖到工具栏区域时，展开面板仍能正常点击各个按钮。 */
-.zh-toolbar-orb[aria-expanded='true'] { z-index: 39; }
+.zh-toolbar-orb[aria-expanded='true'] { z-index: 44; }
 .zh-toolbar-orb:focus-visible { outline: 2px solid var(--zh-blue); outline-offset: 4px; }
 .zh-toolbar-orb__mark { display: grid; grid-template-columns: repeat(2, 4px); gap: 4px; opacity: .72; filter: drop-shadow(0 0 2px var(--zh-card)); }
 .zh-toolbar-orb__mark i { width: 4px; height: 4px; border-radius: 1px; background: currentColor; }
@@ -594,7 +594,7 @@ mark[data-highlight] { border-radius: .15em; box-decoration-break: clone; }
   position: fixed;
   top: max(68px, calc(env(safe-area-inset-top) + 56px));
   left: 12px;
-  z-index: 40;
+  z-index: 45;
   width: max-content;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 130px);

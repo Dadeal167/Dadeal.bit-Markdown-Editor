@@ -5,7 +5,7 @@ import { createDoc, type Doc, type DocFolder, type FolderColor, type ZhihuSource
 import { folderNameKey } from '../docFolders'
 import { getMarkdown, setMarkdown } from '../editorActions'
 import { getCloudSyncClient, type CloudSyncConfig } from './cloudClient'
-import { callZhihu, fetchZhihuListPages, openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
+import { callZhihu, fetchZhihuListPages, openZhihuAuthorization, useZhihuAvailabilityState } from './zhihuClient'
 import { requestZhihuArticle, zhihuImportUrl } from '../zhihuImport'
 import { ShareLinkBar } from './CopyButton'
 import { publishFolderSeries } from './seriesShare'
@@ -267,7 +267,8 @@ export default function ZhihuSidebarPanel({ host }: Props) {
     afterNav()
   }
 
-  const available = useZhihuAvailable(config)
+  const zhihuState = useZhihuAvailabilityState(config)
+  const available = zhihuState === 'available'
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const [status, setStatus] = useState<ZhihuStatus | undefined>(undefined)
   const [avatarFailed, setAvatarFailed] = useState(false)
@@ -1318,6 +1319,14 @@ export default function ZhihuSidebarPanel({ host }: Props) {
           )}
         </div>
       </li>
+    )
+  }
+
+  if (zhihuState === 'checking') {
+    return (
+      <div className="zh-zhihu-side" data-zhihu-sidebar>
+        <p className="zh-zhihu-side__muted" role="status">正在连接知乎服务…</p>
+      </div>
     )
   }
 

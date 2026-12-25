@@ -20,6 +20,7 @@ interface Props {
   prepareDocument(doc: Doc): Promise<PortableDocument>
   prepareShare(): Promise<{ documentId: string; title: string; html: string }>
   onLinked(source: Doc, link: CloudDocumentBinding): Promise<boolean>
+  onUnlinked?(remoteDocId: string, userId: string): void
   onOpenDoc(doc: RemoteDocument): void
   onSaveStatus(id: string, status: 'saving' | 'failed' | 'saved'): void
   retryDocumentId?: string
@@ -40,7 +41,7 @@ export default function CloudSyncModal(props: Props) {
   return <CloudPanel {...props} config={cloudConfig} />
 }
 
-function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onLinked, onOpenDoc,
+function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onLinked, onUnlinked, onOpenDoc,
   onSaveStatus, retryDocumentId, focusShare, autoSaveEnabled, onAutoSaveChange, config }: Props & {
   config: NonNullable<typeof cloudConfig>
 }) {
@@ -298,6 +299,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
         throw new Error('这份云端文档已更新。请查看最新版本后再删除。')
       }
       setItems((items) => items?.filter((doc) => doc.document_id !== item.document_id))
+      onUnlinked?.(item.document_id, userId)
       setFeedback('已删除云端文档。')
     })
   }

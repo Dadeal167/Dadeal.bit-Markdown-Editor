@@ -45,19 +45,44 @@ async function runSerializedList<T>(signal: AbortSignal | undefined, task: () =>
   }
 }
 
-export function useZhihuAvailable(config: CloudSyncConfig, enabled = true) {
-  const [available, setAvailable] = useState(false)
+let zhihuAvailableCache: boolean | null = null
+
+export function useZhihuAvailabilityState(config: CloudSyncConfig, enabled = true): 'checking' | 'available' | 'unavailable' {
+  const canCheck = enabled && location.origin === 'https://dadealbit.xyz'
+  const [state, setState] = useState<'checking' | 'available' | 'unavailable'>(() => {
+    if (!canCheck) return 'unavailable'
+    if (zhihuAvailableCache === true) return 'available'
+    if (zhihuAvailableCache === false) return 'unavailable'
+    return 'checking'
+  })
   useEffect(() => {
-    if (!enabled || location.origin !== 'https://dadealbit.xyz') return
+    if (!canCheck) {
+      setState('unavailable')
+      return
+    }
+    if (zhihuAvailableCache === true) {
+      setState('available')
+      return
+    }
     const abort = new AbortController()
+    setState('checking')
     void fetch(endpoint(config), {
       headers: { apikey: config.publishableKey }, cache: 'no-store', signal: abort.signal,
     }).then(async response => {
-      if (response.ok && (await response.json()).available === true && !abort.signal.aborted) setAvailable(true)
-    }).catch(() => {})
+      if (abort.signal.aborted) return
+      const ok = response.ok && (await response.json()).available === true
+      zhihuAvailableCache = ok
+      setState(ok ? 'available' : 'unavailable')
+    }).catch(() => {
+      if (!abort.signal.aborted) setState('unavailable')
+    })
     return () => abort.abort()
-  }, [config, enabled])
-  return enabled && available
+  }, [canCheck, config])
+  return canCheck ? state : 'unavailable'
+}
+
+export function useZhihuAvailable(config: CloudSyncConfig, enabled = true) {
+  return useZhihuAvailabilityState(config, enabled) === 'available'
 }
 
 async function postZhihuOnce(

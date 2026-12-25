@@ -52,8 +52,18 @@ export function CopyButton({
     const id = ++run.current
     let copied = true
     try {
-      if (!navigator.clipboard?.writeText) throw new Error('clipboard_unavailable')
-      await navigator.clipboard.writeText(value)
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = value
+        area.setAttribute('readonly', '')
+        area.style.cssText = 'position:fixed;opacity:0;pointer-events:none;left:-9999px'
+        document.body.appendChild(area)
+        area.select()
+        copied = document.execCommand('copy')
+        area.remove()
+      }
     } catch {
       copied = false
     }

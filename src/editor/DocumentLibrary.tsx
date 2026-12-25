@@ -45,6 +45,8 @@ interface Props {
   onSaveBeforeBackup(): Promise<void>
   onDelete(id: string): boolean
   onRestoreTrashed(id: string): { ok: boolean; text: string }
+  onPurgeTrashed?(id: string): { ok: boolean; text: string }
+  onEmptyTrash?(): { ok: boolean; text: string }
   onSaveVersion(): string
   onRestoreVersion(version: DocVersion): string
   onCompareVersion?(version: DocVersion): void
@@ -111,6 +113,8 @@ export default function DocumentLibrary({
   onSaveBeforeBackup,
   onDelete,
   onRestoreTrashed,
+  onPurgeTrashed,
+  onEmptyTrash,
   onSaveVersion,
   onRestoreVersion,
   onCompareVersion,
@@ -463,6 +467,20 @@ export default function DocumentLibrary({
 
           {section === 'trash' && <div className="zh-docmenu__list">
             {trashed.length === 0 && <div className="zh-docmenu__foot">回收站为空。</div>}
+            {trashed.length > 0 && onEmptyTrash && (
+              <div className="zh-docmenu__backup">
+                <button
+                  type="button"
+                  data-trash-empty-btn
+                  onClick={() => {
+                    if (!window.confirm(`彻底清空回收站中的 ${trashed.length} 篇文档？此操作不可恢复。`)) return
+                    setFeedback(onEmptyTrash().text)
+                  }}
+                >
+                  清空回收站（{trashed.length}）
+                </button>
+              </div>
+            )}
             {[...trashed].sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0)).map((doc) => (
               <div className="zh-docmenu__item" key={doc.id}>
                 <div className="zh-docmenu__open">
@@ -470,6 +488,19 @@ export default function DocumentLibrary({
                   <span className="zh-docmenu__time">{new Date(doc.trashedAt ?? doc.at).toLocaleString()}</span>
                 </div>
                 <button type="button" className="zh-docmenu__new" onClick={() => setFeedback(onRestoreTrashed(doc.id).text)}>恢复</button>
+                {onPurgeTrashed && (
+                  <button
+                    type="button"
+                    className="zh-docmenu__pin"
+                    data-trash-purge-btn
+                    onClick={() => {
+                      if (!window.confirm(`彻底删除「${docLabel(doc)}」？此操作不可恢复。`)) return
+                      setFeedback(onPurgeTrashed(doc.id).text)
+                    }}
+                  >
+                    彻底删除
+                  </button>
+                )}
               </div>
             ))}
           </div>}

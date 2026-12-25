@@ -31,13 +31,13 @@ const C = { x: BOX.w / 2, y: BOX.h - 10 - R };
 /** Neck radius at a gap of GAP; it thins as the gap opens and fills out as it closes. */
 const NECK = 4.5;
 /** Between one bubble setting off and the next (s). */
-const STAGGER = { open: 0.15, close: 0.08 };
+const STAGGER = { open: 0.05, close: 0.06 };
 /**
  * A bubble's neck lets go a moment after the bubble is out (s after it set off), while the next one is still coming
  * out above it, so the necks break one by one, up the stack, in step with the bubbles: each thins to a thread and
  * breaks. A neck's radius goes past zero (to RELEASED) so the last of the thread recedes instead of vanishing.
  */
-const RELEASE = 0.32;
+const RELEASE = 0.18;
 const RELEASED = -9;
 
 const FRAG = `
