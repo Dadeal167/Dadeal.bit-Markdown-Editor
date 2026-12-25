@@ -54,7 +54,39 @@ function injectShareDark(html: string): string {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VIEW_POLICY = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'"
 
-interface Snapshot { title: string; html: string; markdown: string }
+interface ShareAuthor {
+  name: string
+  headline: string
+  avatarUrl: string
+  profileUrl: string
+}
+
+interface Snapshot { title: string; html: string; markdown: string; author?: ShareAuthor }
+
+function safeHostHttps(value: string | null | undefined, hostSuffix: string): string {
+  if (!value?.trim()) return ''
+  try {
+    const parsed = new URL(value.trim())
+    const host = parsed.hostname.toLowerCase()
+    if (parsed.protocol === 'https:' && (host === hostSuffix || host.endsWith('.' + hostSuffix))) {
+      return parsed.href
+    }
+  } catch { /* ignore */ }
+  return ''
+}
+
+function extractShareAuthor(doc: Element): ShareAuthor | undefined {
+  const node = doc.querySelector('[data-dadealbit-author]')
+  if (!node) return undefined
+  const name = (node.getAttribute('data-name') || '').trim().slice(0, 80)
+  if (!name) return undefined
+  return {
+    name,
+    headline: (node.getAttribute('data-headline') || '').trim().slice(0, 160),
+    avatarUrl: safeHostHttps(node.getAttribute('data-avatar'), 'zhimg.com'),
+    profileUrl: safeHostHttps(node.getAttribute('data-profile'), 'zhihu.com'),
+  }
+}
 
 function extractMathLatex(el: Element): { tex: string; display: boolean } | null {
   const texAttr = el.getAttribute('data-latex')?.trim()
@@ -214,6 +246,9 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
   // 因此用惰性 DOMParser（不执行任何脚本）仅提取纯文本/LaTeX Markdown 用于「复制到我的编辑器」，
   // iframe 渲染仍严格使用上面的 DOMPurify 净化结果。
   const rawDoc = new DOMParser().parseFromString(snapshot.html, 'text/html').documentElement
+  const author = rawDoc ? extractShareAuthor(rawDoc) : undefined
+  rawDoc?.querySelectorAll('[data-dadealbit-author]').forEach((el) => el.remove())
+  documentElement.querySelectorAll('[data-dadealbit-author]').forEach((el) => el.remove())
   const markdown = extractCloneMarkdown(rawDoc ?? documentElement)
   // 自动解析讲义 H1-H3 生成纯 HTML/CSS 悬浮目录（零脚本、不破坏 sandbox 与 CSP、不污染 .md 导出）
   const bodyEl = documentElement.querySelector('body')
@@ -264,7 +299,7 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
     '<meta name="referrer" content="no-referrer">' +
     '<meta http-equiv="Content-Security-Policy" content="' + VIEW_POLICY + '">' +
     SHARE_TOC_CSS
-  return { title: snapshot.title, html: '<!doctype html>' + documentElement.outerHTML.replace('<head>', head), markdown }
+  return { title: snapshot.title, html: '<!doctype html>' + documentElement.outerHTML.replace('<head>', head), markdown, author }
 }
 
 export default function SharedDocument({ token }: { token: string }) {
@@ -272,6 +307,7 @@ export default function SharedDocument({ token }: { token: string }) {
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [dark, setDark] = useState(loadInitialShareDark)
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const renderedHtml = useMemo(
     () => (snapshot ? (dark ? injectShareDark(snapshot.html) : snapshot.html) : ''),
@@ -364,6 +400,36 @@ export default function SharedDocument({ token }: { token: string }) {
         )}
       </div>
     </header>
+    {snapshot?.author && (
+      <aside className="zh-shared-author" aria-label="作者名片" data-shared-author-card>
+        <div className="zh-shared-author__left">
+          <div className="zh-shared-author__avatar">
+            {snapshot.author.avatarUrl && !avatarFailed ? (
+              <img src={snapshot.author.avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => setAvatarFailed(true)} />
+            ) : (
+              <span aria-hidden="true">知</span>
+            )}
+          </div>
+          <div className="zh-shared-author__meta">
+            <div className="zh-shared-author__row">
+              <strong>{snapshot.author.name}</strong>
+              <span className="zh-shared-author__pill">知乎创作者</span>
+            </div>
+            {snapshot.author.headline && <span className="zh-shared-author__bio">{snapshot.author.headline}</span>}
+          </div>
+        </div>
+        {snapshot.author.profileUrl && (
+          <a
+            className="zh-shared-author__cta"
+            href={snapshot.author.profileUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            去知乎主页 ↗
+          </a>
+        )}
+      </aside>
+    )}
     {error ? <div className="zh-shared-message" role="alert">无法读取讲义。
       <button type="button" onClick={() => { setError(false); setAttempt(attempt + 1) }}>重试</button>
     </div> : snapshot ? <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={renderedHtml} />

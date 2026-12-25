@@ -25,6 +25,18 @@ export interface DocFolder {
   createdAt: number
 }
 
+export interface ZhihuSourceMeta {
+  url: string
+  title: string
+  contentType?: string
+  author?: string
+  summary?: string
+  likeCount?: number
+  commentCount?: number
+  favoriteCount?: number
+  importedAt: number
+}
+
 export interface Doc {
   id: string
   title: string
@@ -36,6 +48,7 @@ export interface Doc {
   numberEquations?: boolean
   exportContents?: boolean
   cloudSync?: CloudDocumentBinding
+  zhihuSource?: ZhihuSourceMeta
 }
 
 export interface DocVersion {

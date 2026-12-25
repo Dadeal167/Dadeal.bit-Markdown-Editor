@@ -131,7 +131,7 @@
   .zh-cloud-submit[data-phase='busy'] .zh-cloud-spinner { animation: none; stroke-dashoffset: 0; }
 }
 
-/* Bespoke Zhihu login button */
+/* Minimal living ink-seal Zhihu login button (harmonized with GitHubCat & SteamLogin) */
 .zh-cloud-zhihu-wrap {
   display: grid;
   gap: 8px;
@@ -141,123 +141,164 @@
   text-align: center;
 }
 .zh-zhihu-btn {
-  --zh-btn-x: 50%;
-  --zh-btn-y: 50%;
-  --zh-brand: #0066ff;
-  --zh-brand-deep: #0050cc;
+  --zh-seal-x: 0px;
+  --zh-seal-y: 0px;
+  --zh-btn-bg: color-mix(in srgb, var(--zh-card), var(--zh-text) 5%);
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 20px;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
   width: 100%;
   min-height: 48px;
-  padding: 0 14px;
-  border: 1px solid rgb(0 102 255 / 26%);
+  padding: 0 16px;
+  border: 1px solid var(--zh-line);
   border-radius: 14px;
-  background: linear-gradient(135deg, rgb(0 102 255 / 7%), rgb(5 109 232 / 14%));
-  color: #0050cc;
+  background: var(--zh-btn-bg);
+  color: var(--zh-text);
   font: 600 15px var(--zh-font);
-  letter-spacing: .01em;
+  letter-spacing: -.005em;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 72%), 0 2px 10px -4px rgb(0 102 255 / 22%);
-  transition: border-color .22s ease, background .22s ease, box-shadow .28s ease, transform .42s cubic-bezier(.34, 1.56, .64, 1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 55%);
+  transition:
+    background-color .2s ease-out,
+    border-color .22s ease-out,
+    color .2s ease-out,
+    box-shadow .24s ease-out,
+    transform .48s cubic-bezier(.34, 1.56, .64, 1);
 }
 [data-theme='dark'] .zh-zhihu-btn {
-  border-color: rgb(96 165 250 / 32%);
-  background: linear-gradient(135deg, rgb(23 114 246 / 18%), rgb(0 82 217 / 24%));
-  color: #dbeafe;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 4px 14px -6px rgb(0 102 255 / 45%);
+  --zh-btn-bg: color-mix(in srgb, var(--zh-card), var(--zh-text) 6%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
 }
-.zh-zhihu-btn__glow {
+.zh-zhihu-btn__ink {
   position: absolute;
-  inset: 0;
-  z-index: -1;
+  inset: auto 18% 0;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #0066ff 24%, #1b82ff 50%, #0066ff 76%, transparent);
   opacity: 0;
-  background: radial-gradient(140px circle at var(--zh-btn-x) var(--zh-btn-y), rgb(0 102 255 / 18%), transparent 70%);
-  transition: opacity .26s ease;
+  transform: scaleX(.18);
+  transition: transform .42s cubic-bezier(.22, 1, .36, 1), opacity .22s ease;
   pointer-events: none;
 }
-[data-theme='dark'] .zh-zhihu-btn__glow {
-  background: radial-gradient(140px circle at var(--zh-btn-x) var(--zh-btn-y), rgb(96 165 250 / 26%), transparent 70%);
+[data-theme='dark'] .zh-zhihu-btn__ink {
+  background: linear-gradient(90deg, transparent, #3b82f6 24%, #60a5fa 50%, #3b82f6 76%, transparent);
 }
-.zh-zhihu-btn__sheen {
-  position: absolute;
-  inset: -40% auto -40% -35%;
-  width: 32%;
-  z-index: -1;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 42%), transparent);
-  transform: skewX(-22deg) translateX(0);
-  opacity: 0;
-  pointer-events: none;
-}
-[data-theme='dark'] .zh-zhihu-btn__sheen {
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 16%), transparent);
-}
-.zh-zhihu-btn__badge {
+.zh-zhihu-btn__seal {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: linear-gradient(145deg, #1b78ff, #0052d9);
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 7px;
+  background: linear-gradient(155deg, #1b7dff, #0058e6);
   color: #fff;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 8px -2px rgb(0 102 255 / 48%);
-  transition: transform .36s cubic-bezier(.34, 1.56, .64, 1), box-shadow .26s ease;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 38%),
+    0 1px 2px rgb(0 82 217 / 28%);
+  transform: translate(var(--zh-seal-x), var(--zh-seal-y));
+  transition:
+    transform .36s cubic-bezier(.34, 1.56, .64, 1),
+    box-shadow .26s ease-out;
 }
-.zh-zhihu-btn__label {
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.zh-zhihu-btn__halo {
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  border-radius: 10px;
+  background: radial-gradient(circle, rgb(0 102 255 / 26%), transparent 70%);
+  opacity: 0;
+  transform: scale(.72);
+  transition: opacity .26s ease, transform .38s cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
 }
-.zh-zhihu-btn__trail {
+[data-theme='dark'] .zh-zhihu-btn__halo {
+  background: radial-gradient(circle, rgb(59 130 246 / 38%), transparent 70%);
+}
+.zh-zhihu-btn__labels {
   display: grid;
   place-items: center;
-  opacity: .72;
-  transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .22s ease;
 }
-.zh-zhihu-btn:enabled:hover {
-  border-color: rgb(0 102 255 / 48%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 80%), 0 8px 20px -8px rgb(0 102 255 / 38%);
+.zh-zhihu-btn__labels > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateY(10px) scale(.96);
+  transition:
+    opacity .28s ease,
+    filter .34s ease,
+    transform .44s cubic-bezier(.2, .8, .2, 1);
 }
-[data-theme='dark'] .zh-zhihu-btn:enabled:hover {
-  border-color: rgb(125 186 255 / 54%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 10px 24px -10px rgb(23 114 246 / 65%);
-}
-.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__glow { opacity: 1; }
-.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__sheen {
+.zh-zhihu-btn__labels > span[data-at='past'] { transform: translateY(-10px) scale(.96); }
+.zh-zhihu-btn__labels > span[data-at='now'] {
   opacity: 1;
-  animation: zh-zhihu-sheen .75s cubic-bezier(.2, .8, .2, 1) forwards;
+  filter: none;
+  transform: none;
+  transition-delay: .05s;
 }
-.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__badge {
-  transform: translateY(-1px) rotate(-5deg) scale(1.06);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 42%), 0 5px 12px -2px rgb(0 102 255 / 58%);
+.zh-zhihu-btn__spinner {
+  color: #0066ff;
+  animation: zh-cloud-spin .8s linear infinite;
 }
-.zh-zhihu-btn:enabled:hover .zh-zhihu-btn__trail {
-  opacity: 1;
-  transform: translateX(3px);
+[data-theme='dark'] .zh-zhihu-btn__spinner { color: #60a5fa; }
+@media (hover: hover) and (pointer: fine) {
+  .zh-zhihu-btn:enabled:hover {
+    background: color-mix(in oklab, #0066ff 6%, var(--zh-btn-bg));
+    border-color: color-mix(in srgb, #0066ff 36%, var(--zh-line));
+    color: color-mix(in srgb, #0052d9 52%, var(--zh-text));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 72%), 0 6px 16px -10px rgb(0 102 255 / 34%);
+  }
+  [data-theme='dark'] .zh-zhihu-btn:enabled:hover {
+    background: color-mix(in oklab, #3b82f6 12%, var(--zh-btn-bg));
+    border-color: color-mix(in srgb, #60a5fa 44%, var(--zh-line));
+    color: #dbeafe;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 8px 18px -10px rgb(37 99 235 / 55%);
+  }
+  .zh-zhihu-btn:enabled:hover .zh-zhihu-btn__ink {
+    opacity: .9;
+    transform: scaleX(1);
+  }
+  .zh-zhihu-btn:enabled:hover .zh-zhihu-btn__seal {
+    transform: translate(var(--zh-seal-x), calc(var(--zh-seal-y) - 1.5px)) rotate(-6deg) scale(1.08);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 45%),
+      0 5px 12px -3px rgb(0 102 255 / 48%);
+  }
+  .zh-zhihu-btn:enabled:hover .zh-zhihu-btn__halo {
+    opacity: 1;
+    transform: scale(1.18);
+  }
 }
 .zh-zhihu-btn:enabled:active {
-  transform: scale(.975);
+  transform: scale(.982);
   transition-duration: .12s;
 }
+.zh-zhihu-btn:enabled:active .zh-zhihu-seal,
+.zh-zhihu-btn:enabled:active .zh-zhihu-btn__seal {
+  transform: translate(var(--zh-seal-x), var(--zh-seal-y)) scale(.95);
+}
 .zh-zhihu-btn:focus-visible {
-  outline: 2px solid var(--zh-brand);
+  outline: 2px solid #0066ff;
   outline-offset: 2px;
 }
 .zh-zhihu-btn:disabled {
   cursor: default;
   opacity: .72;
 }
-.zh-zhihu-btn__spinner { animation: zh-cloud-spin .8s linear infinite; }
-@keyframes zh-zhihu-sheen {
-  from { transform: skewX(-22deg) translateX(0); }
-  to { transform: skewX(-22deg) translateX(460%); }
+.zh-zhihu-btn[data-phase='busy'] .zh-zhihu-btn__ink {
+  opacity: .85;
+  transform: scaleX(1);
 }
 @media (prefers-reduced-motion: reduce) {
-  .zh-zhihu-btn, .zh-zhihu-btn__badge, .zh-zhihu-btn__trail, .zh-zhihu-btn__glow { transition: none; transform: none; }
-  .zh-zhihu-btn:enabled:hover .zh-zhihu-btn__sheen, .zh-zhihu-btn__spinner { animation: none; opacity: 0; }
+  .zh-zhihu-btn, .zh-zhihu-btn__seal, .zh-zhihu-btn__halo, .zh-zhihu-btn__ink, .zh-zhihu-btn__labels > span { transition: none; transform: none; }
+  .zh-zhihu-btn__spinner { animation: none; }
 }

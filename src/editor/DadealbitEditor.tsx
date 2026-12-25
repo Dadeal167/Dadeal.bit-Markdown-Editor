@@ -1679,10 +1679,10 @@ export default function DadealbitEditor() {
     })
   }, [flash])
 
-  const loadMarkdownFile = useCallback((filename: string, text: string, folderId?: string) => {
+  const loadMarkdownFile = useCallback((filename: string, text: string, folderId?: string, extra?: Partial<Doc>) => {
     const saved = withCurrentContent(currentMarkdown(), Date.now())
     const name = filename.replace(/\.(md|markdown|txt)$/i, '')
-    const imported = { ...createDoc(name, text), folderId }
+    const imported = { ...createDoc(name, text), folderId, ...extra }
     if (!writeStore([imported, ...saved], imported.id)) {
       flash('无法打开文档。请检查浏览器存储。')
       return null
@@ -3190,7 +3190,7 @@ export default function DadealbitEditor() {
               folders={folders} folderFilter={folderFilter} onFolderSelect={setFolderFilter} onSaveFolder={saveFolder}
               onDeleteFolder={removeFolder} onMoveDocument={moveDocument} onNavigate={afterSidebarNavigate}
               onSwitch={switchDoc} onCreate={createDocument} onDuplicate={duplicateDocument}
-              onCreateFromTemplate={(template) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder)}
+              onCreateFromTemplate={(template, extra) => loadMarkdownFile(template.title, template.markdown, selectedDraftFolder, extra)}
               showTemplatesFirst={libraryTemplates} draftBackup={draftBackup} onSaveBeforeBackup={saveBeforeFolderBackup}
               onDelete={deleteDocument} onRestoreTrashed={restoreTrashedDocument} onSaveVersion={saveVersion}
               onRestoreVersion={restoreVersion} onCompareVersion={LOCAL_FILE_EDITING ? compareVersion : undefined}
@@ -3221,12 +3221,25 @@ export default function DadealbitEditor() {
                 <button type="button" className="zh-btn-plain" onClick={workspace.choose}>选择文件夹</button>
               </div>)}
             {sidebarTab === 'zhihu' && cloudConfig && <ZhihuSidebarPanel
-              config={cloudConfig}
-              editor={editor}
-              onOpenAuth={() => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) }}
-              onImportUrl={(url, itemTitle) => { setZhihuImport({ address: url, title: itemTitle }); afterSidebarNavigate() }}
-              onQuoted={() => { scheduleSave(); flash('已插入知乎引用。'); afterSidebarNavigate() }}
-              onOpenPublish={() => { setZhihuOpen(true); afterSidebarNavigate() }}
+              host={[
+                cloudConfig,
+                editor,
+                folders,
+                saveFolder,
+                loadMarkdownFile,
+                snapshotDocuments,
+                writeStore,
+                currentIdRef,
+                (id) => { setFolderFilter(id); setSidebarTab('library') },
+                flash,
+                afterSidebarNavigate,
+                () => { closeSidebar(); setRetryCloudId(undefined); setCloudOpen(true) },
+                (address, title) => setZhihuImport({ address, title }),
+                scheduleSave,
+                () => setZhihuOpen(true),
+                handleDropToAsk,
+                switchDoc,
+              ]}
             />}
           </Suspense>
         </SidebarNav>}
@@ -3522,6 +3535,7 @@ export default function DadealbitEditor() {
           editor={editor}
           docId={currentId}
           title={title}
+          zhihuSource={cloudDocument?.zhihuSource}
           resumeExport={zhihuResume}
           onResumeHandled={() => setZhihuResume(undefined)}
           onExportReady={(target) => finishExportReview(target, true)}

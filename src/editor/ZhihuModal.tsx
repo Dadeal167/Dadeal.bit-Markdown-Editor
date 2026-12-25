@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
+import type { ZhihuSourceMeta } from './documents'
 import { useEscapeClose } from './useEscapeClose'
 import { exportZhihuMarkdown } from './saveFormats'
 import { loadImageBedConfig, saveImageBedConfig, type ImageBedConfig } from './imageBed'
@@ -34,6 +35,7 @@ interface Props {
   editor: Editor | null
   docId?: string
   title: string
+  zhihuSource?: ZhihuSourceMeta
   onClose(): void
   resumeExport?: ZhihuExportTarget
   onResumeHandled(): void
@@ -150,7 +152,7 @@ function looksEmpty(html: string): boolean {
 }
 
 /** 「存到知乎草稿箱」：通过本机助手（scripts/zhihu-assistant.mjs）驱动你已登录的知乎写作页 */
-export default function ZhihuModal({ open, editor, docId, title, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
+export default function ZhihuModal({ open, editor, docId, title, zhihuSource, resumeExport, onResumeHandled, onExportReady, onClose, onLocateExport, onRepairImages }: Props) {
   const onlineSimple = import.meta.env.MODE === 'online' && location.protocol !== 'file:'
   /** 导出 .md 的反馈（和助手上传的 result 分开，互不干扰） */
   const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -985,6 +987,27 @@ export default function ZhihuModal({ open, editor, docId, title, resumeExport, o
         </div>
 
         <div className="zh-modal__body">
+          {zhihuSource?.url && (
+            <div className="zh-zhihu__ext-state zh-zhihu__ext-state--ok" data-zhihu-source-card>
+              <div>
+                <strong>源自知乎</strong>：{zhihuSource.title || title}
+                {typeof zhihuSource.likeCount === 'number' && ` · 赞 ${zhihuSource.likeCount}`}
+                {typeof zhihuSource.commentCount === 'number' && ` · 评 ${zhihuSource.commentCount}`}
+                {typeof zhihuSource.favoriteCount === 'number' && ` · 藏 ${zhihuSource.favoriteCount}`}
+              </div>
+              <div className="zh-zhihu__ext-actions">
+                <a className="zh-zhihu__ext-link" href={zhihuSource.url} target="_blank" rel="noopener noreferrer">
+                  查看知乎原文 ↗
+                </a>
+                {zhihuSource.summary && (
+                  <details style={{ marginTop: 4, width: '100%' }}>
+                    <summary style={{ cursor: 'pointer', fontSize: 12 }}>查看导入时的原文摘要对照</summary>
+                    <p style={{ margin: '4px 0 0', fontSize: 12, opacity: 0.85, lineHeight: 1.5 }}>{zhihuSource.summary}</p>
+                  </details>
+                )}
+              </div>
+            </div>
+          )}
           {onlineSimple ? (
             <>
               <div className={`zh-zhihu__ext-state${extState.available ? ' zh-zhihu__ext-state--ok' : ''}`}>

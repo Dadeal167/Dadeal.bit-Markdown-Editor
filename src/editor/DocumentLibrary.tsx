@@ -6,6 +6,7 @@ import { IconTrash } from './icons'
 import FolderPicker, { FolderDot } from './FolderPicker'
 import FolderTree, { DRAFT_DRAG_TYPE } from './FolderTree'
 import { documentTemplates, type DocumentTemplate } from './documentTemplates'
+import { mergeFolderDocsToBook } from './sync/zhihuKnowledge'
 import type { useDraftBackup } from './workspace/useDraftBackup'
 
 interface Props {
@@ -23,7 +24,7 @@ interface Props {
   onSwitch(id: string): void
   onCreate(): void
   onDuplicate?(id: string): boolean
-  onCreateFromTemplate(template: DocumentTemplate): void
+  onCreateFromTemplate(template: DocumentTemplate, extra?: Partial<Doc>): void
   showTemplatesFirst: boolean
   draftBackup: ReturnType<typeof useDraftBackup>
   onSaveBeforeBackup(): Promise<void>
@@ -245,7 +246,21 @@ export default function DocumentLibrary({
                 if (next.has(id)) next.delete(id)
                 else { next.add(id); onFolderSelect(id) }
                 setCollapsed(next)
-              }} onMove={onMoveDocument} onSave={onSaveFolder} onDelete={onDeleteFolder} />
+              }} onMove={onMoveDocument} onSave={onSaveFolder} onDelete={onDeleteFolder}
+              onMerge={(folder) => {
+                const folderDocs = docs.filter((doc) => doc.folderId === folder.id && !doc.trashedAt)
+                const book = mergeFolderDocsToBook(folder.name, folderDocs)
+                if (!book.chapterCount) {
+                  setFeedback('当前文件夹暂无可合订的正文文档。')
+                  return
+                }
+                onCreateFromTemplate(
+                  { title: book.title, description: '文件夹合订本', markdown: book.markdown },
+                  { numberEquations: true, exportContents: true },
+                )
+                setFeedback(`已将 ${book.chapterCount} 篇合订为「${book.title}」（已开启目录与公式编号，可直接导出 Word / PDF / HTML）。`)
+                onNavigate()
+              }} />
             <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
             {folderClosed ? <div className="zh-docmenu__foot" role="status">文件夹已折叠。</div> : visibleDocs.length === 0 &&
               <div className="zh-docmenu__foot" role="status">没有符合条件的文档。</div>}
@@ -263,7 +278,17 @@ export default function DocumentLibrary({
                   disabled={Boolean(d.trashedAt)}
                   onClick={() => openDoc(d.id)}
                 >
-                  <span className="zh-docmenu__title" title={docLabel(d)}>{docLabel(d)}</span>
+                  <span className="zh-docmenu__title" title={docLabel(d)}>
+                    {d.zhihuSource && (
+                      <span
+                        className="zh-docmenu__zhihu-tag"
+                        title={`源自知乎${typeof d.zhihuSource.likeCount === 'number' ? ` · 赞 ${d.zhihuSource.likeCount}` : ''}${typeof d.zhihuSource.favoriteCount === 'number' ? ` · 藏 ${d.zhihuSource.favoriteCount}` : ''}`}
+                      >
+                        知
+                      </span>
+                    )}
+                    {docLabel(d)}
+                  </span>
                   <span className="zh-docmenu__time">
                     {!d.trashedAt && selectedFolder === undefined && d.folderId && folderMap.has(d.folderId) && (
                       <span className="zh-docmenu__folder-tag"><FolderDot folder={folderMap.get(d.folderId)} />{folderMap.get(d.folderId)!.name} · </span>

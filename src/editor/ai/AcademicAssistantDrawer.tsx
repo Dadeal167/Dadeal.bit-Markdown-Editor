@@ -6,6 +6,12 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { diffArrays } from 'diff'
 import { loadFormulaOcrConfig, type FormulaOcrConfig } from '../math/formulaOcr'
 import { insertMarkdownFragment } from '../editorActions'
+import { cloudConfig } from '../sync/cloudConfig'
+import {
+  loadZhihuKnowledgeOnDemand,
+  searchZhihuKnowledge,
+  type ZhihuKnowledgeEntry,
+} from '../sync/zhihuKnowledge'
 import {
   applyProposal, applyProposals, ASSISTANT_PROVIDER_PRESETS, assistantDestination, assistantEndpoint, assistantPreset, captureSelection, mapSelection, maskedParts, maskLabels,
   MAX_ASSISTANT_INPUT, readAssistantSession, readDiagnostics, readProposals, requestAssistant, requestAssistantQuestion, sameSelection, saveAssistantSession,
@@ -105,6 +111,11 @@ export default function AcademicAssistantDrawer({
   const [askPartial, setAskPartial] = useState('')
   const [askBusy, setAskBusy] = useState(false)
   const [askError, setAskError] = useState('')
+  const [kbOpen, setKbOpen] = useState(false)
+  const [kbLoading, setKbLoading] = useState(false)
+  const [kbError, setKbError] = useState('')
+  const [kbQuery, setKbQuery] = useState('')
+  const [kbEntries, setKbEntries] = useState<ZhihuKnowledgeEntry[]>([])
   const current = useRef<Review>(undefined)
   const request = useRef<AbortController>(undefined)
   const applying = useRef(false)
@@ -242,6 +253,65 @@ export default function AcademicAssistantDrawer({
       window.removeEventListener('keydown', escape, true)
     }
   }, [dismiss, editor, effectiveTab])
+
+  const kbMatches = useMemo(
+    () => (kbOpen ? searchZhihuKnowledge(kbQuery || askQuestion, kbEntries, 6) : []),
+    [kbOpen, kbQuery, askQuestion, kbEntries],
+  )
+
+  const openZhihuKnowledge = async () => {
+    if (!cloudConfig) return
+    if (kbOpen && kbEntries.length) {
+      setKbOpen(false)
+      return
+    }
+    setKbOpen(true)
+    setKbLoading(true)
+    setKbError('')
+    try {
+      const res = await loadZhihuKnowledgeOnDemand(cloudConfig)
+      setKbEntries(res.entries)
+      if (!res.connected && res.error) setKbError(res.error)
+      else if (!res.entries.length) setKbError('暂无可检索的知乎公开创作或收藏记录。')
+    } catch (cause) {
+      setKbError(cause instanceof Error ? cause.message : '暂时无法读取知乎知识库。')
+    } finally {
+      setKbLoading(false)
+    }
+  }
+
+  const appendKnowledgeToAsk = (entries: readonly ZhihuKnowledgeEntry[]) => {
+    if (!entries.length) return
+    const block = entries
+      .map((entry, idx) =>
+        `${idx + 1}. 《${entry.title}》（${entry.sourceLabel} · ${entry.url}）${entry.summary ? `\n   摘要：${entry.summary.replace(/\s+/g, ' ').slice(0, 220)}` : ''}`,
+      )
+      .join('\n')
+    setAskImage('')
+    setAskExcerpt((prev) => {
+      const joined = prev.trim() ? `${prev.trim()}\n\n${block}` : block
+      return joined.slice(0, MAX_ASSISTANT_INPUT)
+    })
+    setNotice(`已将 ${entries.length} 条知乎笔记摘要载入提问上下文。`)
+  }
+
+  const insertKnowledgeQuote = (entry: ZhihuKnowledgeEntry) => {
+    if (editor.isDestroyed) return
+    const nodes: Record<string, unknown>[] = [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: entry.title, marks: [{ type: 'link', attrs: { href: entry.url } }] }],
+      },
+    ]
+    if (entry.summary) {
+      nodes.push({
+        type: 'blockquote',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: entry.summary }] }],
+      })
+    }
+    editor.chain().focus().insertContent(nodes).run()
+    setNotice(`已将「${entry.title}」插入文档引用。`)
+  }
 
   function updateConfig(next: AssistantConfig | FormulaOcrConfig) {
     setConfig(next)
@@ -536,6 +606,18 @@ export default function AcademicAssistantDrawer({
         <div className="zh-ai-header">
           <h3>引用内容提问</h3>
           <div className="zh-ai-actions">
+            {cloudConfig && (
+              <button
+                type="button"
+                className="zh-btn-plain"
+                data-ai-zhihu-kb-btn
+                aria-expanded={kbOpen}
+                disabled={busy}
+                onClick={() => void openZhihuKnowledge()}
+              >
+                检索知乎知识库
+              </button>
+            )}
             {selected?.hasText && (
               <button
                 type="button"
@@ -575,6 +657,57 @@ export default function AcademicAssistantDrawer({
             )}
           </div>
         </div>
+        {kbOpen && (
+          <div className="zh-ai-kb" data-ai-zhihu-kb>
+            <div className="zh-ai-kb__head">
+              <input
+                type="search"
+                className="zh-ai-kb__search"
+                placeholder="搜我的知乎创作与收藏夹关键词…"
+                aria-label="检索知乎知识库"
+                value={kbQuery}
+                onChange={(e) => setKbQuery(e.target.value)}
+              />
+              {kbMatches.length >= 2 && (
+                <button
+                  type="button"
+                  className="zh-btn-plain"
+                  data-ai-zhihu-kb-all
+                  onClick={() => appendKnowledgeToAsk(kbMatches)}
+                >
+                  全部喂给 AI
+                </button>
+              )}
+            </div>
+            {kbLoading ? (
+              <p className="zh-ai-kb__muted" role="status">正在读取知乎创作与收藏夹…</p>
+            ) : kbError ? (
+              <p className="zh-ai-kb__muted" role="alert">{kbError}</p>
+            ) : !kbMatches.length ? (
+              <p className="zh-ai-kb__muted">没有匹配的知乎条目，换个关键词试试。</p>
+            ) : (
+              <ul className="zh-ai-kb__list">
+                {kbMatches.map((entry) => (
+                  <li key={entry.url} className="zh-ai-kb__item">
+                    <div className="zh-ai-kb__meta">
+                      <span className="zh-ai-kb__tag">{entry.sourceLabel}</span>
+                      <strong>{entry.title}</strong>
+                    </div>
+                    {entry.summary && <p className="zh-ai-kb__sum">{entry.summary}</p>}
+                    <div className="zh-ai-kb__ops">
+                      <button type="button" className="zh-btn-plain" data-ai-zhihu-kb-use onClick={() => appendKnowledgeToAsk([entry])}>
+                        喂给 AI
+                      </button>
+                      <button type="button" className="zh-btn-plain" onClick={() => insertKnowledgeQuote(entry)}>
+                        插入引用
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         {askImage ? (
           <figure className="zh-ai-ask-image">
             <img src={askImage} alt="待提问的题目或解析" draggable={false} />

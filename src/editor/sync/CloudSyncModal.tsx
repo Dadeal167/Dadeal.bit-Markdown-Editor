@@ -57,6 +57,8 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
   const [shares, setShares] = useState<DocumentShare[]>()
   const [shareError, setShareError] = useState('')
   const [copiedLink, setCopiedLink] = useState('')
+  const [collapsedShares, setCollapsedShares] = useState<Record<string, boolean>>({})
+  const [attachAuthorCard, setAttachAuthorCard] = useState(true)
   const [docBytes, setDocBytes] = useState<number>()
   const dialog = useRef<HTMLDialogElement>(null)
   const shareSectionRef = useRef<HTMLElement>(null)
@@ -184,19 +186,84 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     }
   }, [focusShare, session, showAuth])
 
-  const publish = () => {
+  const zhihuAuthor = session?.user ? resolveZhihuShareAuthor(session.user) : null
+  const withOptionalAuthor = (html: string) =>
+    attachAuthorCard && zhihuAuthor ? injectShareAuthorMeta(html, zhihuAuthor) : html
+
+  const publishCurrent = (explicitDocId?: string) => {
     if (!userId || !window.confirm('创建或更新公开的只读快照？任何获得链接的人都能阅读完整正文，包括旧稿中的答案和解析。请先确认内容适合公开。')) return
     void runCloudTask(async () => {
+      const current = getCurrentDoc()
       const { documentId, title, html } = await prepareShare()
       if (userRef.current !== userId) return
-      const share = await publishShare(client, documentId, title, html)
+      const targetId = explicitDocId ?? current.cloudSync?.documentId ?? documentId
+      const share = await publishShare(client, targetId, title, withOptionalAuthor(html))
       if (userRef.current !== userId) return
-      setShares((previous) => [share, ...(previous ?? []).filter(row => row.document_id !== documentId)])
+      setShares((previous) => [share, ...(previous ?? []).filter(row => row.document_id !== targetId)])
+      setCollapsedShares((prev) => ({ ...prev, [targetId]: false }))
       const link = shareUrl(share.token)
       setCopiedLink(link)
       setShareError('')
       const copied = await navigator.clipboard?.writeText(link).then(() => true).catch(() => false)
       setFeedback(copied ? '只读分享链接已生成并自动复制到剪贴板。' : '只读快照已发布，可复制下方链接发给他人。')
+    })
+  }
+
+  const shareCloudItem = (item: CloudDocumentSummary, isCurrent: boolean, existing?: DocumentShare) => {
+    if (!userId) return
+    if (existing) {
+      setCollapsedShares((prev) => ({ ...prev, [item.document_id]: !prev[item.document_id] }))
+      return
+    }
+    if (isCurrent) {
+      publishCurrent(item.document_id)
+      return
+    }
+    const label = item.label || '未命名文档'
+    if (!window.confirm(`生成「${label}」的公开只读分享链接？将先在编辑器载入该云端文档以渲染公式与图表，任何获得链接的人都能阅读完整正文。`)) return
+    void runCloudTask(async () => {
+      const doc = await readCloudDocument(client, userId, item.document_id)
+      if (userRef.current !== userId) return
+      onOpenDoc(doc)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      if (userRef.current !== userId) return
+      const { title, html } = await prepareShare()
+      if (userRef.current !== userId) return
+      const share = await publishShare(client, item.document_id, title || label, withOptionalAuthor(html))
+      if (userRef.current !== userId) return
+      setShares((previous) => [share, ...(previous ?? []).filter(row => row.document_id !== item.document_id)])
+      setCollapsedShares((prev) => ({ ...prev, [item.document_id]: false }))
+      const link = shareUrl(share.token)
+      setCopiedLink(link)
+      setShareError('')
+      const copied = await navigator.clipboard?.writeText(link).then(() => true).catch(() => false)
+      setFeedback(copied ? `「${label}」分享链接已生成并自动复制到剪贴板。` : `「${label}」只读快照已发布，可复制下方链接发给他人。`)
+    })
+  }
+
+  const updateCloudItemShare = (item: CloudDocumentSummary, isCurrent: boolean) => {
+    if (!userId) return
+    if (isCurrent) {
+      publishCurrent(item.document_id)
+      return
+    }
+    const label = item.label || '未命名文档'
+    if (!window.confirm(`用云端最新版更新「${label}」的公开分享快照？将先在编辑器载入该文档以重新渲染公式与图表。`)) return
+    void runCloudTask(async () => {
+      const doc = await readCloudDocument(client, userId, item.document_id)
+      if (userRef.current !== userId) return
+      onOpenDoc(doc)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      if (userRef.current !== userId) return
+      const { title, html } = await prepareShare()
+      if (userRef.current !== userId) return
+      const share = await publishShare(client, item.document_id, title || label, withOptionalAuthor(html))
+      if (userRef.current !== userId) return
+      setShares((previous) => [share, ...(previous ?? []).filter(row => row.document_id !== item.document_id)])
+      const link = shareUrl(share.token)
+      setCopiedLink(link)
+      setShareError('')
+      setFeedback(`已更新「${label}」的公开分享快照。`)
     })
   }
 
@@ -235,6 +302,18 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
     })
   }
 
+  let currentDoc: Doc | undefined
+  try { currentDoc = getCurrentDoc() } catch { /* ignore */ }
+  const currentLocalId = currentDoc?.id
+  const currentRemoteId = currentDoc?.cloudSync?.userId === userId ? currentDoc?.cloudSync?.documentId : undefined
+  const isItemCurrent = (item: CloudDocumentSummary) =>
+    item.document_id === currentRemoteId || item.document_id === currentLocalId
+  const shareForItem = (item: CloudDocumentSummary) =>
+    shares?.find((s) => s.document_id === item.document_id || (isItemCurrent(item) && currentLocalId && s.document_id === currentLocalId))
+  const matchedShareTokens = new Set((items ?? []).map(shareForItem).filter((s): s is DocumentShare => Boolean(s)).map((s) => s.token))
+  const orphanShares = (shares ?? []).filter((s) => !matchedShareTokens.has(s.token))
+  const currentInCloudList = Boolean(items?.some(isItemCurrent))
+
   return <dialog ref={dialog} className="zh-modal zh-cloud-modal" aria-labelledby="zh-cloud-title"
     onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
     <header className="zh-modal__head">
@@ -255,7 +334,7 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
               setMode('login')
             })}>退出登录</button>
           </div>
-          <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、排版和所属文件夹会一并同步。文件夹改名或改色后，下次保存文档时上传；本机已有的文件夹保留本机设置。</p>
+          <p className="zh-cloud-note">用同一账号在不同设备打开云端草稿，正文、配图、排版和所属文件夹会一并同步。每篇云端文档均可直接打开、生成公开只读分享链接或删除。</p>
           <label className="zh-cloud-autosave">
             <input
               type="checkbox"
@@ -264,8 +343,28 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             />
             <span>编辑已关联云端文档时，停笔 4 秒自动同步到云端（遇到冲突不自动覆盖）</span>
           </label>
+          {zhihuAuthor && (
+            <label className="zh-cloud-autosave" data-cloud-author-toggle>
+              <input
+                type="checkbox"
+                checked={attachAuthorCard}
+                onChange={(event) => setAttachAuthorCard(event.target.checked)}
+              />
+              <span>公开分享讲义时附带我的知乎作者名片（{zhihuAuthor.name} · 含知乎主页直达）</span>
+            </label>
+          )}
           <div className="zh-cloud-actions">
             <button className="zh-btn-solid" type="button" disabled={busy} onClick={() => save()}>保存当前稿到云端</button>
+            {(!currentInCloudList || focusShare) && (
+              <button
+                type="button"
+                className={focusShare ? 'zh-btn-solid' : 'zh-btn-plain'}
+                disabled={busy || (!shares && !shareError)}
+                onClick={() => publishCurrent()}
+              >
+                分享当前稿
+              </button>
+            )}
             <button className="zh-btn-plain" type="button" disabled={busy} onClick={() => void runCloudTask(() => refresh(session.user.id))}>刷新列表</button>
             {docBytes !== undefined && (
               <span className={`zh-cloud-size${docBytes > 2 * 1024 * 1024 ? ' zh-cloud-size--heavy' : ''}`}>
@@ -277,74 +376,164 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
             useCloud={(doc) => void runCloudTask(async () => { onOpenDoc(doc); onClose() })}
             keepLocal={() => save('replace')} saveCopy={() => save('copy')} />}
           {items?.length ? <ul className="zh-cloud-list" aria-label="云端草稿列表">
-            {items.map((item) => <li key={item.document_id}>
-              <div><strong>{item.label || '未命名文档'}</strong><br /><time dateTime={item.updated_at}>
-                {new Date(item.updated_at).toLocaleString()}
-              </time></div>
-              <div className="zh-cloud-actions">
-                <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => open(item)}>打开</button>
-                <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => remove(item)}>删除</button>
-              </div>
-            </li>)}
-          </ul> : <p className="zh-cloud-note">{items ? '云端还没有保存的文档。' : error ? '云端列表暂不可用。' : '正在读取云端列表…'}</p>}
-          <Suspense fallback={null}><ZhihuAccount key={session.user.id} config={config} token={session.access_token} /></Suspense>
-          <section ref={shareSectionRef} className={`zh-cloud-sharing${focusShare ? ' zh-cloud-sharing--focus' : ''}`} aria-label="公开只读分享">
-            <h3>公开只读分享链接</h3>
-            <p className="zh-cloud-note">生成公开只读链接发给他人，对方免登录即可查看完整公式与排版，也可一键复制到自己的编辑器继续修改。</p>
-            <div className="zh-cloud-actions">
-              <button type="button" className={focusShare ? 'zh-btn-solid' : 'zh-btn-plain'} disabled={busy || (!shares && !shareError)} onClick={publish}>生成 / 更新当前文档分享链接</button>
-              {copiedLink && <a className="zh-btn-plain" href={copiedLink} target="_blank" rel="noopener noreferrer">新窗口预览</a>}
-            </div>
-            {shareError && <p className="zh-cloud-note">{shareError}</p>}
-            {copiedLink && !shares?.some((share) => shareUrl(share.token) === copiedLink) && (
-              <div className="zh-cloud-link">
-                <span className="zh-cloud-link__label">分享链接</span>
-                <ShareLinkBar
-                  value={copiedLink}
-                  ariaLabel="分享链接"
-                  label="复制链接"
-                  copiedLabel="已复制"
-                  failedLabel="复制失败"
-                  disabled={busy}
-                  onCopy={() => setFeedback('已复制分享链接。')}
-                />
-              </div>
-            )}
-            {Boolean(shares?.length) && <ul className="zh-cloud-list zh-cloud-list--shares" aria-label="分享列表">
-              {shares?.map((share) => {
-                const link = shareUrl(share.token)
-                return (
-                  <li key={share.token} className="zh-cloud-share-item">
-                    <div className="zh-cloud-share-head">
-                      <strong>{share.title || '未命名讲义'}</strong>
-                      <div className="zh-cloud-actions">
-                        <a className="zh-btn-plain" href={link} target="_blank" rel="noopener noreferrer">打开</a>
-                        <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>
+            {items.map((item) => {
+              const isCurrent = isItemCurrent(item)
+              const matchedShare = shareForItem(item)
+              const shareExpanded = Boolean(matchedShare && !collapsedShares[item.document_id])
+              const link = matchedShare ? shareUrl(matchedShare.token) : ''
+              return (
+                <li key={item.document_id} className="zh-cloud-doc-item">
+                  <div className="zh-cloud-doc-row">
+                    <div className="zh-cloud-doc-meta">
+                      <div className="zh-cloud-doc-title-row">
+                        <strong>{item.label || '未命名文档'}</strong>
+                        {isCurrent && <span className="zh-cloud-doc-tag">当前</span>}
+                        {matchedShare && <span className="zh-cloud-doc-tag zh-cloud-doc-tag--shared">已分享</span>}
+                      </div>
+                      <time dateTime={item.updated_at}>
+                        {new Date(item.updated_at).toLocaleString()}
+                      </time>
+                    </div>
+                    <div className="zh-cloud-actions zh-cloud-doc-actions">
+                      <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => open(item)}>打开</button>
+                      <button
+                        type="button"
+                        className={`zh-btn-plain${shareExpanded ? ' is-active' : ''}`}
+                        aria-expanded={matchedShare ? shareExpanded : undefined}
+                        disabled={busy || (!shares && !shareError)}
+                        onClick={() => shareCloudItem(item, isCurrent, matchedShare)}
+                      >
+                        分享
+                      </button>
+                      <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => remove(item)}>删除</button>
+                    </div>
+                  </div>
+                  {matchedShare && shareExpanded && (
+                    <div className="zh-cloud-doc-share" data-cloud-doc-share>
+                      <ShareLinkBar
+                        value={link}
+                        ariaLabel={`${item.label || '未命名文档'}分享链接`}
+                        label="复制链接"
+                        copiedLabel="已复制"
+                        failedLabel="复制失败"
+                        disabled={busy}
+                        onCopy={() => {
+                          setCopiedLink(link)
+                          setFeedback('已复制分享链接。')
+                        }}
+                      />
+                      <div className="zh-cloud-doc-share-ops">
+                        <a className="zh-cloud-inline-link" href={link} target="_blank" rel="noopener noreferrer">新窗口预览</a>
+                        <button
+                          type="button"
+                          className="zh-cloud-inline-link"
+                          disabled={busy}
+                          onClick={() => updateCloudItemShare(item, isCurrent)}
+                        >
+                          更新快照
+                        </button>
+                        <button
+                          type="button"
+                          className="zh-cloud-inline-link zh-cloud-inline-link--danger"
+                          disabled={busy}
+                          onClick={() => revoke(matchedShare.token)}
+                        >
+                          撤销分享
+                        </button>
                       </div>
                     </div>
-                    <ShareLinkBar
-                      value={link}
-                      ariaLabel={`${share.title || '未命名讲义'}分享链接`}
-                      label="复制链接"
-                      copiedLabel="已复制"
-                      failedLabel="复制失败"
-                      disabled={busy}
-                      onCopy={() => {
-                        setCopiedLink(link)
-                        setFeedback('已复制分享链接。')
-                      }}
-                    />
-                  </li>
-                )
-              })}
-            </ul>}
-          </section>
+                  )}
+                </li>
+              )
+            })}
+          </ul> : <p className="zh-cloud-note">{items ? '云端还没有保存的文档。' : error ? '云端列表暂不可用。' : '正在读取云端列表…'}</p>}
+          <Suspense fallback={null}><ZhihuAccount key={session.user.id} config={config} token={session.access_token} /></Suspense>
+          {(Boolean(orphanShares.length) || Boolean(shareError) || (Boolean(copiedLink) && !shares?.some((s) => shareUrl(s.token) === copiedLink))) && (
+            <section ref={shareSectionRef} className={`zh-cloud-sharing${focusShare ? ' zh-cloud-sharing--focus' : ''}`} aria-label="公开只读分享">
+              <h3>其他公开只读分享</h3>
+              <p className="zh-cloud-note">以下分享来自尚未保存到云端列表的本地讲义，对方免登录即可查看完整公式与排版。</p>
+              {shareError && <p className="zh-cloud-note">{shareError}</p>}
+              {copiedLink && !shares?.some((share) => shareUrl(share.token) === copiedLink) && (
+                <div className="zh-cloud-link">
+                  <span className="zh-cloud-link__label">分享链接</span>
+                  <ShareLinkBar
+                    value={copiedLink}
+                    ariaLabel="分享链接"
+                    label="复制链接"
+                    copiedLabel="已复制"
+                    failedLabel="复制失败"
+                    disabled={busy}
+                    onCopy={() => setFeedback('已复制分享链接。')}
+                  />
+                </div>
+              )}
+              {Boolean(orphanShares.length) && <ul className="zh-cloud-list zh-cloud-list--shares" aria-label="分享列表">
+                {orphanShares.map((share) => {
+                  const link = shareUrl(share.token)
+                  return (
+                    <li key={share.token} className="zh-cloud-share-item">
+                      <div className="zh-cloud-share-head">
+                        <strong>{share.title || '未命名讲义'}</strong>
+                        <div className="zh-cloud-actions">
+                          <a className="zh-btn-plain" href={link} target="_blank" rel="noopener noreferrer">新窗口预览</a>
+                          <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>
+                        </div>
+                      </div>
+                      <ShareLinkBar
+                        value={link}
+                        ariaLabel={`${share.title || '未命名讲义'}分享链接`}
+                        label="复制链接"
+                        copiedLabel="已复制"
+                        failedLabel="复制失败"
+                        disabled={busy}
+                        onCopy={() => {
+                          setCopiedLink(link)
+                          setFeedback('已复制分享链接。')
+                        }}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>}
+            </section>
+          )}
         </>}
       {cloudBusy && <p className="zh-cloud-note" role="status">正在处理…</p>}
       {feedback && <p className="zh-cloud-note" role="status">{feedback}</p>}
       {error && <p className="zh-cloud-error" role="alert">{error}</p>}
     </div>
   </dialog>
+}
+
+interface ZhihuShareAuthor {
+  name: string
+  headline: string
+  avatarUrl: string
+  profileUrl: string
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+function resolveZhihuShareAuthor(user: Session['user']): ZhihuShareAuthor | null {
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>
+  const isZhihu = Boolean(user.email?.endsWith('@login.dadealbit.invalid')) || meta.provider === 'zhihu' || Boolean(meta.zhihu_name)
+  if (!isZhihu) return null
+  const name = (typeof meta.zhihu_name === 'string' && meta.zhihu_name.trim()) ||
+    (typeof meta.full_name === 'string' && meta.full_name.trim()) || ''
+  if (!name) return null
+  return {
+    name: name.slice(0, 80),
+    headline: typeof meta.zhihu_headline === 'string' ? meta.zhihu_headline.trim().slice(0, 160) : '',
+    avatarUrl: safeHttpsUrl(meta.zhihu_avatar_url, 'zhimg.com'),
+    profileUrl: safeHttpsUrl(meta.zhihu_url, 'zhihu.com'),
+  }
+}
+
+function injectShareAuthorMeta(html: string, author: ZhihuShareAuthor): string {
+  const tag = `<div data-dadealbit-author="1" data-name="${escapeAttr(author.name)}" data-headline="${escapeAttr(author.headline)}" data-avatar="${escapeAttr(author.avatarUrl)}" data-profile="${escapeAttr(author.profileUrl)}" hidden></div>`
+  return /<body[^>]*>/i.test(html) ? html.replace(/<body([^>]*)>/i, `<body$1>${tag}`) : `${tag}${html}`
 }
 
 function safeHttpsUrl(value: unknown, allowedHostSuffix?: string): string {
