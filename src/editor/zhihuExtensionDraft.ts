@@ -3,9 +3,9 @@ const HANDOFF_CHANNEL = 'dadealbit.ext-handoff.v1'
 const DRAFT_LINKS_KEY = 'md-editor-zhihu-draft-links-v1'
 const ZHIHU_DRAFT_EDIT_RE = /^https:\/\/zhuanlan\.zhihu\.com\/p\/(\d+)\/edit\/?$/
 
-export const ZHIHU_EXT_VERSION = '2.3.1'
+export const ZHIHU_EXT_VERSION = '2.3.2'
 export const ZHIHU_EXT_EDGE_STORE_URL = 'https://microsoftedge.microsoft.com/addons/detail/jcgmcflilmpcgjbnnachbjioadmnmidc'
-export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.3.1.zip'
+export const ZHIHU_EXT_DOWNLOAD_URL = 'https://dadealbit.xyz/downloads/Dadealbit-Browser-Extension-v2.3.2.zip'
 export const ZHIHU_EXT_REPO_URL = 'https://github.com/Dadeal167/Dadeal.bit-Markdown-Editor/issues/new/choose'
 
 export interface SavedZhihuDraft {

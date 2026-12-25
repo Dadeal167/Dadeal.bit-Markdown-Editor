@@ -203,6 +203,25 @@ export function mdToZhihuMarkdown(input: string, resolveEquation?: ReturnType<ty
     i += 1
   }
 
+  // 清理导出给知乎的编辑器私有标记（代码块外）：
+  // 1) <mark data-highlight="...">重点</mark> → **重点**（知乎 Markdown 导入不识别 <mark>）
+  // 2) SafeImage 对齐/图注哨兵 `![alt](src "=c|图注")` → `![alt](src)\n\n图注`
+  const outMask = codeMask(out)
+  out = out.replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, (whole, inner: string, offset: number) => {
+    if (outMask[offset]) return whole
+    const trimmed = inner.trim()
+    return trimmed ? `**${trimmed}**` : ''
+  })
+  const imgMask = codeMask(out)
+  out = out.replace(
+    /(!\[(?:\\.|[^\]\\])*\]\((?:[^)\s]+))\s+"=(?:[cr])?(?:w(?:40|65|85))?(?:\|((?:\\.|[^"\\])*))?"\)/g,
+    (whole, head: string, cap: string | undefined, offset: number) => {
+      if (imgMask[offset]) return whole
+      const caption = (cap ?? '').replace(/\\(["\\])/g, '$1').trim()
+      return caption ? `${head})\n\n${caption}` : `${head})`
+    },
+  )
+
   // 统计图片（![](...)），顺便看有多少是本机内嵌图
   let images = 0
   let localImages = 0
@@ -211,5 +230,5 @@ export function mdToZhihuMarkdown(input: string, resolveEquation?: ReturnType<ty
     if (/^data:/i.test(m[1])) localImages += 1
   }
 
-  return { md: normalizeBlocks(out), formulas, images, localImages }
+  return { md: normalizeBlocks(out).replace(/\n{3,}/g, '\n\n'), formulas, images, localImages }
 }

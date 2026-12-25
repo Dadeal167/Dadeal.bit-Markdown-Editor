@@ -17,7 +17,7 @@ export function zhihuImportUrl(value: string): string | null {
       return url.origin + url.pathname.replace(/\/$/, '')
     }
     if ((url.hostname === 'www.zhihu.com' || url.hostname === 'zhihu.com') &&
-        /^\/question\/\d+\/answer\/\d+\/?$/.test(url.pathname)) {
+        (/^\/question\/\d+\/answer\/\d+\/?$/.test(url.pathname) || /^\/answer\/\d+\/?$/.test(url.pathname))) {
       return 'https://www.zhihu.com' + url.pathname.replace(/\/$/, '')
     }
   } catch { /* Invalid URL. */ }

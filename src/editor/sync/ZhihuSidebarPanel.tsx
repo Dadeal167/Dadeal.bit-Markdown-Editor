@@ -1648,7 +1648,9 @@ export default function ZhihuSidebarPanel({ host }: Props) {
                   : subTab === 'favlists' && !activeFavlist
                     ? globalFavMode
                       ? '输入关键词跨所有收藏夹搜索…'
-                      : '筛收藏夹名，或点右侧搜全夹…'
+                      : items.length > 0
+                        ? '筛收藏夹名，或点右侧搜全夹…'
+                        : '暂无公开收藏夹'
                     : '筛选当前列表…'
               }
               aria-label="筛选当前知乎列表"
@@ -1728,7 +1730,7 @@ export default function ZhihuSidebarPanel({ host }: Props) {
 
               {nonImportableCount > 0 && (
                 <p className="zh-zhihu-side__batch-note">
-                  另含 {nonImportableCount} 条想法/视频（可切「想法」拼长文或用「目录」保留）。
+                  另含 {nonImportableCount} 条想法/提问/视频（可切「想法」拼长文或用「目录」保留）。
                 </p>
               )}
 
@@ -1904,7 +1906,18 @@ export default function ZhihuSidebarPanel({ host }: Props) {
               </ul>
             )
           ) : !filteredItems.length ? (
-            <p className="zh-zhihu-side__muted">{items.length ? '没有匹配筛选条件的内容。' : '这个列表暂无公开内容。'}</p>
+            !items.length && subTab === 'favlists' && !activeFavlist ? (
+              <div className="zh-zhihu-side__card" data-zhihu-favlist-empty>
+                <p className="zh-zhihu-side__muted">
+                  当前未读取到公开收藏夹（知乎 OAuth 仅授权读取设为公开的收藏夹，私密收藏夹不会在此显示）。
+                </p>
+                <p className="zh-zhihu-side__batch-note">
+                  如需导入私密收藏夹内容：可切到「近期收藏」导入最近 50 条，或在知乎将该收藏夹设为公开后点右上角 ↻ 刷新。
+                </p>
+              </div>
+            ) : (
+              <p className="zh-zhihu-side__muted">{items.length ? '没有匹配筛选条件的内容。' : '这个列表暂无公开内容。'}</p>
+            )
           ) : subTab === 'followees' ? (
             <ul className="zh-zhihu-side__list" aria-label="关注用户列表">
               {(filteredItems as FolloweeItem[]).map((u, idx) => {
