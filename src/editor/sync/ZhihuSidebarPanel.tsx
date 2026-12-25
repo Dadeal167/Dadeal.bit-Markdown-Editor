@@ -3,9 +3,13 @@ import type { Session } from '@supabase/supabase-js'
 import type { Editor } from '@tiptap/core'
 import { createDoc, type Doc, type DocFolder, type FolderColor, type ZhihuSourceMeta } from '../documents'
 import { folderNameKey } from '../docFolders'
+import { getMarkdown, setMarkdown } from '../editorActions'
 import { getCloudSyncClient, type CloudSyncConfig } from './cloudClient'
 import { callZhihu, openZhihuAuthorization, useZhihuAvailable } from './zhihuClient'
 import { requestZhihuArticle, zhihuImportUrl } from '../zhihuImport'
+import { ShareLinkBar } from './CopyButton'
+import { publishFolderSeries } from './seriesShare'
+import ZhihuLiveDiffModal from './ZhihuLiveDiffModal'
 import {
   probeZhihuDraftExtension,
   ZHIHU_EXT_DOWNLOAD_URL,
@@ -302,6 +306,16 @@ export default function ZhihuSidebarPanel({ host }: Props) {
 
   // Creation poster modal state
   const [posterData, setPosterData] = useState<ZhihuPosterData | null>(null)
+  // Live diff against published Zhihu article
+  const [liveDiff, setLiveDiff] = useState<{
+    liveTitle: string
+    liveMarkdown: string
+    localTitle: string
+    localMarkdown: string
+    sourceUrl: string
+  } | null>(null)
+  // Published folder series link
+  const [publishedSeries, setPublishedSeries] = useState<{ title: string; url: string; chapterCount: number } | null>(null)
 
   const reqAbort = useRef<AbortController | null>(null)
   const importAbort = useRef<AbortController | null>(null)
@@ -745,7 +759,7 @@ export default function ZhihuSidebarPanel({ host }: Props) {
     }
   }
 
-  const openCreationPoster = async () => {
+  const openCreationPoster = async (initialMode: 'card' | 'review' = 'card') => {
     if (!accessToken || !status) return
     setToolsOpen(false)
     setToolBusy('poster')
@@ -770,14 +784,15 @@ export default function ZhihuSidebarPanel({ host }: Props) {
         if (typeof item.LikeCount === 'number') totalLikes += item.LikeCount
         if (typeof item.FavoriteCount === 'number') totalFavs += item.FavoriteCount
       }
-      const topWorks = [...sourceItems]
+      const mappedWorks = [...sourceItems]
         .sort((a, b) => (b.LikeCount ?? 0) - (a.LikeCount ?? 0))
-        .slice(0, 5)
         .map((item) => ({
           title: item.Title?.trim() || (item.ContentType === 'pin' ? '知乎想法' : '未命名内容'),
           likeCount: typeof item.LikeCount === 'number' ? item.LikeCount : 0,
           favoriteCount: typeof item.FavoriteCount === 'number' ? item.FavoriteCount : 0,
           typeLabel: TYPE_LABELS[String(item.ContentType || '').toLowerCase()] || '内容',
+          summary: item.Summary?.trim() || undefined,
+          createdAt: typeof item.CreatedAt === 'number' ? item.CreatedAt : undefined,
         }))
       setPosterData({
         displayName: status.displayName || '知乎创作者',
@@ -787,10 +802,58 @@ export default function ZhihuSidebarPanel({ host }: Props) {
         hasMore,
         totalLikes,
         totalFavs,
-        topWorks,
+        topWorks: mappedWorks.slice(0, 5),
+        allWorks: mappedWorks,
+        localDocs: library.snapshot(),
+        folderNames: library.folders.map((f) => f.name),
+        initialMode,
+        cardAvailable: true,
       })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '暂时无法生成知乎创作名片。')
+      setError(cause instanceof Error ? cause.message : '暂时无法生成知乎创作海报。')
+    } finally {
+      setToolBusy('')
+    }
+  }
+
+  const compareWithLiveZhihu = async () => {
+    if (!currentDocSource?.url || !editor || toolBusy) return
+    const importable = zhihuImportUrl(currentDocSource.url)
+    if (!importable) {
+      setError('仅支持对比知乎专栏文章或回答原文。')
+      return
+    }
+    setToolBusy('diff')
+    setError('')
+    const abort = new AbortController()
+    try {
+      const live = await requestZhihuArticle(importable, abort.signal, () => {})
+      const localDoc = library.snapshot().find((d) => d.id === library.currentId())
+      setLiveDiff({
+        liveTitle: live.title,
+        liveMarkdown: live.markdown,
+        localTitle: localDoc?.title || currentDocSource.title || '当前修订稿',
+        localMarkdown: getMarkdown(editor),
+        sourceUrl: importable,
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '拉取知乎线上原文失败，请确认已启用新版浏览器扩展。')
+    } finally {
+      setToolBusy('')
+    }
+  }
+
+  const publishBatchFolderAsSeries = async (folderId: string, folderName: string) => {
+    if (toolBusy) return
+    setToolBusy('series')
+    setError('')
+    try {
+      const folderDocs = library.snapshot().filter((doc) => doc.folderId === folderId && !doc.trashedAt)
+      const res = await publishFolderSeries(config, { id: folderId, name: folderName }, folderDocs)
+      setPublishedSeries({ title: res.share.title, url: res.url, chapterCount: res.chapterCount })
+      library.flash(`已发布「${res.share.title}」（共 ${res.chapterCount} 讲），可复制公开专栏链接分享。`)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '发布公开专栏失败。')
     } finally {
       setToolBusy('')
     }
@@ -1369,9 +1432,18 @@ export default function ZhihuSidebarPanel({ host }: Props) {
               className="zh-zhihu-side__studio-btn"
               data-zhihu-poster-btn
               disabled={Boolean(toolBusy)}
-              onClick={() => void openCreationPoster()}
+              onClick={() => void openCreationPoster('card')}
             >
               {toolBusy === 'poster' ? '绘制中…' : '创作名片图'}
+            </button>
+            <button
+              type="button"
+              className="zh-zhihu-side__studio-btn"
+              data-zhihu-review-poster-btn
+              disabled={Boolean(toolBusy)}
+              onClick={() => void openCreationPoster('review')}
+            >
+              写作复盘海报
             </button>
             <button type="button" className="zh-zhihu-side__studio-btn" disabled={authBusy} onClick={() => { setToolsOpen(false); void authorize() }}>
               重新授权
@@ -1385,6 +1457,17 @@ export default function ZhihuSidebarPanel({ host }: Props) {
           <span className="zh-zhihu-side__pill">源自知乎</span>
           {typeof currentDocSource.likeCount === 'number' && (
             <span className="zh-zhihu-side__source-num">赞 {formatCount(currentDocSource.likeCount)}</span>
+          )}
+          {zhihuImportUrl(currentDocSource.url) && (
+            <button
+              type="button"
+              className="zh-zhihu-side__link-btn"
+              data-zhihu-live-diff
+              disabled={Boolean(toolBusy)}
+              onClick={() => void compareWithLiveZhihu()}
+            >
+              {toolBusy === 'diff' ? '拉取中…' : '对比线上'}
+            </button>
           )}
           <a href={currentDocSource.url} target="_blank" rel="noopener noreferrer" className="zh-zhihu-side__link-btn">
             原文 ↗
@@ -1441,9 +1524,17 @@ export default function ZhihuSidebarPanel({ host }: Props) {
                   type="button"
                   className="zh-zhihu-side__link-btn"
                   disabled={Boolean(toolBusy)}
-                  onClick={() => void openCreationPoster()}
+                  onClick={() => void openCreationPoster('card')}
                 >
                   名片
+                </button>
+                <button
+                  type="button"
+                  className="zh-zhihu-side__link-btn"
+                  disabled={Boolean(toolBusy)}
+                  onClick={() => void openCreationPoster('review')}
+                >
+                  复盘
                 </button>
                 <button
                   type="button"
@@ -1744,6 +1835,15 @@ export default function ZhihuSidebarPanel({ host }: Props) {
                         >
                           合订成册
                         </button>
+                        <button
+                          type="button"
+                          className="zh-zhihu-side__act"
+                          data-zhihu-publish-series
+                          disabled={Boolean(toolBusy)}
+                          onClick={() => void publishBatchFolderAsSeries(batch.folderId!, batch.folderName)}
+                        >
+                          {toolBusy === 'series' ? '发布中…' : '发布专栏'}
+                        </button>
                       </>
                     )}
                     <button type="button" className="zh-zhihu-side__act" onClick={() => setBatch(null)}>
@@ -1877,7 +1977,43 @@ export default function ZhihuSidebarPanel({ host }: Props) {
         </>
       )}
 
+      {publishedSeries && (
+        <div className="zh-zhihu-side__card" data-zhihu-series-published>
+          <div className="zh-zhihu-side__progress-head">
+            <strong>{publishedSeries.title}（{publishedSeries.chapterCount} 讲）</strong>
+            <button type="button" className="zh-zhihu-side__link-btn" onClick={() => setPublishedSeries(null)}>收起</button>
+          </div>
+          <ShareLinkBar
+            value={publishedSeries.url}
+            ariaLabel={`${publishedSeries.title}公开专栏链接`}
+            label="复制链接"
+            copiedLabel="已复制"
+            failedLabel="复制失败"
+          />
+          <div className="zh-zhihu-side__item-actions">
+            <a href={publishedSeries.url} target="_blank" rel="noopener noreferrer" className="zh-zhihu-side__act zh-zhihu-side__act--primary">
+              打开专栏页 ↗
+            </a>
+          </div>
+        </div>
+      )}
+
       {posterData && <ZhihuPosterModal data={posterData} onClose={() => setPosterData(null)} />}
+      {liveDiff && editor && (
+        <ZhihuLiveDiffModal
+          liveTitle={liveDiff.liveTitle}
+          liveMarkdown={liveDiff.liveMarkdown}
+          localTitle={liveDiff.localTitle}
+          localMarkdown={liveDiff.localMarkdown}
+          sourceUrl={liveDiff.sourceUrl}
+          onApplyHunk={(nextMd) => {
+            setMarkdown(editor, nextMd)
+            scheduleSave()
+          }}
+          onPublishDraft={onOpenPublish}
+          onClose={() => setLiveDiff(null)}
+        />
+      )}
     </div>
   )
 }

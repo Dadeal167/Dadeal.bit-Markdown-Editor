@@ -4060,7 +4060,7 @@ textarea::placeholder {
 
 .zh-formula-library {
   flex: none;
-  max-height: 128px;
+  max-height: 176px;
   overflow: auto;
   display: grid;
   gap: 6px;
@@ -4068,6 +4068,52 @@ textarea::placeholder {
   border-bottom: 1px solid var(--zh-line);
   font-size: 12px;
   color: var(--zh-secondary);
+}
+.zh-formula-library__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.zh-formula-library__input {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--zh-line);
+  border-radius: 6px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  font: inherit;
+  min-width: 120px;
+}
+.zh-formula-library__input--sm {
+  min-width: 72px;
+  max-width: 96px;
+}
+.zh-formula-library__err {
+  color: var(--zh-danger, #dc2626);
+  font-size: 12px;
+}
+.zh-formula-macros {
+  display: grid;
+  gap: 6px;
+}
+.zh-formula-macro-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.zh-formula-macro-del {
+  border: 0;
+  background: transparent;
+  color: var(--zh-secondary);
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font: inherit;
+}
+.zh-formula-macro-del:hover {
+  color: var(--zh-text);
+  background: var(--zh-hover);
 }
 
 .zh-formula-library__row {
@@ -4985,3 +5031,132 @@ a.zh-btn-solid {
   .zh-statusbar__inner .zh-statusbar__details { min-width: 0; flex: 0 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { .zh-statusbar__pet { transition: none; } }
+
+/* DOI / arXiv / BibTeX smart citation lookup inside ScholarTools */
+.zh-cite-lookup {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--zh-line);
+  border-radius: 10px;
+  background: var(--zh-bg);
+}
+.zh-cite-lookup__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.zh-cite-lookup__styles {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.zh-cite-lookup__styles button[aria-pressed='true'] {
+  border-color: var(--zh-blue);
+  color: var(--zh-blue);
+  background: var(--zh-hover);
+  font-weight: 600;
+}
+.zh-cite-preview {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--zh-line);
+  background: var(--zh-card);
+}
+.zh-cite-preview__line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--zh-text);
+  overflow-wrap: anywhere;
+}
+
+/* Cross-platform Markdown publisher modal */
+.zh-platform-modal {
+  width: min(680px, calc(100vw - 24px));
+}
+.zh-platform-modal__body {
+  display: grid;
+  gap: 10px;
+}
+.zh-platform-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+}
+.zh-platform-tab {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--zh-line);
+  border-radius: 10px;
+  background: var(--zh-card);
+  color: var(--zh-text);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.zh-platform-tab small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--zh-secondary);
+}
+.zh-platform-tab.is-active {
+  border-color: var(--zh-blue);
+  background: var(--zh-hover);
+  color: var(--zh-blue);
+}
+.zh-platform-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--zh-secondary);
+}
+.zh-platform-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  font-size: 12.5px;
+  color: var(--zh-text);
+}
+.zh-platform-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.zh-platform-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: var(--zh-secondary);
+}
+.zh-platform-warn {
+  color: var(--zh-blue);
+}
+.zh-platform-preview {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--zh-line);
+  border-radius: 8px;
+  background: var(--zh-bg);
+  color: var(--zh-text);
+  font-family: var(--zh-mono, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.zh-platform-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--zh-blue);
+}

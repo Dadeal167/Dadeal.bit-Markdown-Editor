@@ -7,7 +7,16 @@ import SymbolPicker from './math/SymbolPicker'
 import { repairLatex, rendersOk } from './math/latexRepair'
 import { EMPTY_MACROS, type MathMacros } from './math/documentMacros'
 import { expandDocumentMacros } from './math/expandDocumentMacros'
-import { FAVORITE_FORMULA_LIMIT, RECENT_FORMULA_LIMIT, useFormulaLibrary } from './math/formulaLibrary'
+import {
+  compilePersonalMacros,
+  FAVORITE_FORMULA_LIMIT,
+  GLOBAL_MACRO_LIMIT,
+  normalizeMacroName,
+  PRESET_PERSONAL_MACROS,
+  RECENT_FORMULA_LIMIT,
+  useFormulaLibrary,
+  validatePersonalMacro,
+} from './math/formulaLibrary'
 import { commandStart, suggestFor, type LatexSuggestion } from './math/latexSuggest'
 import { applyLatexBracketKey } from './math/latexBrackets'
 import { spokenFormula } from './math/spokenFormula'
@@ -101,10 +110,23 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   const [lastColor, setLastColor] = useState('#d93025')
   const [fullscreen, setFullscreen] = useState(false)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const [libraryTab, setLibraryTab] = useState<'favorites' | 'macros'>('favorites')
+  const [favQuery, setFavQuery] = useState('')
+  const [favAlias, setFavAlias] = useState('')
+  const [macroName, setMacroName] = useState('')
+  const [macroExp, setMacroExp] = useState('')
+  const [macroNote, setMacroNote] = useState('')
+  const [macroErr, setMacroErr] = useState('')
   const [ocrOpen, setOcrOpen] = useState(false)
   const [ocrSeedImage, setOcrSeedImage] = useState<Blob | null>(null)
   useEscapeClose(open && !ocrOpen, onClose)
   const { library, updateLibrary } = useFormulaLibrary()
+  const effectiveMacros = useMemo<MathMacros>(() => {
+    const personal = compilePersonalMacros(library.macros)
+    if (!Object.keys(personal).length) return macros
+    if (macros === EMPTY_MACROS) return personal
+    return { ...personal, ...macros }
+  }, [library.macros, macros])
   const taRef = useRef<HTMLTextAreaElement>(null)
 
   /* ---------- TeX 命令自动补全 ---------- */
@@ -126,10 +148,23 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
       taRef.current?.setSelectionRange(spoken.length, spoken.length)
     })
   }
-  const suggestions = useMemo(
-    () => (acDismissed ? [] : suggestFor(tex, caret)),
-    [tex, caret, acDismissed],
-  )
+  const suggestions = useMemo(() => {
+    if (acDismissed) return []
+    const base = suggestFor(tex, caret)
+    const start = commandStart(tex, caret)
+    if (start < 0 || !library.macros.length) return base
+    const typed = tex.slice(start, caret).toLowerCase()
+    const custom: LatexSuggestion[] = library.macros
+      .filter((m) => m.name.toLowerCase().startsWith(typed))
+      .map((m) => ({
+        cmd: m.name.replace(/^\\/, ''),
+        latex: m.expansion.includes('#1') ? `${m.name}{}` : m.name,
+        label: m.note ? `个人宏 · ${m.note}` : `个人宏 → ${m.expansion}`,
+        face: m.expansion.includes('#1') ? m.name : m.expansion,
+      }))
+    const seen = new Set(custom.map((c) => c.latex))
+    return [...custom, ...base.filter((b) => !seen.has(b.latex))].slice(0, 8)
+  }, [tex, caret, acDismissed, library.macros])
 
   /** 候选列表变短时把选中项拉回范围内（点符号按钮会改 tex，列表跟着变短） */
   useEffect(() => {
@@ -308,32 +343,77 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
   )
 
   const formula = spoken ?? tex
-  const repaired = useMemo(() => open ? repairLatex(formula, display, macros) : formula, [open, formula, display, macros])
+  const repaired = useMemo(() => open ? repairLatex(formula, display, effectiveMacros) : formula, [open, formula, display, effectiveMacros])
   const hasRepair = repaired !== formula
   const resolvedLatex = repaired.trim()
-  const favoriteLatex = open && libraryOpen ? portableFormula(resolvedLatex, display, macros) : ''
+  const favoriteLatex = open && libraryOpen ? portableFormula(resolvedLatex, display, effectiveMacros) : ''
   const matchesFavorite = (latex: string) => latex === resolvedLatex || latex === favoriteLatex
   const isFavorite = library.favorites.some(matchesFavorite)
   const favoritesFull = !isFavorite && library.favorites.length >= FAVORITE_FORMULA_LIMIT
   const changeFavorite = () => {
     updateLibrary((latest) => {
-      if (isFavorite) return { ...latest, favorites: latest.favorites.filter((latex) => !matchesFavorite(latex)) }
+      if (isFavorite) {
+        const nextAliases = { ...latest.aliases }
+        for (const k of latest.favorites) {
+          if (matchesFavorite(k)) delete nextAliases[k]
+        }
+        return { ...latest, favorites: latest.favorites.filter((latex) => !matchesFavorite(latex)), aliases: nextAliases }
+      }
       if (!favoriteLatex || latest.favorites.some(matchesFavorite) || latest.favorites.length >= FAVORITE_FORMULA_LIMIT) return latest
-      return { ...latest, favorites: [favoriteLatex, ...latest.favorites] }
+      const nextAliases = favAlias.trim() ? { ...latest.aliases, [favoriteLatex]: favAlias.trim().slice(0, 48) } : latest.aliases
+      return { ...latest, favorites: [favoriteLatex, ...latest.favorites], aliases: nextAliases }
+    })
+    if (!isFavorite) setFavAlias('')
+  }
+  const addPersonalMacro = () => {
+    const cleanName = normalizeMacroName(macroName)
+    const cleanExp = macroExp.trim()
+    const err = validatePersonalMacro(cleanName, cleanExp)
+    if (err) {
+      setMacroErr(err)
+      return
+    }
+    setMacroErr('')
+    updateLibrary((latest) => {
+      const rest = latest.macros.filter((m) => m.name !== cleanName)
+      const next = [{ name: cleanName, expansion: cleanExp, note: macroNote.trim() || undefined }, ...rest].slice(0, GLOBAL_MACRO_LIMIT)
+      return { ...latest, macros: next }
+    })
+    setMacroName('')
+    setMacroExp('')
+    setMacroNote('')
+  }
+  const removePersonalMacro = (name: string) => {
+    updateLibrary((latest) => ({ ...latest, macros: latest.macros.filter((m) => m.name !== name) }))
+  }
+  const loadPresetMacros = () => {
+    setMacroErr('')
+    updateLibrary((latest) => {
+      const existing = new Set(latest.macros.map((m) => m.name))
+      const added = PRESET_PERSONAL_MACROS.filter((p) => !existing.has(p.name))
+      return { ...latest, macros: [...latest.macros, ...added].slice(0, GLOBAL_MACRO_LIMIT) }
     })
   }
+  const filteredFavorites = useMemo(() => {
+    const q = favQuery.trim().toLowerCase()
+    if (!q) return library.favorites
+    return library.favorites.filter((latex) => {
+      const alias = (library.aliases[latex] || '').toLowerCase()
+      return latex.toLowerCase().includes(q) || alias.includes(q)
+    })
+  }, [library.favorites, library.aliases, favQuery])
   const hint = !open ? null : spoken ? '按 Enter 采用中文转写，或直接确认插入公式。' : hasRepair
     ? '已预览修复结果，确认时会采用这版公式。'
-    : friendlyMathHint(tex) ?? (!rendersOk(tex, display, macros) ? '这条公式暂时无法解析。检查命令、括号或环境是否完整。' : null)
+    : friendlyMathHint(tex) ?? (!rendersOk(tex, display, effectiveMacros) ? '这条公式暂时无法解析。检查命令、括号或环境是否完整。' : null)
 
   const previewHtml = useMemo(() => {
     if (!tex.trim()) return '<span class="zh-formula__empty">输入公式后在这里实时预览</span>'
     try {
-      return renderKatex(repaired, display, macros)
+      return renderKatex(repaired, display, effectiveMacros)
     } catch {
       return '<span class="zh-formula__error">公式暂无法解析，请检查</span>'
     }
-  }, [tex, repaired, display, macros])
+  }, [tex, repaired, display, effectiveMacros])
 
   if (!open) return null
 
@@ -416,31 +496,145 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
         </div>
 
         {libraryOpen && <div id="zh-formula-library" className="zh-formula-library">
-          <div className="zh-formula-library__row">
-            <span>模板</span>
-            {FORMULA_TEMPLATES.map(({ shortLabel, latex }) => (
-              <button key={shortLabel} type="button" className="zh-opt" onClick={() => insertLatex(latex)}>{shortLabel}</button>
-            ))}
-          </div>
-          <div className="zh-formula-library__row">
-            <span>收藏</span>
-            <button type="button" className="zh-opt" disabled={!isFavorite && (!favoriteLatex || favoritesFull)}
-              aria-pressed={isFavorite} onClick={changeFavorite}>
-              {isFavorite ? '取消当前收藏' : favoritesFull ? '收藏已满' : '收藏当前公式'}
+          <div className="zh-formula-library__tabs" role="tablist" aria-label="公式库分类">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={libraryTab === 'favorites'}
+              className={`zh-opt${libraryTab === 'favorites' ? ' zh-opt--active' : ''}`}
+              onClick={() => setLibraryTab('favorites')}
+            >
+              常用收藏与模板（{library.favorites.length}）
             </button>
-            {library.favorites.map((latex) => (
-              <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={latex}
-                aria-label={`插入收藏公式 ${latex}`} onClick={() => insertLatex(latex)}><code>{latex}</code></button>
-            ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={libraryTab === 'macros'}
+              className={`zh-opt${libraryTab === 'macros' ? ' zh-opt--active' : ''}`}
+              data-formula-macros-tab
+              onClick={() => setLibraryTab('macros')}
+            >
+              跨文档宏 \macro（{library.macros.length}）
+            </button>
+            {libraryTab === 'favorites' && library.favorites.length > 0 && (
+              <input
+                type="search"
+                className="zh-formula-library__input"
+                placeholder="搜别名或公式…"
+                aria-label="搜索收藏公式"
+                value={favQuery}
+                onChange={(e) => setFavQuery(e.target.value)}
+              />
+            )}
           </div>
-          <div className="zh-formula-library__row">
-            <span>最近</span>
-            {library.recent.length === 0 && <span>确认插入后显示</span>}
-            {library.recent.map((latex) => (
-              <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={latex}
-                aria-label={`插入最近公式 ${latex}`} onClick={() => insertLatex(latex)}><code>{latex}</code></button>
-            ))}
-          </div>
+
+          {libraryTab === 'favorites' ? (
+            <>
+              <div className="zh-formula-library__row">
+                <span>模板</span>
+                {FORMULA_TEMPLATES.map(({ shortLabel, latex }) => (
+                  <button key={shortLabel} type="button" className="zh-opt" onClick={() => insertLatex(latex)}>{shortLabel}</button>
+                ))}
+              </div>
+              <div className="zh-formula-library__row">
+                <span>收藏</span>
+                {!isFavorite && (
+                  <input
+                    type="text"
+                    className="zh-formula-library__input"
+                    placeholder="可选别名（如 柯西不等式）"
+                    aria-label="收藏公式别名"
+                    maxLength={48}
+                    value={favAlias}
+                    onChange={(e) => setFavAlias(e.target.value)}
+                  />
+                )}
+                <button type="button" className="zh-opt" data-formula-fav-toggle disabled={!isFavorite && (!favoriteLatex || favoritesFull)}
+                  aria-pressed={isFavorite} onClick={changeFavorite}>
+                  {isFavorite ? '取消当前收藏' : favoritesFull ? '收藏已满' : '收藏当前公式'}
+                </button>
+                {filteredFavorites.map((latex) => {
+                  const alias = library.aliases[latex]
+                  return (
+                    <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={alias ? `${alias}：${latex}` : latex}
+                      aria-label={`插入收藏公式 ${alias || latex}`} onClick={() => insertLatex(latex)}>
+                      {alias ? <strong>{alias}</strong> : <code>{latex}</code>}
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="zh-formula-library__row">
+                <span>最近</span>
+                {library.recent.length === 0 && <span>确认插入后显示</span>}
+                {library.recent.map((latex) => (
+                  <button key={latex} type="button" className="zh-opt zh-formula-library__formula" title={latex}
+                    aria-label={`插入最近公式 ${latex}`} onClick={() => insertLatex(latex)}><code>{latex}</code></button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="zh-formula-macros" data-formula-macros-panel>
+              <div className="zh-formula-library__row">
+                <input
+                  type="text"
+                  className="zh-formula-library__input zh-formula-library__input--sm"
+                  placeholder="\R"
+                  aria-label="宏命令名"
+                  data-macro-name-input
+                  value={macroName}
+                  onChange={(e) => { setMacroName(e.target.value); setMacroErr('') }}
+                />
+                <input
+                  type="text"
+                  className="zh-formula-library__input"
+                  placeholder="展开式（如 \mathbb{R} 或 \left\|#1\right\|）"
+                  aria-label="宏展开式"
+                  data-macro-exp-input
+                  value={macroExp}
+                  onChange={(e) => { setMacroExp(e.target.value); setMacroErr('') }}
+                />
+                <input
+                  type="text"
+                  className="zh-formula-library__input zh-formula-library__input--sm"
+                  placeholder="备注"
+                  aria-label="宏备注"
+                  maxLength={24}
+                  value={macroNote}
+                  onChange={(e) => setMacroNote(e.target.value)}
+                />
+                <button type="button" className="zh-opt" data-macro-add-btn onClick={addPersonalMacro}>添加宏</button>
+                <button type="button" className="zh-opt" data-macro-preset-btn onClick={loadPresetMacros}>载入数理常用宏</button>
+              </div>
+              {macroErr && <div className="zh-formula-library__err" role="alert">{macroErr}</div>}
+              <div className="zh-formula-library__row">
+                {library.macros.length === 0 ? (
+                  <span>暂无跨文档宏；添加后在全部文档自动生效，导出 Word / PDF / 知乎 / 掘金时自动展开。</span>
+                ) : (
+                  library.macros.map((m) => (
+                    <span key={m.name} className="zh-formula-macro-chip" data-macro-chip>
+                      <button
+                        type="button"
+                        className="zh-opt"
+                        title={`${m.name} → ${m.expansion}${m.note ? `（${m.note}）` : ''}`}
+                        onClick={() => insertLatex(m.expansion.includes('#1') ? `${m.name}{}` : m.name)}
+                      >
+                        <code>{m.name}</code>
+                        {m.note ? ` · ${m.note}` : ''}
+                      </button>
+                      <button
+                        type="button"
+                        className="zh-formula-macro-del"
+                        aria-label={`删除宏 ${m.name}`}
+                        onClick={() => removePersonalMacro(m.name)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>}
 
         {/* 输入区 + 实时预览（分类面板浮在它们上面） */}
@@ -743,7 +937,7 @@ export default function MathModal({ open, initialLatex, initialCaret, initialDis
             disabled={!tex.trim()}
             onClick={() => {
               onConfirm(resolvedLatex, display)
-              const entry = portableFormula(resolvedLatex, display, macros)
+              const entry = portableFormula(resolvedLatex, display, effectiveMacros)
               if (entry) updateLibrary((latest) => ({
                 ...latest, recent: [entry, ...latest.recent.filter((latex) => latex !== entry && latex !== resolvedLatex)].slice(0, RECENT_FORMULA_LIMIT),
               }))

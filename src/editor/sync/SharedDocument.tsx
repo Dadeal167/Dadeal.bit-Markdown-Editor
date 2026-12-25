@@ -61,7 +61,21 @@ interface ShareAuthor {
   profileUrl: string
 }
 
-interface Snapshot { title: string; html: string; markdown: string; author?: ShareAuthor }
+interface ShareChapter {
+  id: string
+  title: string
+  html: string
+  markdown: string
+}
+
+interface Snapshot {
+  title: string
+  html: string
+  markdown: string
+  author?: ShareAuthor
+  seriesTitle?: string
+  chapters?: ShareChapter[]
+}
 
 function safeHostHttps(value: string | null | undefined, hostSuffix: string): string {
   if (!value?.trim()) return ''
@@ -247,8 +261,98 @@ async function loadSnapshot(token: string, signal: AbortSignal): Promise<Snapsho
   // iframe 渲染仍严格使用上面的 DOMPurify 净化结果。
   const rawDoc = new DOMParser().parseFromString(snapshot.html, 'text/html').documentElement
   const author = rawDoc ? extractShareAuthor(rawDoc) : undefined
-  rawDoc?.querySelectorAll('[data-dadealbit-author]').forEach((el) => el.remove())
-  documentElement.querySelectorAll('[data-dadealbit-author]').forEach((el) => el.remove())
+  const seriesMeta = rawDoc?.querySelector('[data-dadealbit-series]')
+  const seriesTitle = (seriesMeta?.getAttribute('data-series-title') || '').trim().slice(0, 100) || undefined
+  rawDoc?.querySelectorAll('[data-dadealbit-author], [data-dadealbit-series]').forEach((el) => el.remove())
+  documentElement.querySelectorAll('[data-dadealbit-author], [data-dadealbit-series]').forEach((el) => el.remove())
+
+  const wrapChapterDoc = (titleText: string, innerHtml: string, baseStyles: string): string => {
+    const wrapped = DOMPurify.sanitize(
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${titleText.replace(/</g, '&lt;')}</title>${baseStyles}</head><body>${innerHtml}</body></html>`,
+      {
+        WHOLE_DOCUMENT: true,
+        RETURN_DOM: true,
+        ADD_FORBID_CONTENTS: ['annotation'],
+        FORBID_TAGS: ['base', 'meta', 'script', 'frame', 'iframe', 'object', 'embed', 'form'],
+      },
+    )
+    if (!(wrapped instanceof Element)) return ''
+    const chBody = wrapped.querySelector('body')
+    const chDoc = wrapped.ownerDocument
+    if (chBody && chDoc) {
+      const headings: { id: string; level: number; text: string }[] = []
+      let skippedTitle = false
+      const cleanT = titleText.trim()
+      for (const el of wrapped.querySelectorAll('h1, h2, h3')) {
+        if (el.closest('nav, .document-contents')) continue
+        const text = (el.textContent ?? '').trim()
+        if (!text) continue
+        const level = Number(el.tagName[1])
+        if (level === 1 && !skippedTitle && cleanT && text === cleanT) {
+          skippedTitle = true
+          continue
+        }
+        let id = el.getAttribute('id')?.trim()
+        if (!id) {
+          id = `zh-share-h-${headings.length}`
+          el.setAttribute('id', id)
+        }
+        headings.push({ id, level, text })
+      }
+      if (headings.length >= 2) {
+        const toc = chDoc.createElement('details')
+        toc.className = 'zh-share-toc'
+        const summary = chDoc.createElement('summary')
+        summary.textContent = `本节目录（${headings.length}）`
+        const nav = chDoc.createElement('nav')
+        nav.setAttribute('aria-label', '本节目录')
+        for (const item of headings) {
+          const a = chDoc.createElement('a')
+          a.className = `zh-share-toc__item zh-share-toc__l${item.level}`
+          a.setAttribute('href', `#${item.id}`)
+          a.textContent = item.text
+          nav.appendChild(a)
+        }
+        toc.append(summary, nav)
+        chBody.prepend(toc)
+      }
+    }
+    for (const link of wrapped.querySelectorAll('a[href^="#"]')) {
+      link.setAttribute('href', 'about:srcdoc' + link.getAttribute('href'))
+    }
+    const chHead = '<head><meta name="viewport" content="width=device-width, initial-scale=1">' +
+      '<meta name="referrer" content="no-referrer">' +
+      '<meta http-equiv="Content-Security-Policy" content="' + VIEW_POLICY + '">' +
+      SHARE_TOC_CSS
+    return '<!doctype html>' + wrapped.outerHTML.replace('<head>', chHead)
+  }
+
+  // Detect multi-chapter folder series share
+  const sanitizedChapters = [...documentElement.querySelectorAll('section[data-dadealbit-chapter]')]
+  const rawChapters = rawDoc ? [...rawDoc.querySelectorAll('section[data-dadealbit-chapter]')] : []
+  if (seriesTitle && sanitizedChapters.length > 0) {
+    const baseStyles = [...documentElement.querySelectorAll('head style')].map((s) => s.outerHTML).join('')
+    const chapters: ShareChapter[] = sanitizedChapters.map((sec, idx) => {
+      const chTitle = (sec.getAttribute('data-chapter-title') || `第 ${idx + 1} 讲`).trim().slice(0, 120)
+      const chId = sec.getAttribute('data-chapter-id') || `ch-${idx}`
+      const rawSec = rawChapters[idx] ?? sec
+      return {
+        id: chId,
+        title: chTitle,
+        html: wrapChapterDoc(chTitle, sec.innerHTML, baseStyles),
+        markdown: extractCloneMarkdown(rawSec),
+      }
+    })
+    return {
+      title: snapshot.title,
+      html: chapters[0]?.html || '',
+      markdown: chapters.map((c) => `# ${c.title}\n\n${c.markdown}`).join('\n\n---\n\n'),
+      author,
+      seriesTitle,
+      chapters,
+    }
+  }
+
   const markdown = extractCloneMarkdown(rawDoc ?? documentElement)
   // 自动解析讲义 H1-H3 生成纯 HTML/CSS 悬浮目录（零脚本、不破坏 sandbox 与 CSP、不污染 .md 导出）
   const bodyEl = documentElement.querySelector('body')
@@ -308,11 +412,28 @@ export default function SharedDocument({ token }: { token: string }) {
   const [attempt, setAttempt] = useState(0)
   const [dark, setDark] = useState(loadInitialShareDark)
   const [avatarFailed, setAvatarFailed] = useState(false)
+  const [chapterIndex, setChapterIndex] = useState(0)
+  const [chapterQuery, setChapterQuery] = useState('')
+  const [seriesNavOpen, setSeriesNavOpen] = useState(true)
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const chapters = snapshot?.chapters
+  const isSeries = Boolean(chapters && chapters.length > 0)
+  const safeIdx = isSeries ? Math.min(chapterIndex, chapters!.length - 1) : 0
+  const activeChapter = isSeries ? chapters![safeIdx] : undefined
+  const activeHtml = activeChapter ? activeChapter.html : (snapshot?.html ?? '')
+  const activeTitle = activeChapter ? activeChapter.title : (snapshot?.title ?? '')
+  const activeMarkdown = activeChapter ? activeChapter.markdown : (snapshot?.markdown ?? '')
   const renderedHtml = useMemo(
-    () => (snapshot ? (dark ? injectShareDark(snapshot.html) : snapshot.html) : ''),
-    [snapshot, dark],
+    () => (activeHtml ? (dark ? injectShareDark(activeHtml) : activeHtml) : ''),
+    [activeHtml, dark],
   )
+  const filteredChapters = useMemo(() => {
+    if (!chapters) return [] as { idx: number; chapter: ShareChapter }[]
+    const q = chapterQuery.trim().toLowerCase()
+    return chapters
+      .map((chapter, idx) => ({ idx, chapter }))
+      .filter(({ chapter }) => !q || chapter.title.toLowerCase().includes(q))
+  }, [chapters, chapterQuery])
 
   const toggleDark = () => {
     setDark((prev) => {
@@ -324,8 +445,8 @@ export default function SharedDocument({ token }: { token: string }) {
 
   const downloadMd = () => {
     if (!snapshot) return
-    const name = (snapshot.title || '分享讲义').replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_').trim() || '分享讲义'
-    const blob = new Blob([snapshot.markdown || `# ${name}\n`], { type: 'text/markdown;charset=utf-8' })
+    const name = (activeTitle || '分享讲义').replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '_').trim() || '分享讲义'
+    const blob = new Blob([activeMarkdown || `# ${name}\n`], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
@@ -338,29 +459,49 @@ export default function SharedDocument({ token }: { token: string }) {
     const controller = new AbortController()
     void loadSnapshot(token, controller.signal).then((loaded) => {
       setSnapshot(loaded)
-      if (loaded?.title) document.title = `${loaded.title} · Dadealbit 只读讲义`
+      setChapterIndex(0)
+      if (loaded?.title) document.title = `${loaded.title} · Dadealbit ${loaded.chapters?.length ? '公开专栏' : '只读讲义'}`
     }).catch(() => {
       if (!controller.signal.aborted) setError(true)
     })
     return () => controller.abort()
   }, [token, attempt])
 
-  const cloneToEditor = () => {
+  const cloneToEditor = (wholeSeries = false) => {
     if (!snapshot) return
     try {
-      sessionStorage.setItem('dadealbit-share-clone-v1', JSON.stringify({
-        title: snapshot.title || '分享讲义副本',
-        markdown: snapshot.markdown || `# ${snapshot.title || '分享讲义'}\n`,
-      }))
+      if (wholeSeries && chapters?.length) {
+        sessionStorage.setItem('dadealbit-share-clone-v1', JSON.stringify({
+          title: snapshot.seriesTitle || snapshot.title || '分享专栏',
+          chapters: chapters.map((c) => ({ title: c.title, markdown: c.markdown })),
+        }))
+      } else {
+        sessionStorage.setItem('dadealbit-share-clone-v1', JSON.stringify({
+          title: activeTitle || '分享讲义副本',
+          markdown: activeMarkdown || `# ${activeTitle || '分享讲义'}\n`,
+        }))
+      }
     } catch { /* ignore */ }
     location.href = './'
   }
 
-  return <main className="zh-shared" data-theme={dark ? 'dark' : 'light'}>
+  return <main className={`zh-shared${isSeries ? ' zh-shared--series' : ''}`} data-theme={dark ? 'dark' : 'light'}>
     <header>
       <div className="zh-shared-brand">
+        {isSeries && (
+          <button
+            type="button"
+            className="zh-shared-btn"
+            aria-expanded={seriesNavOpen}
+            aria-label={seriesNavOpen ? '收起专栏目录' : '展开专栏目录'}
+            onClick={() => setSeriesNavOpen((v) => !v)}
+          >
+            ☰ 目录
+          </button>
+        )}
         <a href="./">Dadealbit 编辑器</a>
         <span className="zh-shared-title">{snapshot?.title ? snapshot.title : '只读讲义'}</span>
+        {isSeries && <span className="zh-shared-author__pill">{chapters!.length} 讲</span>}
       </div>
       <div className="zh-shared-actions">
         <button
@@ -382,7 +523,7 @@ export default function SharedDocument({ token }: { token: string }) {
               compact
             />
             <button type="button" className="zh-shared-btn" onClick={downloadMd}>
-              下载 .md
+              {isSeries ? '下载本讲 .md' : '下载 .md'}
             </button>
             <button
               type="button"
@@ -393,8 +534,8 @@ export default function SharedDocument({ token }: { token: string }) {
             >
               打印 / 存 PDF
             </button>
-            <button type="button" className="zh-shared-btn zh-shared-btn--primary" onClick={cloneToEditor}>
-              复制到我的编辑器
+            <button type="button" className="zh-shared-btn zh-shared-btn--primary" onClick={() => cloneToEditor(isSeries)}>
+              {isSeries ? '克隆全套到编辑器' : '复制到我的编辑器'}
             </button>
           </>
         )}
@@ -432,7 +573,76 @@ export default function SharedDocument({ token }: { token: string }) {
     )}
     {error ? <div className="zh-shared-message" role="alert">无法读取讲义。
       <button type="button" onClick={() => { setError(false); setAttempt(attempt + 1) }}>重试</button>
-    </div> : snapshot ? <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={renderedHtml} />
-      : <p className="zh-shared-message" role="status">{snapshot === null ? '分享链接已撤销或无效。' : '正在打开讲义…'}</p>}
+    </div> : snapshot ? (
+      isSeries ? (
+        <div className={`zh-series-layout${seriesNavOpen ? '' : ' is-nav-collapsed'}`} data-series-reader>
+          {seriesNavOpen && (
+            <aside className="zh-series-nav" aria-label="系列讲义目录" data-series-sidebar>
+              <div className="zh-series-nav__head">
+                <strong>{snapshot.seriesTitle || snapshot.title}</strong>
+                <span>共 {chapters!.length} 讲</span>
+              </div>
+              {chapters!.length > 4 && (
+                <input
+                  type="search"
+                  className="zh-series-nav__search"
+                  placeholder="筛选章节标题…"
+                  aria-label="筛选章节标题"
+                  value={chapterQuery}
+                  onChange={(e) => setChapterQuery(e.target.value)}
+                />
+              )}
+              <ol className="zh-series-nav__list">
+                {filteredChapters.map(({ idx, chapter }) => (
+                  <li key={chapter.id}>
+                    <button
+                      type="button"
+                      className={`zh-series-nav__item${idx === safeIdx ? ' is-active' : ''}`}
+                      aria-current={idx === safeIdx ? 'page' : undefined}
+                      onClick={() => setChapterIndex(idx)}
+                    >
+                      <span className="zh-series-nav__num">{String(idx + 1).padStart(2, '0')}</span>
+                      <span className="zh-series-nav__text">{chapter.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <div className="zh-series-nav__foot">
+                <button type="button" className="zh-shared-btn" onClick={() => cloneToEditor(false)}>
+                  仅克隆本讲
+                </button>
+                <button type="button" className="zh-shared-btn zh-shared-btn--primary" data-series-clone-all onClick={() => cloneToEditor(true)}>
+                  克隆全套专栏
+                </button>
+              </div>
+            </aside>
+          )}
+          <div className="zh-series-stage">
+            <iframe ref={iframeRef} title={activeTitle || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={renderedHtml} />
+            <nav className="zh-series-pager" aria-label="章节切换">
+              <button
+                type="button"
+                className="zh-shared-btn"
+                disabled={safeIdx <= 0}
+                onClick={() => setChapterIndex((i) => Math.max(0, i - 1))}
+              >
+                ← 上一讲
+              </button>
+              <span className="zh-series-pager__pos">{safeIdx + 1} / {chapters!.length} · {activeTitle}</span>
+              <button
+                type="button"
+                className="zh-shared-btn"
+                disabled={safeIdx >= chapters!.length - 1}
+                onClick={() => setChapterIndex((i) => Math.min(chapters!.length - 1, i + 1))}
+              >
+                下一讲 →
+              </button>
+            </nav>
+          </div>
+        </div>
+      ) : (
+        <iframe ref={iframeRef} title={snapshot.title || '只读讲义'} sandbox="allow-modals" referrerPolicy="no-referrer" srcDoc={renderedHtml} />
+      )
+    ) : <p className="zh-shared-message" role="status">{snapshot === null ? '分享链接已撤销或无效。' : '正在打开讲义…'}</p>}
   </main>
 }

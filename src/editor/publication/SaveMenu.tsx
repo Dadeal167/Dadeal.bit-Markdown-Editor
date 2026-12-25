@@ -106,6 +106,7 @@ export default function SaveMenu({ onPick, onPreflight, direction = 'down', disa
           {onlineSimple && !group ? <>
             {action('zhihu-draft', '发到知乎草稿箱', '已装专用拓展时自动写入 / 覆盖更新原草稿')}
             {action('wechat', '微信公众号排版复制', '公式自动转纯矢量 SVG，复制后直接粘贴')}
+            {action('platform-copy', '跨平台分发复制', '一键适配掘金 / CSDN / 语雀 / 公众号 / 知乎')}
             {action('card-image', '高清长图 / 知识卡片', '2×/3× PNG 长图与 3:4 自动分页卡片')}
             {action('cloud-share', '生成公开分享链接', '生成只读链接发给他人免登录阅读')}
             {action('plain', 'Markdown（.md）')}
@@ -136,6 +137,7 @@ export default function SaveMenu({ onPick, onPreflight, direction = 'down', disa
               {interactiveHtml ? action('interactive-html', '下载交互讲义（.html）') : action('html', '下载网页（.html）')}
               {action('card-image', '高清长图 / 知识卡片（PNG）', '生成 2×/3× 高清长图或 3:4 自动分页知识卡片')}
               {action('wechat', '微信公众号排版复制', '公式自动转纯矢量 SVG，直接粘贴进公众号后台')}
+              {action('platform-copy', '跨平台分发复制（掘金 / CSDN / 语雀）', '自动展开自定义宏并适配各平台公式与目录语法')}
             </>}
             {group === 'zhihu' && <>
               {action('zhihu-draft', '存到知乎草稿箱', '通过浏览器扩展一键导入（无需本机助手），也兼容 Windows 助手。')}

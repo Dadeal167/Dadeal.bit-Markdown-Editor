@@ -244,7 +244,7 @@ function moreMenu(api: EditorApi, handlers: ToolbarHandlers,
         ...(handlers.openEquationTools ? [{ key: 'equation-tools', label: '公式编号与引用', keywords: '交叉引用 编号 标签', onClick: handlers.openEquationTools }] : []),
         ...(handlers.openMacroDefinitions ? [{ key: 'latex-macros', label: 'LaTeX 宏定义', onClick: handlers.openMacroDefinitions }] : []),
         ...(scholar ? [
-          { key: 'citations', label: '参考文献', keywords: '引用 BibTeX 论文', onClick: () => scholar('citations') },
+          { key: 'citations', label: '参考文献', keywords: '引用 BibTeX DOI arXiv 论文', onClick: () => scholar('citations') },
           { key: 'statement-dependencies', label: '知识依赖', keywords: '定理 引理 循环引用 前置知识', onClick: () => scholar('dependencies') },
         ] : []),
         ...(handlers.openObjectTools ? [{ key: 'object-tools', label: '图表题注与引用', onClick: handlers.openObjectTools }] : []),

@@ -9,12 +9,14 @@ const suggestions = [
   { name: '文章发布', color: 'rose' }, { name: '项目资料', color: 'green' },
 ] as const
 
-export default function FolderTree({ docs, folders, selected, collapsed, onSelect, onFold, onSave, onDelete, onMove, onMerge }: {
+export default function FolderTree({ docs, folders, selected, collapsed, onSelect, onFold, onSave, onDelete, onMove, onMerge, onPublishSeries, seriesBusy }: {
   docs: readonly Doc[]; folders: readonly DocFolder[]; selected: string | undefined; collapsed: ReadonlySet<string>
   onSelect(id?: string): void; onFold(id: string): void
   onSave(name: string, color: FolderColor, id?: string): string | undefined
   onDelete(id: string): boolean; onMove(docId: string, folderId?: string): void
   onMerge?(folder: DocFolder): void
+  onPublishSeries?(folder: DocFolder): void
+  seriesBusy?: boolean
 }) {
   const [form, setForm] = useState<{ id?: string; name: string; color: FolderColor }>()
   const [deleting, setDeleting] = useState<string>()
@@ -99,6 +101,11 @@ export default function FolderTree({ docs, folders, selected, collapsed, onSelec
     {active && <div className="zh-folder-tree__actions">
       {onMerge && (counts.get(active.id) ?? 0) > 0 && (
         <button type="button" className="zh-btn-plain" data-folder-merge onClick={() => onMerge(active)}>合订成册</button>
+      )}
+      {onPublishSeries && (counts.get(active.id) ?? 0) > 0 && (
+        <button type="button" className="zh-btn-plain" data-folder-publish-series disabled={seriesBusy} onClick={() => onPublishSeries(active)}>
+          {seriesBusy ? '发布中…' : '发布专栏'}
+        </button>
       )}
       <button type="button" className="zh-btn-plain" onClick={() => start(active)}>编辑文件夹</button>
       <button type="button" className="zh-btn-plain" onClick={() => { setForm(undefined); setDeleting(active.id) }}>删除文件夹</button>

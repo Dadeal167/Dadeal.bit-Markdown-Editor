@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { Doc, DocFolder, DocVersion, FolderColor } from './documents'
 import { docLabel } from './documents'
 import { ConfirmMorph } from './toolbar/ui-library/confirm-morph/confirm-morph'
@@ -7,7 +7,22 @@ import FolderPicker, { FolderDot } from './FolderPicker'
 import FolderTree, { DRAFT_DRAG_TYPE } from './FolderTree'
 import { documentTemplates, type DocumentTemplate } from './documentTemplates'
 import { mergeFolderDocsToBook } from './sync/zhihuKnowledge'
+import { cloudConfig } from './sync/cloudConfig'
+import { ShareLinkBar } from './sync/CopyButton'
 import type { useDraftBackup } from './workspace/useDraftBackup'
+
+const ZhihuPosterModal = lazy(() => import('./sync/ZhihuPosterModal'))
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+
+declare global {
+  interface Window {
+    __DADEALBIT_PWA_PROMPT__?: BeforeInstallPromptEvent | null
+  }
+}
 
 interface Props {
   docs: Doc[]
@@ -113,6 +128,83 @@ export default function DocumentLibrary({
   const [query, setQuery] = useState('')
   const [pinned, setPinned] = useState(readPinnedDocs)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const [seriesBusy, setSeriesBusy] = useState(false)
+  const [publishedSeries, setPublishedSeries] = useState<{ title: string; url: string; chapterCount: number } | null>(null)
+  const [reviewPosterOpen, setReviewPosterOpen] = useState(false)
+  const [pwaPrompt, setPwaPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
+    typeof window !== 'undefined' ? window.__DADEALBIT_PWA_PROMPT__ ?? null : null,
+  )
+  const [pwaInstalled, setPwaInstalled] = useState(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true),
+  )
+  const [pwaGuideOpen, setPwaGuideOpen] = useState(false)
+
+  useEffect(() => {
+    const onPrompt = (e: Event) => {
+      e.preventDefault()
+      const ev = e as BeforeInstallPromptEvent
+      window.__DADEALBIT_PWA_PROMPT__ = ev
+      setPwaPrompt(ev)
+    }
+    const onReady = () => setPwaPrompt(window.__DADEALBIT_PWA_PROMPT__ ?? null)
+    const onInstalled = () => {
+      window.__DADEALBIT_PWA_PROMPT__ = null
+      setPwaPrompt(null)
+      setPwaInstalled(true)
+      setPwaGuideOpen(false)
+      setFeedback('已将 Dadealbit 安装为桌面独立应用。')
+    }
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('dadealbit:pwa-ready', onReady)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('dadealbit:pwa-ready', onReady)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
+  const triggerPwaInstall = async () => {
+    const deferred = pwaPrompt ?? window.__DADEALBIT_PWA_PROMPT__
+    if (deferred) {
+      try {
+        await deferred.prompt()
+        const choice = await deferred.userChoice
+        if (choice.outcome === 'accepted') {
+          window.__DADEALBIT_PWA_PROMPT__ = null
+          setPwaPrompt(null)
+          setPwaInstalled(true)
+          setFeedback('正在将 Dadealbit 安装到桌面…')
+        }
+        return
+      } catch { /* fall through to guide */ }
+    }
+    setPwaGuideOpen((v) => !v)
+  }
+
+  const publishFolderAsSeries = async (folder: DocFolder) => {
+    if (!cloudConfig || seriesBusy) return
+    const folderDocs = docs.filter((doc) => doc.folderId === folder.id && !doc.trashedAt)
+    if (!folderDocs.length) {
+      setFeedback('当前文件夹暂无可发布的正文文档。')
+      return
+    }
+    if (!window.confirm(`将「${folder.name}」（共 ${folderDocs.length} 篇）发布为带目录导航的公开系列专栏？任何获得链接的人均可阅读。`)) return
+    setSeriesBusy(true)
+    setFeedback('')
+    try {
+      const { publishFolderSeries } = await import('./sync/seriesShare')
+      const res = await publishFolderSeries(cloudConfig, folder, folderDocs)
+      setPublishedSeries({ title: res.share.title, url: res.url, chapterCount: res.chapterCount })
+      const copied = await navigator.clipboard?.writeText(res.url).then(() => true).catch(() => false)
+      setFeedback(copied ? `公开专栏已发布（共 ${res.chapterCount} 讲），链接已复制。` : `公开专栏已发布（共 ${res.chapterCount} 讲）。`)
+    } catch (cause) {
+      setFeedback(cause instanceof Error ? cause.message : '发布公开专栏失败。')
+    } finally {
+      setSeriesBusy(false)
+    }
+  }
 
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -260,7 +352,27 @@ export default function DocumentLibrary({
                 )
                 setFeedback(`已将 ${book.chapterCount} 篇合订为「${book.title}」（已开启目录与公式编号，可直接导出 Word / PDF / HTML）。`)
                 onNavigate()
-              }} />
+              }}
+              onPublishSeries={cloudConfig ? (folder) => void publishFolderAsSeries(folder) : undefined}
+              seriesBusy={seriesBusy} />
+            {publishedSeries && (
+              <div className="zh-docmenu__series-card" data-library-series-published>
+                <div className="zh-docmenu__series-head">
+                  <strong>{publishedSeries.title} · {publishedSeries.chapterCount} 讲</strong>
+                  <button type="button" onClick={() => setPublishedSeries(null)}>收起</button>
+                </div>
+                <ShareLinkBar
+                  value={publishedSeries.url}
+                  ariaLabel={`${publishedSeries.title}公开专栏链接`}
+                  label="复制链接"
+                  copiedLabel="已复制"
+                  failedLabel="复制失败"
+                />
+                <div className="zh-docmenu__series-links">
+                  <a href={publishedSeries.url} target="_blank" rel="noopener noreferrer">新窗口打开专栏 ↗</a>
+                </div>
+              </div>
+            )}
             <div className="zh-docmenu__list" ref={list} tabIndex={-1}>
             {folderClosed ? <div className="zh-docmenu__foot" role="status">文件夹已折叠。</div> : visibleDocs.length === 0 &&
               <div className="zh-docmenu__foot" role="status">没有符合条件的文档。</div>}
@@ -400,12 +512,23 @@ export default function DocumentLibrary({
               {restoring ? '正在恢复…' : '恢复备份'}
             </button>
             {onCloudSync && <button type="button" onClick={() => { onNavigate(); onCloudSync() }}>云端文档</button>}
+            <button type="button" data-library-review-poster onClick={() => setReviewPosterOpen(true)}>复盘海报</button>
+            {!pwaInstalled && location.protocol !== 'file:' && (
+              <button type="button" data-pwa-install-btn onClick={() => void triggerPwaInstall()}>
+                安装桌面版
+              </button>
+            )}
             <input ref={backupInput} type="file" hidden accept=".json,application/json" onChange={(event) => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
               if (file) void restore(file)
             }} />
           </div>
+          {pwaGuideOpen && !pwaInstalled && (
+            <div className="zh-docmenu__foot" data-pwa-install-guide role="status">
+              在 Edge / Chrome 地址栏右侧点击「安装 Dadealbit」图标（或浏览器菜单 → 应用 → 将此站点作为应用安装），即可作为独立桌面窗口离线运行。
+            </div>
+          )}
           {draftBackup.available && <div className="zh-docmenu__backup" role="group" aria-label="自动备份">
             <button type="button" disabled={draftBackup.busy} onClick={() => void draftBackup.connect(onSaveBeforeBackup)}>
               {!draftBackup.folder ? '设置自动备份文件夹' : draftBackup.needsPermission ? '重新授权备份文件夹' : '立即备份到文件夹'}
@@ -421,6 +544,24 @@ export default function DocumentLibrary({
           <div className="zh-docmenu__foot">
             当前：{current ? docLabel(current) : '—'}　·　标题与正文自动保存
           </div>
+          {reviewPosterOpen && (
+            <Suspense fallback={null}>
+              <ZhihuPosterModal
+                data={{
+                  displayName: 'Dadealbit 创作者',
+                  totalCount: 0,
+                  totalLikes: 0,
+                  totalFavs: 0,
+                  topWorks: [],
+                  localDocs: docs,
+                  folderNames: folders.map((f) => f.name),
+                  initialMode: 'review',
+                  cardAvailable: false,
+                }}
+                onClose={() => setReviewPosterOpen(false)}
+              />
+            </Suspense>
+          )}
         </div>
   )
 }

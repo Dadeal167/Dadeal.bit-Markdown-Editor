@@ -473,7 +473,10 @@ function CloudPanel({ onClose, getCurrentDoc, prepareDocument, prepareShare, onL
                   return (
                     <li key={share.token} className="zh-cloud-share-item">
                       <div className="zh-cloud-share-head">
-                        <strong>{share.title || '未命名讲义'}</strong>
+                        <span className="zh-cloud-doc-title">
+                          <strong>{share.title || '未命名讲义'}</strong>
+                          {share.document_id.startsWith('series:') && <span className="zh-cloud-shared-badge">公开专栏</span>}
+                        </span>
                         <div className="zh-cloud-actions">
                           <a className="zh-btn-plain" href={link} target="_blank" rel="noopener noreferrer">新窗口预览</a>
                           <button type="button" className="zh-btn-plain" disabled={busy} onClick={() => revoke(share.token)}>撤销分享</button>

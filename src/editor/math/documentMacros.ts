@@ -6,14 +6,59 @@ export type MathMacros = NonNullable<KatexOptions['macros']>
 export const EMPTY_MACROS: MathMacros = Object.freeze({})
 const empty = { macros: EMPTY_MACROS, problems: [] as (string | null)[] }
 
+let globalMacroProvider: (() => MathMacros) | null = null
+let globalMacroVersion = 0
+let cachedGlobalVersion = -1
+let cachedGlobalMacros: MathMacros = EMPTY_MACROS
+
+export function setGlobalMacroProvider(provider: () => MathMacros) {
+  globalMacroProvider = provider
+  globalMacroVersion++
+}
+
+export function invalidateGlobalMacroCache() {
+  globalMacroVersion++
+}
+
+function readStoredGlobalMacros(): MathMacros {
+  try {
+    const raw = JSON.parse(localStorage.getItem('dadealbit.editor.formulaLibrary') ?? 'null') as { macros?: unknown } | null
+    if (!Array.isArray(raw?.macros) || !raw.macros.length) return EMPTY_MACROS
+    const map: Record<string, string> = {}
+    for (const item of raw.macros) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      if (typeof rec.name === 'string' && /^\\[A-Za-z]{1,24}$/.test(rec.name) && typeof rec.expansion === 'string' && rec.expansion.trim()) {
+        map[rec.name] = rec.expansion.trim()
+      }
+    }
+    return Object.keys(map).length ? Object.freeze(map) : EMPTY_MACROS
+  } catch {
+    return EMPTY_MACROS
+  }
+}
+
+function activeGlobalMacros(): MathMacros {
+  if (cachedGlobalVersion === globalMacroVersion) return cachedGlobalMacros
+  cachedGlobalVersion = globalMacroVersion
+  try {
+    const map = globalMacroProvider ? globalMacroProvider() : readStoredGlobalMacros()
+    cachedGlobalMacros = Object.keys(map).length ? map : EMPTY_MACROS
+  } catch {
+    cachedGlobalMacros = EMPTY_MACROS
+  }
+  return cachedGlobalMacros
+}
+
 const compiled = new Map<string, typeof empty>()
 
-function compile(sources: string[]) {
-  if (!sources.length) return empty
-  const key = JSON.stringify(sources)
+function compile(sources: string[], base: MathMacros) {
+  const hasBase = base !== EMPTY_MACROS && Object.keys(base).length > 0
+  if (!sources.length && !hasBase) return empty
+  const key = JSON.stringify({ v: hasBase ? globalMacroVersion : 0, sources })
   const cached = compiled.get(key)
   if (cached) return cached
-  let macros: MathMacros = {}
+  let macros: MathMacros = hasBase ? { ...base } : {}
   const problems = sources.map((source) => {
     if (source.length > 32000) return '宏定义块过长。'
     const next = { ...macros }
@@ -31,11 +76,11 @@ function compile(sources: string[]) {
   return result
 }
 
-const docs = new WeakMap<PMNode, typeof empty & { positions: number[] }>()
+const docs = new WeakMap<PMNode, { version: number; value: typeof empty & { positions: number[] } }>()
 
 export function documentMacros(doc: PMNode) {
   const cached = docs.get(doc)
-  if (cached) return cached
+  if (cached && cached.version === globalMacroVersion) return cached.value
   const positions: number[] = []
   const sources: string[] = []
   if (__BUILD_MODE__ === 'effect') doc.forEach((node, pos) => {
@@ -44,13 +89,14 @@ export function documentMacros(doc: PMNode) {
       sources.push(node.textContent)
     }
   })
-  const result = { ...compile(sources), positions }
-  docs.set(doc, result)
-  return result
+  const value = { ...compile(sources, activeGlobalMacros()), positions }
+  docs.set(doc, { version: globalMacroVersion, value })
+  return value
 }
 
 export function markdownMacros(md: string): MathMacros {
-  if (__BUILD_MODE__ !== 'effect' || !md.includes(MACRO_LANGUAGE)) return EMPTY_MACROS
+  const base = activeGlobalMacros()
+  if (__BUILD_MODE__ !== 'effect' || !md.includes(MACRO_LANGUAGE)) return base
   const sources: string[] = []
   let fence: string | undefined
   let source: string[] | undefined
@@ -68,7 +114,7 @@ export function markdownMacros(md: string): MathMacros {
     }
   }
   if (source) sources.push(source.join('\n'))
-  return compile(sources).macros
+  return compile(sources, base).macros
 }
 
 export function katexMacroOptions(macros: MathMacros): KatexOptions {

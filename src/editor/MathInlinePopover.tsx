@@ -34,11 +34,13 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
   const [latex, setLatex] = useState(initialLatex)
   const [display, setDisplay] = useState(initialDisplay)
   const [copied, setCopied] = useState(false)
+  const [pngState, setPngState] = useState<'' | 'busy' | 'copied' | 'downloaded' | 'err'>('')
   const [suggestMod, setSuggestMod] = useState<LatexSuggestModule | null>(() => suggestModCache)
   const [caret, setCaret] = useState(initialLatex.length)
   const [acIndex, setAcIndex] = useState(0)
   const [acDismissed, setAcDismissed] = useState(true)
   const copyTimer = useRef<number | undefined>(undefined)
+  const pngTimer = useRef<number | undefined>(undefined)
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const composing = useRef(false)
@@ -125,6 +127,7 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
     input.current?.setSelectionRange(initialLatex.length, initialLatex.length)
     return () => {
       window.clearTimeout(copyTimer.current)
+      window.clearTimeout(pngTimer.current)
       listeners.abort()
       observer.disconnect()
       cancelAnimationFrame(frame)
@@ -156,6 +159,27 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
     input.current?.focus({ preventScroll: true })
   }
 
+  const copyFormulaPng = async () => {
+    const text = (repaired.trim() || latex.trim())
+    if (!text || pngState === 'busy') return
+    setPngState('busy')
+    try {
+      const mod = await import('./publication/snippetPng')
+      const rendered = await mod.renderFormulaToPng(text, display, {
+        scale: 3,
+        dark: document.documentElement.dataset.theme === 'dark',
+        transparent: true,
+      })
+      const outcome = await mod.copyPngOrDownload(rendered.blob, 'dadealbit-formula.png')
+      setPngState(outcome)
+    } catch {
+      setPngState('err')
+    }
+    window.clearTimeout(pngTimer.current)
+    pngTimer.current = window.setTimeout(() => setPngState(''), 2000)
+    input.current?.focus({ preventScroll: true })
+  }
+
   const commit = () => {
     if (!repaired.trim() || composing.current) return
     if (dirty) onCommit(repaired, display, true)
@@ -171,6 +195,11 @@ export default function MathInlinePopover({ anchor, initialLatex, initialDisplay
       </div>
       <button type="button" className="zh-btn-plain" disabled={!latex.trim()} title="复制当前公式的 LaTeX 源码"
         onClick={() => void copyLatex()}>{copied ? '已复制' : '复制'}</button>
+      <button type="button" className="zh-btn-plain" data-math-copy-png disabled={!latex.trim() || pngState === 'busy'}
+        title="复制为 3× 高清透明公式 PNG（可直接贴入微信 / PPT）"
+        onClick={() => void copyFormulaPng()}>
+        {pngState === 'busy' ? '出图…' : pngState === 'copied' ? '已复制图' : pngState === 'downloaded' ? '已存图' : pngState === 'err' ? '重试图' : '存图'}
+      </button>
       <button type="button" className="zh-btn-plain" onClick={() => onFull(latex, display, input.current?.selectionStart ?? latex.length)}>完整面板</button>
       <button type="button" className="zh-btn-plain" aria-label="关闭公式快编" onClick={() => onClose(true)}>×</button>
     </div>

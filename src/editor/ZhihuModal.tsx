@@ -5,7 +5,9 @@ import { useEscapeClose } from './useEscapeClose'
 import { exportZhihuMarkdown } from './saveFormats'
 import { loadImageBedConfig, saveImageBedConfig, type ImageBedConfig } from './imageBed'
 import { localImageBlockText, zhihuImageStats, type ZhihuImageStats } from './zhihuImages'
-import { buildExportBody, renderMathml } from './editorActions'
+import { buildExportBody, getMarkdown, renderMathml, setMarkdown } from './editorActions'
+import { requestZhihuArticle, zhihuImportUrl } from './zhihuImport'
+import ZhihuLiveDiffModal from './sync/ZhihuLiveDiffModal'
 import { exportDiagrams } from './mermaidDiagrams'
 import ExportPreflightModal from './publication/ExportPreflightModal'
 import { checkExport, type ExportReview, type ExportTarget } from './publication/exportPreflight'
@@ -168,6 +170,14 @@ export default function ZhihuModal({ open, editor, docId, title, zhihuSource, re
   })
   const [extGuideOpen, setExtGuideOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [diffBusy, setDiffBusy] = useState(false)
+  const [diffError, setDiffError] = useState('')
+  const [liveDiff, setLiveDiff] = useState<{
+    liveTitle: string
+    liveMarkdown: string
+    localMarkdown: string
+    sourceUrl: string
+  } | null>(null)
   const extProbeSeq = useRef(0)
   const autoStartedRef = useRef(false)
   const pushViaExtensionRef = useRef<(version?: string) => Promise<void>>(() => Promise.resolve())
@@ -999,6 +1009,36 @@ export default function ZhihuModal({ open, editor, docId, title, zhihuSource, re
                 <a className="zh-zhihu__ext-link" href={zhihuSource.url} target="_blank" rel="noopener noreferrer">
                   查看知乎原文 ↗
                 </a>
+                {zhihuImportUrl(zhihuSource.url) && editor && (
+                  <button
+                    type="button"
+                    className="zh-btn-plain"
+                    data-zhihu-modal-live-diff
+                    disabled={diffBusy}
+                    onClick={async () => {
+                      const importable = zhihuImportUrl(zhihuSource.url)
+                      if (!importable) return
+                      setDiffBusy(true)
+                      setDiffError('')
+                      try {
+                        const live = await requestZhihuArticle(importable, new AbortController().signal, () => {})
+                        setLiveDiff({
+                          liveTitle: live.title,
+                          liveMarkdown: live.markdown,
+                          localMarkdown: getMarkdown(editor),
+                          sourceUrl: importable,
+                        })
+                      } catch (cause) {
+                        setDiffError(cause instanceof Error ? cause.message : '拉取线上原文失败，请确认扩展已启用。')
+                      } finally {
+                        setDiffBusy(false)
+                      }
+                    }}
+                  >
+                    {diffBusy ? '正在拉取线上原文…' : '对比线上原文'}
+                  </button>
+                )}
+                {diffError && <p className="zh-zhihu__hint" role="alert" style={{ margin: '4px 0 0', width: '100%' }}>{diffError}</p>}
                 {zhihuSource.summary && (
                   <details style={{ marginTop: 4, width: '100%' }}>
                     <summary style={{ cursor: 'pointer', fontSize: 12 }}>查看导入时的原文摘要对照</summary>
@@ -1340,6 +1380,18 @@ export default function ZhihuModal({ open, editor, docId, title, zhihuSource, re
           )}
         </div>
       </div>
+      {liveDiff && editor && (
+        <ZhihuLiveDiffModal
+          liveTitle={liveDiff.liveTitle}
+          liveMarkdown={liveDiff.liveMarkdown}
+          localTitle={title}
+          localMarkdown={liveDiff.localMarkdown}
+          sourceUrl={liveDiff.sourceUrl}
+          onApplyHunk={(nextMd) => { setMarkdown(editor, nextMd) }}
+          onPublishDraft={() => setLiveDiff(null)}
+          onClose={() => setLiveDiff(null)}
+        />
+      )}
     </div>
   )
 }

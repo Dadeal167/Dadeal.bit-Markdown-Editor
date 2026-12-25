@@ -134,3 +134,45 @@
   .zh-statusbar__inner:has(.zh-folder-picker--compact) .zh-statusbar__save-state { min-width: 0; flex: 0 1 auto; }
 }
 @media print { .zh-sidebar, .zh-sidebar-backdrop { display: none !important; } }
+
+.zh-docmenu__series-card {
+  margin: 4px 0 8px;
+  padding: 10px;
+  border: 1px solid rgba(0, 102, 255, 0.24);
+  border-radius: 10px;
+  background: rgba(0, 102, 255, 0.04);
+  display: grid;
+  gap: 8px;
+}
+.zh-docmenu__series-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.zh-docmenu__series-head button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--zh-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.zh-docmenu__series-links {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 12px;
+}
+.zh-docmenu__series-links a {
+  color: var(--zh-blue, #0066ff);
+  text-decoration: none;
+  font-weight: 500;
+}
+.zh-docmenu__series-links a:hover {
+  text-decoration: underline;
+}
+[data-theme='dark'] .zh-docmenu__series-card {
+  border-color: rgba(96, 165, 250, 0.28);
+  background: rgba(59, 130, 246, 0.09);
+}

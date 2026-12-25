@@ -486,3 +486,182 @@ a.zh-cloud-profile-name:hover { text-decoration: underline; }
 .zh-shared[data-theme='dark'] .zh-shared-btn--primary:hover { background: #5e8cff; }
 .zh-cloud-size { font-size: .82rem; color: var(--zh-secondary); font-variant-numeric: tabular-nums; }
 .zh-cloud-size--heavy { color: #d97706; }
+
+/* Public Series Column Reader (Multi-chapter folder share) */
+.zh-series-layout {
+  display: grid;
+  grid-template-columns: 276px minmax(0, 1fr);
+  min-height: 0;
+  height: 100%;
+}
+.zh-series-layout.is-nav-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.zh-series-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 14px 12px;
+  border-right: 1px solid #e2e8f0;
+  background: #f8fafd;
+  overflow: hidden;
+}
+.zh-series-nav__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+.zh-series-nav__head strong {
+  font-size: .95rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.zh-series-nav__head span {
+  flex: none;
+  font-size: .76rem;
+  color: #64748b;
+}
+.zh-series-nav__search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid #d5dce8;
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: .82rem;
+}
+.zh-series-nav__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.zh-series-nav__item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #334155;
+  text-align: left;
+  font: inherit;
+  font-size: .84rem;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.zh-series-nav__item:hover {
+  background: #edf3fe;
+  color: #1e3a8a;
+}
+.zh-series-nav__item.is-active {
+  background: #e6f0ff;
+  border-color: rgba(0, 102, 255, 0.28);
+  color: #0052d9;
+  font-weight: 600;
+}
+.zh-series-nav__num {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: .74rem;
+  font-weight: 700;
+  opacity: .68;
+  margin-top: 1px;
+}
+.zh-series-nav__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zh-series-nav__foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+}
+.zh-series-nav__foot .zh-shared-btn {
+  padding: 6px 8px;
+  font-size: .78rem;
+  text-align: center;
+}
+.zh-series-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.zh-series-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid #e2e8f0;
+  background: #fafbfd;
+}
+.zh-series-pager__pos {
+  font-size: .82rem;
+  color: #5b6475;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zh-series-pager button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav {
+  border-right-color: #2c3445;
+  background: #1a1e27;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__head span,
+.zh-shared[data-theme='dark'] .zh-series-pager__pos {
+  color: #9aa7c0;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__search {
+  border-color: #343e52;
+  background: #141820;
+  color: #e5e9f2;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__item {
+  color: #cbd5e1;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__item:hover {
+  background: #252d3e;
+  color: #93c5fd;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__item.is-active {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.36);
+  color: #93c5fd;
+}
+.zh-shared[data-theme='dark'] .zh-series-nav__foot,
+.zh-shared[data-theme='dark'] .zh-series-pager {
+  border-color: #2c3445;
+  background: #1a1e27;
+}
+@media (max-width: 780px) {
+  .zh-series-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .zh-series-nav {
+    max-height: 36vh;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .zh-shared[data-theme='dark'] .zh-series-nav {
+    border-bottom-color: #2c3445;
+  }
+}

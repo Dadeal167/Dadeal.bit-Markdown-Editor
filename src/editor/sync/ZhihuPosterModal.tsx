@@ -1,11 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { Doc } from '../documents'
+import { computeWritingReviewData, type ReviewPeriod, type WritingReviewData } from './zhihuKnowledge'
 
 export interface PosterWorkItem {
   title: string
   likeCount: number
   favoriteCount: number
   typeLabel: string
+  summary?: string
+  createdAt?: number
 }
 
 export interface ZhihuPosterData {
@@ -17,6 +21,11 @@ export interface ZhihuPosterData {
   totalLikes: number
   totalFavs: number
   topWorks: PosterWorkItem[]
+  allWorks?: PosterWorkItem[]
+  localDocs?: readonly Doc[]
+  folderNames?: readonly string[]
+  initialMode?: 'card' | 'review'
+  cardAvailable?: boolean
 }
 
 interface Props {
@@ -25,6 +34,7 @@ interface Props {
 }
 
 type PosterTheme = 'paper' | 'midnight' | 'zhihu'
+type PosterMode = 'card' | 'review'
 
 const PALETTES: Record<
   PosterTheme,
@@ -37,6 +47,7 @@ const PALETTES: Record<
     ink: string
     muted: string
     accent: string
+    accent2: string
     accentSoft: string
     rankBg: string
     rankFg: string
@@ -52,6 +63,7 @@ const PALETTES: Record<
     ink: '#182032',
     muted: '#5d687d',
     accent: '#0066ff',
+    accent2: '#4f8bff',
     accentSoft: 'rgba(0, 102, 255, 0.10)',
     rankBg: 'rgba(0, 102, 255, 0.12)',
     rankFg: '#0052d9',
@@ -66,6 +78,7 @@ const PALETTES: Record<
     ink: '#eef3ff',
     muted: '#99a6c2',
     accent: '#60a5fa',
+    accent2: '#38bdf8',
     accentSoft: 'rgba(96, 165, 250, 0.16)',
     rankBg: 'rgba(59, 130, 246, 0.24)',
     rankFg: '#93c5fd',
@@ -80,12 +93,19 @@ const PALETTES: Record<
     ink: '#152036',
     muted: '#57647d',
     accent: '#0066ff',
+    accent2: '#3b82f6',
     accentSoft: 'rgba(0, 102, 255, 0.11)',
     rankBg: 'rgba(0, 102, 255, 0.13)',
     rankFg: '#0050cc',
     tileBg: '#f3f7ff',
   },
 }
+
+const PERIOD_OPTIONS: { id: ReviewPeriod; label: string }[] = [
+  { id: 'all', label: '全部汇总' },
+  { id: 'year', label: '近一年' },
+  { id: '90d', label: '近 90 天' },
+]
 
 function formatNum(n: number): string {
   if (!Number.isFinite(n) || n < 0) return '0'
@@ -111,33 +131,26 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
   return text.slice(0, lo) + '…'
 }
 
-function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: PosterTheme, watermark: boolean) {
+function drawCardFrame(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  themeKey: PosterTheme,
+  watermark: boolean,
+) {
   const p = PALETTES[themeKey]
-  const topWorks = data.topWorks.slice(0, 5)
-  const W = 760
-  const rowH = 56
-  const H = 370 + Math.max(1, topWorks.length) * rowH + (watermark ? 54 : 30)
-  const DPR = 2
-  canvas.width = W * DPR
-  canvas.height = H * DPR
-  const ctx = canvas.getContext('2d')!
-  ctx.scale(DPR, DPR)
-
-  // Background gradient
   const bg = ctx.createLinearGradient(0, 0, W, H)
   bg.addColorStop(0, p.bg0)
   bg.addColorStop(1, p.bg1)
   ctx.fillStyle = bg
   ctx.fillRect(0, 0, W, H)
 
-  // Subtle decorative glow orbs
   const orb = ctx.createRadialGradient(W * 0.85, 60, 10, W * 0.85, 60, 260)
   orb.addColorStop(0, themeKey === 'zhihu' ? 'rgba(120, 195, 255, 0.32)' : p.accentSoft)
   orb.addColorStop(1, 'transparent')
   ctx.fillStyle = orb
   ctx.fillRect(0, 0, W, H)
 
-  // Main surface card
   const pad = 34
   const cardX = pad
   const cardY = pad
@@ -156,11 +169,33 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
   ctx.lineWidth = 1.5
   ctx.stroke()
 
-  const innerX = cardX + 34
-  const innerW = cardW - 68
+  if (watermark) {
+    const fontBase = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = themeKey === 'zhihu' ? 'rgba(255,255,255,0.78)' : p.muted
+    ctx.font = `500 12.5px ${fontBase}`
+    ctx.fillText('Made with Dadealbit Markdown 编辑器 · dadealbit.xyz', W / 2, H - 14)
+  }
+
+  return { cardX, cardY, cardW, cardH, innerX: cardX + 34, innerW: cardW - 68 }
+}
+
+function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: PosterTheme, watermark: boolean) {
+  const p = PALETTES[themeKey]
+  const topWorks = data.topWorks.slice(0, 5)
+  const W = 760
+  const rowH = 56
+  const H = 370 + Math.max(1, topWorks.length) * rowH + (watermark ? 54 : 30)
+  const DPR = 2
+  canvas.width = W * DPR
+  canvas.height = H * DPR
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(DPR, DPR)
+
+  const { cardY, cardH, innerX, innerW } = drawCardFrame(ctx, W, H, themeKey, watermark)
   const fontBase = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
 
-  // Header: Blue Zhihu seal + Name + Headline
   const sealSize = 56
   const sealGrad = ctx.createLinearGradient(innerX, cardY + 34, innerX + sealSize, cardY + 34 + sealSize)
   sealGrad.addColorStop(0, '#1b7dff')
@@ -180,7 +215,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
   ctx.font = `700 26px ${fontBase}`
   ctx.fillText(truncateText(ctx, data.displayName || '知乎创作者', innerW - 190), innerX + 74, cardY + 60)
 
-  // Badge pill on top right
   const badgeText = '知乎创作名片'
   ctx.font = `600 13px ${fontBase}`
   const bw = ctx.measureText(badgeText).width + 24
@@ -199,7 +233,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
   const bio = data.headline?.trim() || '在知乎持续记录思考与数理笔记'
   ctx.fillText(truncateText(ctx, bio, innerW - 78), innerX + 74, cardY + 86)
 
-  // 3 KPI tiles
   const kpiY = cardY + 114
   const kpiGap = 14
   const kpiW = (innerW - kpiGap * 2) / 3
@@ -227,7 +260,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
     ctx.fillText(kpi.label, kx + kpiW / 2, kpiY + 66)
   })
 
-  // Top works section
   const secY = kpiY + kpiH + 34
   ctx.textAlign = 'left'
   ctx.fillStyle = p.muted
@@ -245,7 +277,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
       ctx.fillStyle = p.tileBg
       ctx.fill()
 
-      // Rank circle
       ctx.beginPath()
       ctx.arc(innerX + 24, ry + 23, 12, 0, Math.PI * 2)
       ctx.fillStyle = p.rankBg
@@ -256,7 +287,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
       ctx.font = `700 13px ${fontBase}`
       ctx.fillText(String(i + 1), innerX + 24, ry + 24)
 
-      // Title
       ctx.textAlign = 'left'
       ctx.fillStyle = p.ink
       ctx.font = `600 15px ${fontBase}`
@@ -264,7 +294,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
       const metricW = ctx.measureText(metricText).width + 24
       ctx.fillText(truncateText(ctx, work.title, innerW - 56 - metricW), innerX + 46, ry + 24)
 
-      // Like count
       ctx.textAlign = 'right'
       ctx.fillStyle = p.accent
       ctx.font = `600 13.5px ${fontBase}`
@@ -272,7 +301,6 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
     })
   }
 
-  // Footer inside card
   const footY = cardY + cardH - 22
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
@@ -284,33 +312,256 @@ function drawPoster(canvas: HTMLCanvasElement, data: ZhihuPosterData, themeKey: 
   ctx.fillText(truncateText(ctx, cleanUrl, innerW - 140), innerX, footY)
   ctx.textAlign = 'right'
   ctx.fillText(stamp, innerX + innerW, footY)
+}
 
-  // Optional outer watermark
-  if (watermark) {
+function drawReviewPoster(
+  canvas: HTMLCanvasElement,
+  review: WritingReviewData,
+  profileUrl: string | undefined,
+  themeKey: PosterTheme,
+  watermark: boolean,
+) {
+  const p = PALETTES[themeKey]
+  const highlights = review.highlights.slice(0, 3)
+  const W = 760
+  const H = 640 + Math.max(1, highlights.length) * 52 + (watermark ? 52 : 28)
+  const DPR = 2
+  canvas.width = W * DPR
+  canvas.height = H * DPR
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(DPR, DPR)
+
+  const { cardY, cardH, innerX, innerW } = drawCardFrame(ctx, W, H, themeKey, watermark)
+  const fontBase = '"PingFang SC", "Microsoft YaHei", system-ui, sans-serif'
+
+  // Header
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = p.accent
+  ctx.font = `700 13px ${fontBase}`
+  ctx.fillText('WRITING REVIEW · 写作阶段复盘', innerX, cardY + 46)
+
+  ctx.fillStyle = p.ink
+  ctx.font = `700 28px ${fontBase}`
+  ctx.fillText(truncateText(ctx, `${review.displayName} 的写作足迹`, innerW - 140), innerX, cardY + 80)
+
+  // Period badge
+  ctx.font = `600 13px ${fontBase}`
+  const pbW = ctx.measureText(review.periodLabel).width + 24
+  roundRect(ctx, innerX + innerW - pbW, cardY + 52, pbW, 28, 14)
+  ctx.fillStyle = p.accentSoft
+  ctx.fill()
+  ctx.fillStyle = p.accent
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(review.periodLabel, innerX + innerW - pbW / 2, cardY + 66)
+
+  // 4 KPI tiles
+  const kpiY = cardY + 104
+  const kpiGap = 12
+  const kpiW = (innerW - kpiGap * 3) / 4
+  const kpiH = 78
+  const fourthKpi = review.zhihuCount > 0
+    ? { value: formatNum(review.zhihuLikes), label: `知乎获赞 (${review.zhihuCount}篇)` }
+    : { value: String(review.folderCount), label: '专题文件夹' }
+  const kpis = [
+    { value: String(review.docCount), label: '本地文稿' },
+    { value: formatNum(review.totalWords), label: '累计字数' },
+    { value: formatNum(review.formulaCount), label: '数学公式' },
+    fourthKpi,
+  ]
+  kpis.forEach((kpi, i) => {
+    const kx = innerX + i * (kpiW + kpiGap)
+    roundRect(ctx, kx, kpiY, kpiW, kpiH, 14)
+    ctx.fillStyle = p.tileBg
+    ctx.fill()
+    ctx.strokeStyle = p.cardBorder
+    ctx.lineWidth = 1
+    ctx.stroke()
+
     ctx.textAlign = 'center'
-    ctx.fillStyle = themeKey === 'zhihu' ? 'rgba(255,255,255,0.78)' : p.muted
-    ctx.font = `500 12.5px ${fontBase}`
-    ctx.fillText('Made with Dadealbit Markdown 编辑器 · dadealbit.xyz', W / 2, H - 14)
+    ctx.textBaseline = 'alphabetic'
+    ctx.fillStyle = p.ink
+    ctx.font = `700 24px ${fontBase}`
+    ctx.fillText(kpi.value, kx + kpiW / 2, kpiY + 39)
+    ctx.fillStyle = p.muted
+    ctx.font = `500 12px ${fontBase}`
+    ctx.fillText(kpi.label, kx + kpiW / 2, kpiY + 62)
+  })
+
+  // 6-Month Activity Bar Chart
+  const chartBoxY = kpiY + kpiH + 22
+  const chartBoxH = 176
+  roundRect(ctx, innerX, chartBoxY, innerW, chartBoxH, 16)
+  ctx.fillStyle = p.tileBg
+  ctx.fill()
+  ctx.strokeStyle = p.cardBorder
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  ctx.textAlign = 'left'
+  ctx.fillStyle = p.muted
+  ctx.font = `600 13.5px ${fontBase}`
+  ctx.fillText('近 6 个月创作活跃度（本地修订 + 知乎发布）', innerX + 18, chartBoxY + 28)
+
+  const maxCount = Math.max(1, ...review.monthly.map((m) => m.count))
+  const barAreaX = innerX + 26
+  const barAreaW = innerW - 52
+  const barBaseY = chartBoxY + chartBoxH - 34
+  const maxBarH = 88
+  const colW = barAreaW / review.monthly.length
+  const barW = Math.min(44, colW * 0.48)
+
+  review.monthly.forEach((m, i) => {
+    const cx = barAreaX + i * colW + colW / 2
+    const bh = m.count > 0 ? Math.max(12, Math.round((m.count / maxCount) * maxBarH)) : 6
+    const bx = cx - barW / 2
+    const by = barBaseY - bh
+
+    const grad = ctx.createLinearGradient(bx, by, bx, barBaseY)
+    if (m.count > 0) {
+      grad.addColorStop(0, p.accent)
+      grad.addColorStop(1, p.accent2)
+    } else {
+      grad.addColorStop(0, p.cardBorder)
+      grad.addColorStop(1, p.cardBorder)
+    }
+    roundRect(ctx, bx, by, barW, bh, 7)
+    ctx.fillStyle = grad
+    ctx.fill()
+
+    ctx.textAlign = 'center'
+    ctx.fillStyle = m.count > 0 ? p.ink : p.muted
+    ctx.font = `600 12px ${fontBase}`
+    ctx.fillText(String(m.count), cx, by - 7)
+
+    ctx.fillStyle = p.muted
+    ctx.font = `500 12px ${fontBase}`
+    ctx.fillText(m.label, cx, barBaseY + 20)
+  })
+
+  // Topic Tags Row
+  const tagSecY = chartBoxY + chartBoxH + 30
+  ctx.textAlign = 'left'
+  ctx.fillStyle = p.muted
+  ctx.font = `600 13.5px ${fontBase}`
+  ctx.fillText('高频写作领域与专题', innerX, tagSecY)
+
+  let tagX = innerX
+  const tagY = tagSecY + 14
+  ctx.font = `600 13px ${fontBase}`
+  for (const tag of review.tags.slice(0, 6)) {
+    const tw = ctx.measureText(tag).width + 24
+    if (tagX + tw > innerX + innerW) break
+    roundRect(ctx, tagX, tagY, tw, 30, 15)
+    ctx.fillStyle = p.accentSoft
+    ctx.fill()
+    ctx.fillStyle = p.accent
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(tag, tagX + tw / 2, tagY + 15)
+    tagX += tw + 10
   }
+
+  // Highlights
+  const hiSecY = tagY + 58
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = p.muted
+  ctx.font = `600 13.5px ${fontBase}`
+  ctx.fillText(review.zhihuCount > 0 ? '代表创作精选' : '重点长文与公式笔记', innerX, hiSecY)
+
+  if (!highlights.length) {
+    ctx.fillStyle = p.muted
+    ctx.font = `400 14px ${fontBase}`
+    ctx.fillText('继续记录你的第一篇深度笔记吧', innerX, hiSecY + 32)
+  } else {
+    highlights.forEach((h, i) => {
+      const ry = hiSecY + 14 + i * 50
+      roundRect(ctx, innerX, ry, innerW, 42, 11)
+      ctx.fillStyle = p.tileBg
+      ctx.fill()
+
+      ctx.beginPath()
+      ctx.arc(innerX + 22, ry + 21, 11, 0, Math.PI * 2)
+      ctx.fillStyle = p.rankBg
+      ctx.fill()
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillStyle = p.rankFg
+      ctx.font = `700 12.5px ${fontBase}`
+      ctx.fillText(String(i + 1), innerX + 22, ry + 21)
+
+      ctx.textAlign = 'right'
+      ctx.fillStyle = p.accent
+      ctx.font = `600 13px ${fontBase}`
+      const mW = ctx.measureText(h.metric).width + 24
+      ctx.fillText(h.metric, innerX + innerW - 14, ry + 21)
+
+      ctx.textAlign = 'left'
+      ctx.fillStyle = p.ink
+      ctx.font = `600 14.5px ${fontBase}`
+      ctx.fillText(truncateText(ctx, h.title, innerW - 52 - mW), innerX + 42, ry + 21)
+    })
+  }
+
+  // Footer inside card
+  const footY = cardY + cardH - 22
+  ctx.textBaseline = 'alphabetic'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = p.muted
+  ctx.font = `400 12.5px ${fontBase}`
+  const now = new Date()
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const cleanUrl = profileUrl ? profileUrl.replace(/^https?:\/\//, '') : 'dadealbit.xyz/editor/'
+  ctx.fillText(truncateText(ctx, cleanUrl, innerW - 140), innerX, footY)
+  ctx.textAlign = 'right'
+  ctx.fillText(stamp, innerX + innerW, footY)
 }
 
 export default function ZhihuPosterModal({ data, onClose }: Props) {
+  const canShowCard = data.cardAvailable !== false
+  const [mode, setMode] = useState<PosterMode>(data.initialMode ?? (canShowCard ? 'card' : 'review'))
+  const [period, setPeriod] = useState<ReviewPeriod>('all')
   const [theme, setTheme] = useState<PosterTheme>('paper')
   const [watermark, setWatermark] = useState(true)
   const [previewUrl, setPreviewUrl] = useState('')
   const [status, setStatus] = useState('')
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
+  const reviewData = useMemo(
+    () =>
+      computeWritingReviewData({
+        displayName: data.displayName,
+        headline: data.headline,
+        period,
+        localDocs: data.localDocs ?? [],
+        folderNames: data.folderNames,
+        zhihuItems: (data.allWorks ?? data.topWorks).map((w) => ({
+          title: w.title,
+          summary: w.summary,
+          likeCount: w.likeCount,
+          favoriteCount: w.favoriteCount,
+          createdAt: w.createdAt,
+        })),
+      }),
+    [data, period],
+  )
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    drawPoster(canvas, data, theme, watermark)
+    if (mode === 'review') {
+      drawReviewPoster(canvas, reviewData, data.profileUrl, theme, watermark)
+    } else {
+      drawPoster(canvas, data, theme, watermark)
+    }
     try {
       setPreviewUrl(canvas.toDataURL('image/png'))
     } catch {
       setPreviewUrl('')
     }
-  }, [data, theme, watermark])
+  }, [data, reviewData, mode, theme, watermark])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -325,12 +576,13 @@ export default function ZhihuPosterModal({ data, onClose }: Props) {
 
   const downloadPng = () => {
     if (!previewUrl) return
-    const safeName = (data.displayName || '知乎创作名片').replace(/[<>:"/\\|?*]+/g, '_').trim()
+    const safeName = (data.displayName || 'Dadealbit').replace(/[<>:"/\\|?*]+/g, '_').trim()
+    const suffix = mode === 'review' ? '写作复盘海报' : '知乎创作名片'
     const a = document.createElement('a')
     a.href = previewUrl
-    a.download = `${safeName}-知乎创作名片.png`
+    a.download = `${safeName}-${suffix}.png`
     a.click()
-    setStatus('已下载高清 PNG 创作名片。')
+    setStatus(`已下载高清 PNG ${suffix}。`)
   }
 
   const copyPng = async () => {
@@ -343,7 +595,7 @@ export default function ZhihuPosterModal({ data, onClose }: Props) {
     if (!blob) return
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      setStatus('高清名片已复制到剪贴板，可直接粘贴到知乎想法或微信。')
+      setStatus('高清海报已复制到剪贴板，可直接粘贴到知乎想法或微信。')
     } catch {
       setStatus('剪贴板写入被拒绝，请点「下载高清 PNG」。')
     }
@@ -351,14 +603,38 @@ export default function ZhihuPosterModal({ data, onClose }: Props) {
 
   return createPortal(
     <div className="zh-modal-mask" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="zh-modal zh-zhihu-poster" role="dialog" aria-modal="true" aria-label="知乎创作名片导出" data-zhihu-poster-modal>
+      <div className="zh-modal zh-zhihu-poster" role="dialog" aria-modal="true" aria-label="创作名片与写作复盘海报" data-zhihu-poster-modal>
         <div className="zh-modal__head">
-          <span>知乎创作名片海报</span>
-          <button type="button" className="zh-modal__close" aria-label="关闭名片预览" onClick={onClose}>✕</button>
+          <span>{mode === 'review' ? '写作年度 / 阶段复盘海报' : '知乎创作名片海报'}</span>
+          <button type="button" className="zh-modal__close" aria-label="关闭海报预览" onClick={onClose}>✕</button>
         </div>
         <div className="zh-modal__body zh-zhihu-poster__body">
           <div className="zh-zhihu-poster__controls">
-            <div className="zh-zhihu-side__chips" role="group" aria-label="名片外观">
+            {canShowCard && (
+              <div className="zh-zhihu-side__chips" role="tablist" aria-label="海报类型">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'card'}
+                  className={`zh-zhihu-side__chip${mode === 'card' ? ' is-active' : ''}`}
+                  data-poster-mode-card
+                  onClick={() => setMode('card')}
+                >
+                  创作名片
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'review'}
+                  className={`zh-zhihu-side__chip${mode === 'review' ? ' is-active' : ''}`}
+                  data-poster-mode-review
+                  onClick={() => setMode('review')}
+                >
+                  写作复盘
+                </button>
+              </div>
+            )}
+            <div className="zh-zhihu-side__chips" role="group" aria-label="海报外观">
               {(Object.keys(PALETTES) as PosterTheme[]).map((key) => (
                 <button
                   key={key}
@@ -371,6 +647,21 @@ export default function ZhihuPosterModal({ data, onClose }: Props) {
                 </button>
               ))}
             </div>
+            {mode === 'review' && (
+              <div className="zh-zhihu-side__chips" role="group" aria-label="统计周期">
+                {PERIOD_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={period === opt.id}
+                    className={`zh-zhihu-side__chip${period === opt.id ? ' is-active' : ''}`}
+                    onClick={() => setPeriod(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <label className="zh-zhihu-poster__toggle">
               <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} />
               <span>底部附带 Dadealbit 署名</span>
@@ -379,7 +670,7 @@ export default function ZhihuPosterModal({ data, onClose }: Props) {
           <canvas ref={canvasRef} hidden />
           {previewUrl && (
             <div className="zh-zhihu-poster__stage">
-              <img src={previewUrl} alt="知乎创作名片预览" data-zhihu-poster-img />
+              <img src={previewUrl} alt={mode === 'review' ? '写作复盘海报预览' : '知乎创作名片预览'} data-zhihu-poster-img />
             </div>
           )}
           {status && <p className="zh-zhihu-side__muted" role="status">{status}</p>}

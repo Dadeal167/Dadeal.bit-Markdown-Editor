@@ -169,6 +169,7 @@ const allowed = new Map(Object.entries({
   'saveFormats.ts': ['`${addr}/status`', '`${addr}/upload-images`'],
   'imageBed.ts': ['url', '`https://api.github.com/repos/${repo}/contents/${path}`'],
   'ai/academicAssistant.ts': ['endpoint'],
+  'citationLookup.ts': ['endpoint', 'endpoint'],
   'effects/background/spine/lobbyAssets.ts': ['url'],
   'markdownAssets.ts': ['dataUrl', 'src'],
   'math/formulaOcr.ts': ['url', 'parsedUrl.href'],

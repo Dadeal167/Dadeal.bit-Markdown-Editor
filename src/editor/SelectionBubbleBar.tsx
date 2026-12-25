@@ -52,6 +52,7 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
   const refreshPosition = useRef<() => void>(() => undefined)
   const [marks, setMarks] = useState<ToolbarState>()
   const [palette, setPalette] = useState<'ink' | 'highlight' | null>(null)
+  const [snipState, setSnipState] = useState<'' | 'busy' | 'done'>('')
 
   useEffect(() => {
     const surface = editor.view.dom
@@ -195,6 +196,27 @@ export default function SelectionBubbleBar({ editor, onColor, onClearColor, onLi
         onClick={() => convertSelectionToMath(editor)}><IconFormula /></button>
       <button type="button" aria-label="AI 润色" title="AI 润色" disabled={!marks.academic} onMouseDown={(event) => event.preventDefault()}
         onClick={onAcademic}><IconSpark /></button>
+      <button type="button" aria-label="复制选区为高清图片" title={snipState === 'done' ? '已复制选区 PNG 卡片' : '将选中内容复制为高清 PNG 图片卡片'}
+        data-selection-copy-png disabled={!marks.academic || snipState === 'busy'}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          if (snipState === 'busy') return
+          setSnipState('busy')
+          void import('./publication/snippetPng')
+            .then(async (m) => {
+              const r = await m.renderSelectionToPng(editor)
+              await m.copyPngOrDownload(r.blob, 'dadealbit-snippet.png')
+              setSnipState('done')
+            })
+            .catch(() => setSnipState(''))
+            .finally(() => window.setTimeout(() => setSnipState(''), 1800))
+        }}>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {snipState === 'done'
+            ? <path d="M5 13l4 4L19 7" />
+            : <><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5L7 20" /></>}
+        </svg>
+      </button>
       {onSpeak && (
         <button type="button" aria-label="朗读" title="让桌宠朗读选中文字" disabled={!marks.academic}
           onMouseDown={(event) => event.preventDefault()}

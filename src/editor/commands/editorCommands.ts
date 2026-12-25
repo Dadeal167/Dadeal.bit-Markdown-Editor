@@ -61,6 +61,7 @@ interface PaletteOptions {
 
 const exportsList: readonly [SaveFormat, string, string][] = [
   ['wechat', '复制微信公众号排版', '微信 公众号 SVG'],
+  ['platform-copy', '跨平台分发复制（掘金 / CSDN / 语雀）', '掘金 CSDN 语雀 公众号 知乎 分发 平台'],
   ['card-image', '导出高清长图与知识卡片', '卡片 长图 PNG 海报 四季'],
   ['cloud-share', '生成公开分享链接', '分享 只读 链接 云端'],
   ['zhihu-copy', '复制知乎排版', '知乎 富文本'],

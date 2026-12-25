@@ -405,3 +405,192 @@ export async function indexAllPublicFavlists(
   )
   return hits
 }
+
+export type ReviewPeriod = 'all' | 'year' | '90d'
+
+export interface WritingReviewMonth {
+  label: string
+  count: number
+}
+
+export interface WritingReviewHighlight {
+  title: string
+  metric: string
+  source: 'zhihu' | 'local'
+}
+
+export interface WritingReviewData {
+  displayName: string
+  headline?: string
+  period: ReviewPeriod
+  periodLabel: string
+  docCount: number
+  totalWords: number
+  formulaCount: number
+  zhihuCount: number
+  zhihuLikes: number
+  zhihuFavs: number
+  folderCount: number
+  monthly: WritingReviewMonth[]
+  tags: string[]
+  highlights: WritingReviewHighlight[]
+}
+
+const REVIEW_TOPIC_RULES: readonly { label: string; re: RegExp }[] = [
+  { label: '数学分析', re: /数学分析|微积分|级数|积分|测度|实分析|复分析|微分|泛函|拓扑/i },
+  { label: '线性代数', re: /线性代数|矩阵|特征值|向量|张量|群论|代数/i },
+  { label: '概率统计', re: /概率|统计|随机|贝叶斯|分布|马尔可夫|信息论/i },
+  { label: '物理力学', re: /物理|量子|力学|电磁|热力学|相对论|光学|拉格朗日|哈密顿/i },
+  { label: 'AI 与算法', re: /算法|神经网络|transformer|深度学习|机器学习|优化|大模型|ai|数据结构/i },
+  { label: '程序开发', re: /typescript|javascript|python|rust|c\+\+|react|代码|前端|后端|工程/i },
+  { label: '考研 / 笔记', re: /考研|习题|真题|错题|讲义|笔记|复盘|总结|证明/i },
+]
+
+export function countMarkdownFormulas(markdown: string): number {
+  const withoutCode = markdown.replace(/```[\s\S]*?```|`[^`\n]+`/g, '')
+  const blockMatches = withoutCode.match(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g) ?? []
+  const strippedBlocks = withoutCode.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g, '')
+  const inlineMatches = strippedBlocks.match(/(?<!\\)\$(?!\s)[^$\n]+?(?<!\s)\$|\\\(.+?\\\)/g) ?? []
+  return blockMatches.length + inlineMatches.length
+}
+
+export function countReadableWords(markdown: string): number {
+  const plain = markdown
+    .replace(/data:[^;\s]+;base64,[A-Za-z0-9+/=]+/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*_`~\[\]()]/g, ' ')
+    .trim()
+  if (!plain) return 0
+  const cjk = (plain.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) ?? []).length
+  const latin = (plain.replace(/[\u4e00-\u9fff\u3400-\u4dbf]/g, ' ').match(/[A-Za-z0-9]+/g) ?? []).length
+  return cjk + latin
+}
+
+export function computeWritingReviewData(
+  opts: {
+    displayName?: string
+    headline?: string
+    period: ReviewPeriod
+    localDocs: readonly Doc[]
+    folderNames?: readonly string[]
+    zhihuItems?: readonly { title: string; summary?: string; likeCount?: number; favoriteCount?: number; createdAt?: number }[]
+  },
+): WritingReviewData {
+  const now = Date.now()
+  const cutoff =
+    opts.period === '90d'
+      ? now - 90 * 86_400_000
+      : opts.period === 'year'
+        ? now - 365 * 86_400_000
+        : 0
+  const periodLabel = opts.period === '90d' ? '近 90 天复盘' : opts.period === 'year' ? '近一年复盘' : '累计创作复盘'
+
+  const activeDocs = opts.localDocs.filter((d) => !d.trashedAt && (!cutoff || d.at >= cutoff))
+  const zhihuList = (opts.zhihuItems ?? []).filter((item) => {
+    if (!cutoff || !item.createdAt) return true
+    const ms = item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt
+    return ms >= cutoff
+  })
+
+  let totalWords = 0
+  let formulaCount = 0
+  const corpus: string[] = []
+  const localRanked: { title: string; words: number; formulas: number }[] = []
+
+  for (const doc of activeDocs) {
+    const words = countReadableWords(doc.md)
+    const formulas = countMarkdownFormulas(doc.md)
+    totalWords += words
+    formulaCount += formulas
+    corpus.push(doc.title, doc.md.slice(0, 600))
+    localRanked.push({ title: docLabel(doc), words, formulas })
+  }
+
+  let zhihuLikes = 0
+  let zhihuFavs = 0
+  for (const item of zhihuList) {
+    if (typeof item.likeCount === 'number') zhihuLikes += item.likeCount
+    if (typeof item.favoriteCount === 'number') zhihuFavs += item.favoriteCount
+    corpus.push(item.title, item.summary ?? '')
+  }
+
+  // Build 6-month activity trend (latest 6 months including current)
+  const ref = new Date(now)
+  const buckets: { key: string; label: string; count: number }[] = []
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(ref.getFullYear(), ref.getMonth() - i, 1)
+    buckets.push({
+      key: `${d.getFullYear()}-${d.getMonth()}`,
+      label: `${d.getMonth() + 1}月`,
+      count: 0,
+    })
+  }
+  const bucketMap = new Map(buckets.map((b) => [b.key, b]))
+  const bumpTime = (tsMs: number) => {
+    const d = new Date(tsMs)
+    const hit = bucketMap.get(`${d.getFullYear()}-${d.getMonth()}`)
+    if (hit) hit.count += 1
+  }
+  activeDocs.forEach((d) => bumpTime(d.at))
+  zhihuList.forEach((item) => {
+    if (item.createdAt) bumpTime(item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt)
+  })
+
+  // Extract top domain & folder tags
+  const joinedCorpus = corpus.join(' ')
+  const tagScores: { label: string; score: number }[] = []
+  for (const rule of REVIEW_TOPIC_RULES) {
+    const matches = joinedCorpus.match(new RegExp(rule.re.source, 'gi'))
+    if (matches?.length) tagScores.push({ label: rule.label, score: matches.length })
+  }
+  tagScores.sort((a, b) => b.score - a.score)
+  const tags: string[] = tagScores.slice(0, 4).map((t) => t.label)
+  for (const fname of opts.folderNames ?? []) {
+    const clean = fname.replace(/^知乎(?:收藏|创作)\s*[·•]\s*/, '').trim()
+    if (clean && !tags.includes(clean) && tags.length < 6) tags.push(clean)
+  }
+  if (!tags.length) tags.push('Markdown 写作', '公式笔记')
+
+  // Top 3 highlights (prefer Zhihu likes if available, otherwise local formula/word richness)
+  const highlights: WritingReviewHighlight[] = []
+  if (zhihuList.length) {
+    [...zhihuList]
+      .sort((a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0))
+      .slice(0, 3)
+      .forEach((item) => {
+        highlights.push({
+          title: item.title || '知乎创作',
+          metric: `赞 ${item.likeCount ?? 0}`,
+          source: 'zhihu',
+        })
+      })
+  } else {
+    localRanked
+      .sort((a, b) => (b.words + b.formulas * 35) - (a.words + a.formulas * 35))
+      .slice(0, 3)
+      .forEach((item) => {
+        highlights.push({
+          title: item.title,
+          metric: item.formulas > 0 ? `${item.words} 字 · ${item.formulas} 公式` : `${item.words} 字`,
+          source: 'local',
+        })
+      })
+  }
+
+  return {
+    displayName: opts.displayName?.trim() || 'Dadealbit 创作者',
+    headline: opts.headline?.trim(),
+    period: opts.period,
+    periodLabel,
+    docCount: activeDocs.length,
+    totalWords,
+    formulaCount,
+    zhihuCount: zhihuList.length,
+    zhihuLikes,
+    zhihuFavs,
+    folderCount: (opts.folderNames ?? []).length,
+    monthly: buckets.map(({ label, count }) => ({ label, count })),
+    tags,
+    highlights,
+  }
+}

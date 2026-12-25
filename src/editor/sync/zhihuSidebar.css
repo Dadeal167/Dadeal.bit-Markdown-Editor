@@ -176,6 +176,10 @@ a.zh-zhihu-side__pname:hover {
   background: color-mix(in srgb, #0066ff 6%, var(--zh-card));
 }
 
+.zh-zhihu-side__studio-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .zh-zhihu-side__pill {
   flex: none;
   padding: 1px 6px;

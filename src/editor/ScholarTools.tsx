@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import { BIB_LANGUAGE, parseBibTeX, SCHOLAR_KEY, STATEMENT_NAMES, type RefKind, type StatementKind } from './scholarIndex'
+import { formatCitation, lookupCitation, type CitationStyle, type ResolvedCitation } from './citationLookup'
 import { useScholarIndex } from './tiptap/ScholarNodes'
 import { useEscapeClose } from './useEscapeClose'
 import { statementDependencies } from './statementDependencies'
@@ -18,6 +19,9 @@ export default function ScholarTools({ editor, tab, onClose }: { editor: Editor;
   const [kind, setKind] = useState<StatementKind>('THEOREM')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [citeQuery, setCiteQuery] = useState('')
+  const [citeStyle, setCiteStyle] = useState<CitationStyle>('gbt7714')
+  const [resolvedCite, setResolvedCite] = useState<ResolvedCitation | null>(null)
   const bibInput = useRef<HTMLInputElement>(null)
   const titleText = tab === 'footnotes' ? '脚注' : tab === 'citations' ? '参考文献' : tab === 'dependencies' ? '知识依赖' : '数学结构块'
   const documentNode = editor.state.doc
@@ -56,6 +60,52 @@ export default function ScholarTools({ editor, tab, onClose }: { editor: Editor;
     onClose()
     editor.commands.focus()
   }
+  const resolveSmartCitation = async () => {
+    if (!citeQuery.trim() || loading) return
+    setLoading(true)
+    setFeedback('')
+    setResolvedCite(null)
+    try {
+      const results = await lookupCitation(citeQuery)
+      const first = results[0]
+      if (!first) { setFeedback('未查到匹配的文献条目。'); return }
+      setResolvedCite(first)
+      setFeedback(`已解析文献「${first.title}」，可直接写入文末参考文献并插入正文引文。`)
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : '文献补全失败。')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const commitResolvedCitation = (alsoInsertInline: boolean) => {
+    if (!resolvedCite) return
+    const doc = editor.state.doc
+    if (!index.library.has(resolvedCite.key)) {
+      editor.commands.insertContentAt(
+        doc.content.size,
+        { type: 'codeBlock', attrs: { language: BIB_LANGUAGE }, content: [{ type: 'text', text: resolvedCite.bibtex }] },
+        { updateSelection: false },
+      )
+    }
+    setKey(resolvedCite.key)
+    if (alsoInsertInline && canInsertInline()) {
+      editor.chain().focus().insertContent({ type: 'scholarReference', attrs: { kind: 'citation', key: resolvedCite.key } }).run()
+      onClose()
+      return
+    }
+    setFeedback(`已将「${resolvedCite.key}」写入文末 BibTeX 文献库${alsoInsertInline ? '（请在正文段落放置光标后点下方「插入文内引文」）' : ''}。`)
+  }
+
+  const copyFormattedCitation = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setFeedback(`已复制${label}到剪贴板。`)
+    } catch {
+      setFeedback('剪贴板写入失败，请手动复制。')
+    }
+  }
+
   const importBib = async (file: File) => {
     const doc = editor.state.doc
     setLoading(true)
@@ -97,17 +147,100 @@ export default function ScholarTools({ editor, tab, onClose }: { editor: Editor;
           </>}
         </>}
         {tab === 'citations' && <>
-          <button type="button" className="zh-btn-plain" disabled={loading} onClick={() => bibInput.current?.click()}>{loading ? '正在读取…' : '导入 BibTeX 文件'}</button>
+          <div className="zh-cite-lookup" data-citation-lookup>
+            <label>DOI / arXiv / BibTeX 一键补全
+              <textarea
+                className="zh-input"
+                rows={2}
+                data-citation-smart-input
+                placeholder="粘贴 DOI（如 10.1038/...）、arXiv 编号（如 1706.03762）或 BibTeX 条目"
+                value={citeQuery}
+                onChange={(event) => setCiteQuery(event.target.value)}
+              />
+            </label>
+            <div className="zh-cite-lookup__bar">
+              <button
+                type="button"
+                className="zh-btn-solid"
+                data-citation-fetch-btn
+                disabled={loading || !citeQuery.trim()}
+                onClick={() => void resolveSmartCitation()}
+              >
+                {loading ? '查询补全中…' : '查并补全'}
+              </button>
+              <div role="group" aria-label="参考文献格式" className="zh-cite-lookup__styles">
+                <button
+                  type="button"
+                  className="zh-btn-plain"
+                  aria-pressed={citeStyle === 'gbt7714'}
+                  onClick={() => setCiteStyle('gbt7714')}
+                >
+                  GB/T 7714
+                </button>
+                <button
+                  type="button"
+                  className="zh-btn-plain"
+                  aria-pressed={citeStyle === 'ieee'}
+                  onClick={() => setCiteStyle('ieee')}
+                >
+                  IEEE
+                </button>
+              </div>
+            </div>
+            {resolvedCite && (
+              <div className="zh-cite-preview" data-citation-preview>
+                <p className="zh-cite-preview__line">
+                  {formatCitation(resolvedCite, citeStyle, index.bibliography.size + 1)}
+                </p>
+                <div className="zh-cite-lookup__bar">
+                  <button
+                    type="button"
+                    className="zh-btn-solid"
+                    data-citation-insert-both
+                    onClick={() => commitResolvedCitation(true)}
+                  >
+                    写入文献库并插入引文
+                  </button>
+                  <button
+                    type="button"
+                    className="zh-btn-plain"
+                    data-citation-copy-formatted
+                    onClick={() => void copyFormattedCitation(
+                      formatCitation(resolvedCite, citeStyle, index.bibliography.size + 1),
+                      citeStyle === 'ieee' ? ' IEEE 格式引文' : ' GB/T 7714 格式引文',
+                    )}
+                  >
+                    复制标准引文
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          <button type="button" className="zh-btn-plain" disabled={loading} onClick={() => bibInput.current?.click()}>{loading ? '正在读取…' : '导入 .bib 文件'}</button>
           <input type="file" ref={bibInput} accept=".bib" hidden onChange={(event) => {
             const file = event.currentTarget.files?.[0]
             event.currentTarget.value = ''
             if (file) void importBib(file)
           }} />
-          <label>文献<select className="zh-input" value={key} onChange={(event) => setKey(event.target.value)}>
+          <label>已有文献<select className="zh-input" value={key} onChange={(event) => setKey(event.target.value)}>
             <option value="">选择文献</option>
             {[...index.library.values()].map((entry) => <option key={entry.key} value={entry.key}>{entry.key} · {entry.title}</option>)}
           </select></label>
-          <button type="button" className="zh-btn-solid" disabled={!SCHOLAR_KEY.test(key)} onClick={() => insertRef('citation', key)}>插入文内引文</button>
+          <div className="zh-cite-lookup__bar">
+            <button type="button" className="zh-btn-solid" disabled={!SCHOLAR_KEY.test(key)} onClick={() => insertRef('citation', key)}>插入文内引文</button>
+            {index.library.size > 0 && (
+              <button
+                type="button"
+                className="zh-btn-plain"
+                onClick={() => {
+                  const lines = [...index.library.values()].map((e, i) => `[${i + 1}] ${e.text}`)
+                  void copyFormattedCitation(lines.join('\n'), `全部 ${lines.length} 条参考文献`)
+                }}
+              >
+                复制全部文献（{index.library.size}）
+              </button>
+            )}
+          </div>
         </>}
         {tab === 'statements' && <>
           <label>类型<select className="zh-input" value={kind} onChange={(event) => setKind(event.target.value as StatementKind)}>

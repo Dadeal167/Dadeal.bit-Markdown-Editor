@@ -11,7 +11,6 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import { closeHistory } from '@tiptap/pm/history'
 import Toolbar from './Toolbar'
-import MobileInsertTools from './toolbar/MobileInsertTools'
 import { toolbarGroups, type ToolbarHandlers, type ToolbarModeControls } from './toolbar/toolbarItems'
 import { writingControls } from './toolbar/appearance'
 import { indexToolbar, paletteCommands, slashCommands } from './commands/editorCommands'
@@ -135,6 +134,7 @@ const ArtworkPreview = lazy(() => import('./artwork/ArtworkDialog').then(module 
 const WorkspaceRenameModal = lazy(() => import('./workspace/WorkspacePanel').then(module => ({ default: module.WorkspaceRenameModal })))
 const ZhihuImportModal = lazy(() => import('./ZhihuImportModal'))
 const ZhihuSidebarPanel = lazy(() => import('./sync/ZhihuSidebarPanel'))
+const MobileInsertTools = lazy(() => import('./toolbar/MobileInsertTools'))
 const MathModal = lazy(() => import('./MathModal'))
 const MathInlinePopover = lazy(() => import('./MathInlinePopover'))
 const TableModal = lazy(() => import('./TableModal'))
@@ -154,6 +154,7 @@ const ScholarTools = lazy(() => import('./ScholarTools'))
 const VersionCompareModal = lazy(() => import('./workspace/VersionCompareModal'))
 const ExportPreflightModal = lazy(() => import('./publication/ExportPreflightModal'))
 const ExportCardModal = lazy(() => import('./publication/ExportCardModal'))
+const PlatformCopyModal = lazy(() => import('./publication/PlatformCopyModal'))
 const SearchBox = lazy(() => import('./SearchBox'))
 const DocumentLibrary = lazy(() => import('./DocumentLibrary'))
 const CloudSyncModal = lazy(() => import('./sync/CloudSyncModal'))
@@ -420,6 +421,7 @@ export default function DadealbitEditor() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [zhihuOpen, setZhihuOpen] = useState(false)
   const [cardExportOpen, setCardExportOpen] = useState(false)
+  const [platformCopyOpen, setPlatformCopyOpen] = useState(false)
   const [cloudFocusShare, setCloudFocusShare] = useState(false)
   const [zhihuResume, setZhihuResume] = useState<ZhihuExportTarget>()
   const [cloudAutoSave, setCloudAutoSaveState] = useState(() => loadCloudAutoSavePref())
@@ -2141,8 +2143,26 @@ export default function DadealbitEditor() {
       const rawClone = sessionStorage.getItem('dadealbit-share-clone-v1')
       if (rawClone) {
         sessionStorage.removeItem('dadealbit-share-clone-v1')
-        const parsed = JSON.parse(rawClone) as { title?: string; markdown?: string }
-        if (typeof parsed?.markdown === 'string' && parsed.markdown.trim()) {
+        const parsed = JSON.parse(rawClone) as {
+          title?: string
+          markdown?: string
+          chapters?: { title?: string; markdown?: string }[]
+        }
+        if (Array.isArray(parsed?.chapters) && parsed.chapters.length > 0) {
+          const seriesName = (parsed.title?.trim() || '分享专栏').slice(0, 48)
+          const folderId = saveFolder(seriesName, 'blue')
+          const valid = parsed.chapters.filter((c) => typeof c?.markdown === 'string' && c.markdown.trim())
+          if (valid.length > 0) {
+            const first = valid[0]
+            const rest = valid.slice(1).map((c, idx) => ({
+              ...createDoc(c.title?.trim() || `第 ${idx + 2} 讲`, c.markdown!),
+              folderId,
+            }))
+            if (rest.length) writeStore([...rest, ...snapshotDocuments()], currentIdRef.current)
+            loadMarkdownFile((first.title?.trim() || '第 1 讲') + '.md', first.markdown!, folderId)
+            flash(`已将公开专栏「${seriesName}」（共 ${valid.length} 讲）克隆到新文件夹。`)
+          }
+        } else if (typeof parsed?.markdown === 'string' && parsed.markdown.trim()) {
           const cloneTitle = (parsed.title?.trim() || '分享讲义副本')
           const opened = loadMarkdownFile(cloneTitle + '.md', parsed.markdown)
           if (opened) flash(`已将分享讲义「${cloneTitle}」复制到你的编辑器草稿。`)
@@ -2152,7 +2172,7 @@ export default function DadealbitEditor() {
       /* ignore malformed clone payload */
     }
     return unsubscribe
-  }, [flash, loadMarkdownFile])
+  }, [flash, loadMarkdownFile, saveFolder, snapshotDocuments, writeStore])
 
   /** 纯 .md 存档（备份 / 用别的软件读）。
    *  注意：图片是内嵌的，**拿去知乎导入会丢图** —— 它在「保存」菜单的最后一项，
@@ -2521,6 +2541,11 @@ export default function DadealbitEditor() {
       void import('./publication/wechatExport').then(({ copyForWechatOfficialAccount }) => copyForWechatOfficialAccount(instance, title))
         .then((res) => flash(res.text, res.ok ? 'export' : undefined))
         .catch((err) => flash('微信公众号排版复制失败：' + (err instanceof Error ? err.message : String(err)).slice(0, 100)))
+      return
+    }
+    if (format === 'platform-copy') {
+      if (!instance || instance.isDestroyed) return
+      setPlatformCopyOpen(true)
       return
     }
     if (format === 'zhihu-copy') {
@@ -3096,7 +3121,9 @@ export default function DadealbitEditor() {
           })} /> : undefined}
       />
 
-      {!reading && <MobileInsertTools handlers={handlers} theme={theme} focusEditor={api.focus} />}
+      {!reading && <Suspense fallback={null}>
+        <MobileInsertTools handlers={handlers} theme={theme} focusEditor={api.focus} editor={editor} onSaved={scheduleSave} />
+      </Suspense>}
 
       {!reading && pendingExportReview?.id === currentId && (
         <div className="zh-fixbar zh-export-resume">
@@ -3469,6 +3496,12 @@ export default function DadealbitEditor() {
           editor={editor}
           title={title}
           onClose={() => setCardExportOpen(false)}
+        />}
+        {platformCopyOpen && editor && <PlatformCopyModal
+          editor={editor}
+          title={title}
+          onFlash={(msg) => flash(msg, 'export')}
+          onClose={() => setPlatformCopyOpen(false)}
         />}
         {plotSession && <PlotDialog initialState={plotSession.initialState} expression={plotSession.expression}
           onApply={applyPlot} onClose={closePlot} />}
