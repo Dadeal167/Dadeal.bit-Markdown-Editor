@@ -47,14 +47,16 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
   margin-bottom: 6px;
-  padding: 9px 13px;
-  border-radius: 14px;
-  background: var(--pet-surface);
-  border: 1px solid rgba(224, 109, 159, 0.35);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  padding: 4px 6px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.5;
   color: var(--pet-text);
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.92), 0 0 10px rgba(255, 255, 255, 0.85);
   opacity: 0;
   transform: translateY(6px);
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -649,6 +651,9 @@
   --pet-accent: #ffb0d3;
   --pet-accent-hover: #ffd1e6;
   --pet-muted: #ccd1db;
+}
+[data-theme='dark'] .db-pet-bubble {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9), 0 0 10px rgba(0, 0, 0, 0.75);
 }
 [data-theme='dark'] .db-pet-field select { color-scheme: dark; }
 [data-theme='dark'] :is(.db-pet-btn--primary, .db-pet-chip.is-active, .db-pet-seg__btn.is-active) { color: #291525; }
