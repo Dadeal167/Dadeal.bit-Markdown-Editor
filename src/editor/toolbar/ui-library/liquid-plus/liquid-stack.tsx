@@ -212,7 +212,7 @@ export function LiquidStack({ tone = "dark", defaultOpen = false, open: openProp
     };
 
     const frame = (now: number) => {
-      let dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+      let dt = Math.max(0, Math.min(0.35, (now - last) / 1000));
       last = now;
       do {
         const h = Math.min(dt, 1 / 240);
